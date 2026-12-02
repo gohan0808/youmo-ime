@@ -5,6 +5,9 @@
 package org.fcitx.fcitx5.android.engine.runtime
 
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.TABLES
+import org.fcitx.fcitx5.android.engine.learn.Code
+import org.fcitx.fcitx5.android.engine.learn.Kinds
+import org.fcitx.fcitx5.android.engine.user.CharGate
 import org.fcitx.fcitx5.android.engine.user.DictionaryFile
 import org.fcitx.fcitx5.android.engine.user.RareGrid
 import org.fcitx.fcitx5.android.engine.user.UserModel
@@ -31,13 +34,17 @@ internal class LexiconFacade(
     /** Without making any [UserWord]. */
     fun userWordCounts(): Map<UserWord.Kind, Int> = lexicon.userWordCounts()
 
-    /** Words of [texts] that tables among [ims] cannot take, with the table words they give way to: 「五笔：与 X 同码」. */
+    /** Words of [texts] that tables among [ims] cannot type, with the table words committed first: 「二笔：打不出，前面几码就上屏了 X」. */
     fun sameCodes(texts: Collection<String>, ims: Collection<String>): Map<String, List<Pair<String, String>>> {
         val out = LinkedHashMap<String, MutableList<Pair<String, String>>>()
+        val blocks = learner.openHabits()
+        val gate = lexicon.gate()
         for (im in ims) {
             val method = TABLES[im] ?: continue
             val options = tableOptions(method, settings())
-            for ((text, word) in tables.sameCode(im, options, texts)) out.getOrPut(text) { ArrayList(1) } += im to word
+            val kind = Kinds.table(im)
+            val hidden = { code: String, text: String -> gate.holds(text) || text in blocks.blockedUnder(Code(kind, code)) }
+            for ((text, word) in tables.sameCode(im, options, texts, hidden)) out.getOrPut(text) { ArrayList(1) } += im to word
         }
         return out
     }
@@ -47,6 +54,9 @@ internal class LexiconFacade(
 
     /** [pinyinOf] of each, with one dictionary walk for all (plus one for the misses): a thousand imports would otherwise be a thousand walks. */
     fun pinyinsOf(texts: Collection<String>): Map<String, String?> = assets.pinyinsOf(texts, strayFirst = true)
+
+    /** Each character's readings, syllable ids (the clipboard's search by pinyin); one map, shared. */
+    fun charSyllables(): Map<Int, IntArray> = assets.charSyllables
 
     /** Likeliest word splits (TextWords.boundaries). */
     fun wordBoundaries(texts: Collection<String>): Map<String, IntArray> = assets.wordBoundaries(texts)
@@ -58,11 +68,22 @@ internal class LexiconFacade(
 
     fun voicePick(homophones: VoiceHomophones, text: String, before: String, blocked: List<String>) = assets.voicePick(homophones, text, before, blocked)
 
-    /** Which of [texts] have a character 生僻字屏蔽 holds back now ([UserLexicon.gate]). */
-    fun rareHeld(texts: Collection<String>): Set<String> {
+    /** [EngineAssets.voiceAlike], less those the user blocked or 生僻字屏蔽 holds back. */
+    fun voiceAlike(text: String): List<String> = assets.voiceAlike(text).filterNot(lexicon::withheld)
+
+    /**
+     * Which of [texts] have a character 生僻字屏蔽 holds back now ([UserLexicon.gate]); [keep]: the same list will be asked
+     * again, and is never changed in place, as the answer is kept by the list's identity.
+     */
+    fun rareHeld(texts: Collection<String>, keep: Boolean = false): Set<String> {
         val gate = lexicon.gate()
-        return if (gate.none) emptySet() else texts.filterTo(HashSet()) { gate.holds(it) }
+        if (gate.none) return emptySet()
+        if (keep) heldOf?.let { (t, g, held) -> if (t === texts && g === gate) return held }
+        return texts.filterTo(HashSet()) { gate.holds(it) }.also { if (keep) heldOf = Triple(texts, gate, it) }
     }
+
+    // voice's 27 thousand recognizer characters, the same list at every talk's read of the user's words, which has 2 s
+    private var heldOf: Triple<Collection<String>, CharGate, Set<String>>? = null
 
     // the grid's share of the pack's data, walked once (the words page asks at each showing); a new pack comes with new engines
     private var pack: Pair<IntArray, Set<Int>>? = null
@@ -134,6 +155,8 @@ internal class LexiconFacade(
 
     /** Adds [text] read as [pinyin] ([WordLists.entry]); false if it does not read so. */
     fun addWord(text: String, pinyin: String): Boolean = lexicon.addWord(text, pinyin)
+
+    fun addNewWord(text: String, pinyin: String): Boolean = lexicon.addNewWord(text, pinyin)
 
     /** False if [text] does not read as [pinyin]. */
     fun blockWord(text: String, pinyin: String): Boolean = lexicon.blockWord(text, pinyin)

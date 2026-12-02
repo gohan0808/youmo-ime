@@ -19,7 +19,7 @@
   const $ = (id) => document.getElementById(id);
 
   const THEME_LABEL = { material: 'Material', pixel: 'Pixel', nord: 'Nord', 'deep-blue': 'Deep Blue', monokai: 'Monokai', 'amoled-black': 'AMOLED', monet: '系统取色' };
-  const BOARD_LABEL = { qwerty: '26 键', nine: '九键', k14: '14 键', k18: '18 键', zhuyin: '注音', 'zhuyin-nine': '注音九键', number: '数字', symbols: '符号' };
+  const BOARD_LABEL = { qwerty: '26 键', nine: '九键', k14: '14 键', k18: '18 键', zhuyin: '注音', 'zhuyin-nine': '注音九键', stroke: '笔画', number: '数字', symbols: '符号' };
   const FORM_LABEL = { normal: '普通', compact: '紧凑', floating: '悬浮', left: '单手（左）', right: '单手（右）', split: '分体', flat: '平铺' };
   const IMAGE = /\.(png|jpe?g|webp)$/i;
   const FONT = /\.(ttf|otf)$/i;
@@ -645,7 +645,9 @@
     const f = await pick($('layout-input'));
     if (!f) return;
     try {
-      own = M.openLayout(E, new Uint8Array(await f.arrayBuffer()));
+      // a file far past the limit is not read whole to be refused
+      const max = E.layoutFormat().limits.bytes;
+      own = M.openLayout(E, new Uint8Array(await f.slice(0, max + 1).arrayBuffer()), f.size);
     } catch (e) {
       toast('打不开这个布局：' + (e.message || e));
       return;
@@ -698,6 +700,11 @@
     // closing it would answer for the user: start() goes on to a new theme, and the kept draft is replaced
     if ($('restore-panel').open) {
       toast('先回答要不要恢复上次的草稿，再打开文件');
+      return;
+    }
+    // any file can be picked: a video is refused by its size, not read whole first
+    if (f.size > Math.max(FORMAT.limits.fileBytes, FORMAT.limits.totalBytes, E.skinFormat().archiveBytes)) {
+      toast('打不开这个文件：' + M.openError(new L.ThemeError('limit', 'fileBytes')));
       return;
     }
     busy = true;
@@ -906,11 +913,18 @@
     barOwnImage: (name) => name in BAR_ICONS.toolbarFallback,
     choosePicture,
     cutPicture: (src, rect) => cutOf(history.current.files[src], rect),
-    async pickFile(accept) {
+    // [check] (name, size): why the file is refused, said before it is read, since any file can be picked
+    async pickFile(accept = '', check = null) {
       const input = $('any-input');
       input.accept = accept;
       const f = await pick(input);
-      return f ? { name: f.name, bytes: await f.arrayBuffer() } : null;
+      if (!f) return null;
+      const no = check && check(f.name, f.size);
+      if (no) {
+        toast(f.name + ' 用不了：' + no);
+        return null;
+      }
+      return { name: f.name, bytes: await f.arrayBuffer() };
     },
     async pictureSamples() {
       const p = theme && theme.info(env.dark).picture;

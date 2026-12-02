@@ -1,6 +1,7 @@
 """uat.py's record keeping, without a device: python3 -m unittest test_uat (in uat/tools)"""
 import contextlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -222,6 +223,36 @@ class ScreenTest(unittest.TestCase):
         with self.assertRaises(uat.Blocked):
             uat.to_downloads(d, screen(None))
         self.assertEqual([], tapped)
+
+    def test_the_prefs_file_keeps_the_other_settings_and_escapes_what_it_writes(self):
+        old = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+               '    <string name="note">a &amp; b\n\nc &lt;d&gt;</string>\n'
+               '    <boolean name="guide_pending" value="true" />\n'
+               '    <set name="kept"><string>x</string></set>\n</map>\n')
+        root = uat.ET.fromstring(uat.prefs_xml(old, {"guide_pending": False, "intro_seen": 'a&b<"c>'}))
+        self.assertEqual("a & b\n\nc <d>", root.find("string[@name='note']").text)
+        self.assertEqual(["x"], [e.text for e in root.find("set[@name='kept']")])
+        self.assertEqual(["false"], [e.get("value") for e in root.findall("boolean[@name='guide_pending']")])
+        self.assertEqual('a&b<"c>', root.find("string[@name='intro_seen']").text)
+        self.assertEqual("1", uat.ET.fromstring(uat.prefs_xml("", {"k": "1"})).find("string[@name='k']").text)
+        with self.assertRaises(uat.Blocked):
+            uat.prefs_xml("<map><string name=", {"k": "1"})
+
+    def test_a_cleared_release_build_skips_the_guide_from_its_first_page_or_finds_the_home(self):
+        welcome = uat.Screen(f'<hierarchy><window type="1"><node package="{uat.PKG}" text="跳过引导" '
+                             f'bounds="[0,900][200,1000]"/></window></hierarchy>')
+        home = uat.Screen(f'<hierarchy><window type="1"><node package="{uat.PKG}" resource-id="{uat.PKG}:id/toolbar" '
+                          f'bounds="[0,0][1080,150]"><node package="{uat.PKG}" text="幽默输入法" bounds="[0,0][300,150]"/></node>'
+                          f'<node package="{uat.PKG}" content-desc="搜索设置" bounds="[900,0][1000,150]"/></window></hierarchy>')
+        for name, shown, taps in (("the guide's welcome", welcome, [(100, 950)]), ("the settings home", home, [])):
+            with self.subTest(name):
+                d = uat.Device("5556")
+                tapped = []
+                d.sh = lambda cmd, **kw: ""
+                d.screen = lambda: shown
+                d.tap = lambda xy, after=None: tapped.append(xy)
+                uat.skip_guide(d)
+                self.assertEqual(taps, tapped)
 
     def test_the_input_methods_touchable_region_is_read_from_dumpsys_input(self):
         # InputDispatcher's window line as redroid 14 printed it
@@ -556,6 +587,8 @@ class JvmTest(unittest.TestCase):
         self.assertEqual({"text": "v1", "voice": "missing"}, uat.packs_state(d))
         d.sh.return_value = "Result: Bundle[{text=needs-update:v1, voice=v2}]\n"
         self.assertEqual({"text": "needs-update:v1", "voice": "v2"}, uat.packs_state(d))
+        d.sh.return_value = "Result: Bundle[{text=v1, voice=v1:fun}]\n"
+        self.assertEqual({"text": "v1", "voice": "v1:fun"}, uat.packs_state(d))
 
     def test_the_packs_a_run_imports_are_the_newest_the_build_listed(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(uat, "PACKS", tmp):
@@ -569,6 +602,23 @@ class JvmTest(unittest.TestCase):
             self.assertEqual(["text"], list(uat.pack_files(voice=False)))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(uat, "PACKS", tmp), self.assertRaises(SystemExit):
             uat.pack_files()
+
+    # the two voice packs share app/build/packs: the newer enhanced one is not taken for the basic one
+    def test_the_enhanced_voice_pack_fills_the_voice_slot_only_when_asked(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(uat, "PACKS", tmp):
+            for pid, v, t in (("text", 1, 1), ("voice", 2, 1), ("voice-fun", 1, 2)):
+                with open(os.path.join(tmp, f"youmo-{pid}-v{v}.json"), "w") as f:
+                    json.dump({"pack": pid, "version": v, "file": f"youmo-{pid}-v{v}.youmopack"}, f)
+                os.utime(os.path.join(tmp, f"youmo-{pid}-v{v}.json"), (t, t))
+            self.assertTrue(uat.pack_files()["voice"][0].endswith("youmo-voice-v2.youmopack"))
+            files = uat.pack_files(voice_fun=True)
+            self.assertEqual(["text", "voice"], list(files))
+            self.assertEqual(1, files["voice"][1])
+            self.assertTrue(files["voice"][0].endswith("youmo-voice-fun-v1.youmopack"))
+            os.remove(os.path.join(tmp, "youmo-voice-fun-v1.json"))
+            with self.assertRaises(SystemExit) as e:
+                uat.pack_files(voice_fun=True)
+            self.assertIn("packVoiceFunPack", str(e.exception.code))
 
     def test_an_empty_failure_message_is_no_message(self):
         self.write("e/TEST-org.x.A.xml", '<testsuite><testcase name="a" classname="org.x.A"><failure message=""/></testcase></testsuite>')
@@ -686,6 +736,158 @@ class JvmTest(unittest.TestCase):
         self.assertEqual((uat.Elsewhere, "voice"), (state, uat.place(c.needs)))
         self.assertTrue(why.startswith(uat.ELSEWHERE["voice"]), why)
         self.assertIsNone(c.unmet(SimpleNamespace(voice=True)))
+
+    def test_a_case_wanting_no_voice_pack_runs_only_in_a_debug_run_without_one(self):
+        c = case("ST-250", "novoice:x")
+        self.assertEqual("novoice", uat.place(c.needs))
+        self.assertIsNone(c.unmet(SimpleNamespace(voice=False, voice_fun=False)))
+        for d in (SimpleNamespace(voice=True, voice_fun=False), SimpleNamespace(voice=False, voice_fun=True)):
+            state, why = c.unmet(d)
+            self.assertEqual(uat.Elsewhere, state)
+            self.assertIn("--no-voice", why)
+        was = uat.BUILD
+        try:
+            uat.BUILD = "release"
+            self.assertEqual(uat.Elsewhere, c.unmet(SimpleNamespace(voice=False, voice_fun=False))[0])
+        finally:
+            uat.BUILD = was
+
+    def test_a_device_a_voice_pack_was_left_on_runs_no_more_novoice_cases(self):
+        c = case("ST-250", "novoice:x")
+        state, why = c.unmet(SimpleNamespace(voice=False, voice_fun=False, voice_dirty=True))
+        self.assertEqual(uat.Elsewhere, state)
+        self.assertIn("没删掉", why)
+
+    def test_dropping_the_voice_pack_turns_the_keyboard_off_and_on_around_it_and_checks_it_gone(self):
+        calls = []
+        d = SimpleNamespace(sh=lambda cmd: calls.append(cmd) or "")
+        with mock.patch.object(uat, "ensure_ime", lambda d: calls.append("ensure_ime")), \
+                mock.patch.object(uat, "packs_state", lambda d: calls.append("state") or {"voice": "missing"}):
+            uat.drop_voice(d)
+        self.assertTrue(calls[0].startswith("ime disable") and "force-stop" in calls[0], calls)
+        self.assertIn("files/packs/voice", calls[1])
+        self.assertEqual(["ensure_ime", "state"], calls[2:])
+        with mock.patch.object(uat, "ensure_ime", lambda d: None), \
+                mock.patch.object(uat, "packs_state", lambda d: {"voice": "v4"}):
+            self.assertRaises(uat.Blocked, uat.drop_voice, d)
+
+    def test_a_novoice_case_starts_without_the_pack_and_a_failed_drop_after_it_marks_the_device(self):
+        dropped = []
+        d = SimpleNamespace()
+        with mock.patch.object(uat, "drop_voice", lambda d: dropped.append(1)), \
+                mock.patch.object(uat, "packs_state", lambda d: {"voice": "missing"}):
+            self.assertFalse(uat.without_voice(d))
+        with mock.patch.object(uat, "drop_voice", lambda d: dropped.append(1)), \
+                mock.patch.object(uat, "packs_state", lambda d: {"voice": "v4"}):
+            self.assertTrue(uat.without_voice(d))
+        self.assertEqual([1], dropped)
+
+        def fails(d):
+            raise uat.Blocked("not dropped")
+        with mock.patch.object(uat, "drop_voice", fails):
+            uat.voice_dropped(d, failed=True)   # the case's own failure is the one raised
+            self.assertTrue(d.voice_dirty)
+            self.assertRaises(uat.Blocked, uat.voice_dropped, SimpleNamespace(), failed=False)
+
+    def test_a_novoice_case_that_cannot_drop_the_pack_it_finds_marks_the_device(self):
+        def fails(d):
+            raise uat.Blocked("not dropped")
+        d = SimpleNamespace()
+        with mock.patch.object(uat, "drop_voice", fails), \
+                mock.patch.object(uat, "packs_state", lambda d: {"voice": "v4"}):
+            self.assertRaises(uat.Blocked, uat.without_voice, d)
+        self.assertTrue(d.voice_dirty)
+
+    def test_the_enhanced_packs_cases_run_only_with_it_and_the_basic_packs_not_with_it(self):
+        fun, basic = case("VO-60", "voicefun:x"), case("VO-02", "voice:x")
+        with_fun, with_basic = SimpleNamespace(voice=False, voice_fun=True), SimpleNamespace(voice=True, voice_fun=False)
+        self.assertEqual("voicefun", uat.place(fun.needs))
+        self.assertIsNone(fun.unmet(with_fun))
+        state, why = fun.unmet(with_basic)
+        self.assertEqual(uat.Elsewhere, state)
+        self.assertIn("--voice-fun", why)
+        state, why = basic.unmet(with_fun)
+        self.assertEqual(uat.Elsewhere, state)
+        self.assertIn("增强语音包", why)
+        self.assertIsNone(basic.unmet(with_basic))
+
+    def test_a_basic_voice_case_marked_either_runs_with_either_pack_and_with_none_elsewhere(self):
+        either = case("VO-71", "voice,either:x")
+        self.assertIsNone(either.unmet(SimpleNamespace(voice=False, voice_fun=True)))
+        self.assertIsNone(either.unmet(SimpleNamespace(voice=True, voice_fun=False)))
+        state, _ = either.unmet(SimpleNamespace(voice=False, voice_fun=False))
+        self.assertEqual(uat.Elsewhere, state)
+
+    def test_set01_puts_back_the_enhanced_pack_on_a_device_that_runs_with_it(self):
+        # SET-01 uninstalls the app; the device's packs must come back, the enhanced voice pack too
+        def called(fn, recorded):
+            # by name, so a call written with keywords or positions is the same call
+            recorded.assert_called_once()
+            bound = inspect.signature(fn).bind(*recorded.call_args.args, **recorded.call_args.kwargs)
+            bound.apply_defaults()
+            return bound.arguments
+        with mock.patch.dict(uat.CASES, clear=True):
+            try:
+                uat.load_scripts(files=["01-setup.py"])
+                mod = sys.modules["uat_01_setup"]
+                d = SimpleNamespace(voice=False, voice_fun=True,
+                                    sh=lambda cmd: "package:/data/app/base.apk\n" if cmd.startswith("pm path")
+                                    else "same\n" if cmd.startswith("cp ") else "Failure [x]\n" if "install" in cmd else "")
+                with mock.patch.object(mod, "install") as put_back, self.assertRaises(uat.Blocked):
+                    uat.CASES["SET-01"].fn(d)
+                args = called(uat.install, put_back)
+                self.assertEqual((d, False, True, True), (args["d"], args["voice"], args["packs"], args["voice_fun"]))
+
+                # reinstalled: the guide's steps pass on a screen that has whatever is looked for, then the packs
+                class Imported(Exception):
+                    pass
+
+                def node(text="", cls="", **kw):
+                    return SimpleNamespace(text=text, cls=cls, rid="", clickable=True, c=(1, 1), b=(0, 0, 2, 2), **kw)
+                nodes = [node("幽默输入法"), node(cls="Switch"), node("去启用", "Button"), node("下一步", "Button"),
+                         node("跳过", "Button"), node("跳过介绍", "Button")]
+                screen = SimpleNamespace(texts=lambda where=None: ["欢迎使用幽默输入法", "启用输入法", "选为默认输入法"],
+                                         find=lambda text=None, contains=None, where=None, **kw: node(text or contains),
+                                         nodes=nodes, app=lambda: nodes)
+                d = SimpleNamespace(voice=False, voice_fun=True, screen=lambda: screen, tap=lambda *a: None,
+                                    back=lambda *a: None, step=lambda name: None, open_page=lambda page: None,
+                                    top_activity=lambda: "com.android.documentsui/.picker", at_home=lambda s: True,
+                                    wait=lambda fn, *a, **kw: fn(screen),
+                                    sh=lambda cmd: "package:/data/app/base.apk\n" if cmd.startswith("pm path")
+                                    else "same\n" if cmd.startswith("cp ") else "Success\n" if "install -r" in cmd
+                                    else uat.IME + "\n" if cmd.startswith("settings get") else "")
+                with mock.patch.object(mod, "in_picker"), mock.patch("time.sleep"), \
+                        mock.patch.object(mod, "import_packs", side_effect=Imported) as imported, self.assertRaises(Imported):
+                    uat.CASES["SET-01"].fn(d)
+                args = called(uat.import_packs, imported)
+                self.assertEqual((d, False, True), (args["d"], args["voice"], args["voice_fun"]))
+            finally:
+                sys.modules.pop("uat_01_setup", None)
+
+    def test_without_dumper_a_case_reading_the_keys_by_id_says_so_and_without_the_keyboard_that(self):
+        with mock.patch.dict(uat.CASES, clear=True):
+            try:
+                uat.load_scripts(files=["02-keyboard.py"])
+                def said(ime):
+                    d = SimpleNamespace(screen=lambda: SimpleNamespace(ime=lambda: ime))
+                    with self.assertRaises(uat.Blocked) as e:
+                        uat.CASES["KB-137"].fn(d)
+                    return str(e.exception)
+                self.assertIn("没有 Dumper", said([SimpleNamespace(key="", b=(0, 0, 1, 1), text="a", desc="")]))
+                # no input method window at all: the keyboard is down, Dumper may well be there
+                self.assertIn("键盘没有弹出", said([]))
+            finally:
+                sys.modules.pop("uat_02_keyboard", None)
+
+    def test_a_device_with_the_enhanced_pack_is_not_one_with_the_basic(self):
+        was = uat.BUILD
+        uat.BUILD = "debug"
+        try:
+            d = uat.Device("5556", voice=True, voice_fun=True)
+            self.assertEqual((False, True), (d.voice, d.voice_fun))
+            self.assertEqual((True, False), (uat.Device("5556").voice, uat.Device("5556").voice_fun))
+        finally:
+            uat.BUILD = was
 
     def test_sdk_versions_sort_as_numbers_a_pre_release_before_its_release(self):
         self.assertEqual("36.1.0", max(["9.0.0", "36.1.0", "36.0.0"], key=uat.version_key))
@@ -1020,6 +1222,7 @@ class ClearAndPacksTest(unittest.TestCase):
             d.calls.append(cmd)
             return answer(cmd)
         d.sh = sh
+        d.adb = lambda *a, **kw: ""
         return d
 
     def test_a_clearing_that_did_not_finish_is_blocked(self):
@@ -1028,10 +1231,12 @@ class ClearAndPacksTest(unittest.TestCase):
             uat.clear_keeping_packs(d)
 
     def test_a_clearing_resets_the_microphone_flags_and_the_app_language(self):
-        d = self.device(lambda cmd: "cleared\n" if cmd.startswith("run-as") else "")
+        d = self.device(lambda cmd: "cleared\nwrote\n" if "run-as" in cmd else "")
         with mock.patch.object(uat, "BUILD", "debug"):
             uat.clear_keeping_packs(d)
         self.assertIn("clear-permission-flags", d.calls[0])
+        # and the guide written as gone through: a cleared app keeping its packs is otherwise an upgrade
+        self.assertTrue(any("youmo-uat-prefs.xml" in c and "cp " in c for c in d.calls))
         self.assertIn("set-app-locales", d.calls[0])
 
     def test_a_pack_not_imported_inside_a_case_blocks_it(self):
@@ -1075,6 +1280,15 @@ class ClearAndPacksTest(unittest.TestCase):
             uat.run_on(SimpleNamespace(no_voice=True), [], [5554])
         dev.assert_not_called()
 
+    def test_a_release_run_says_it_ignores_voice_fun(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(uat, "PACKS", tmp), \
+                mock.patch.object(uat, "BUILD", "release"), mock.patch.object(uat, "Device"), \
+                mock.patch.object(uat, "HTTP_PORT", uat.HTTP_PORT), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit):
+            uat.run_on(SimpleNamespace(no_voice=False, voice_fun=True), [], [5554])
+        self.assertIn("--voice-fun ignored", err.getvalue())
+
     def test_a_pack_already_at_the_builds_version_is_not_copied_again(self):
         sha = uat.file_sha256(__file__)
         d = self.device(lambda cmd: f"{sha} g1-1\n" if cmd.startswith("cat ")
@@ -1084,6 +1298,21 @@ class ClearAndPacksTest(unittest.TestCase):
                 mock.patch.object(uat.subprocess, "run") as run:
             uat.import_packs(d, voice=False)
         run.assert_not_called()
+
+    def test_the_basic_voice_pack_of_the_same_version_is_not_taken_for_the_enhanced_one(self):
+        sha = uat.file_sha256(__file__)
+        ok = SimpleNamespace(returncode=0, stdout="", stderr="")
+        for state, copies in (("v1", 1), ("v1:fun", 0)):
+            with self.subTest(state):
+                d = self.device(lambda cmd: f"{sha} g1-1\n" if cmd.startswith("cat ")
+                                else "g1-1\n" if cmd.startswith("run-as ")
+                                else "Result: Bundle[{result=imported:voice:v1}]" if "--method import" in cmd
+                                else "Result: Bundle[{voice=%s}]" % state)
+                with mock.patch.object(uat, "BUILD", "debug"), \
+                        mock.patch.object(uat, "pack_files", return_value={"voice": (__file__, 1)}), \
+                        mock.patch.object(uat.subprocess, "run", return_value=ok) as run:
+                    uat.import_packs(d, voice_fun=True)
+                self.assertEqual(copies, run.call_count)
 
     def test_a_pack_imported_by_hand_since_the_mark_is_imported_again(self):
         # another file of the same version was imported since (a new generation); kept, the run would test that pack

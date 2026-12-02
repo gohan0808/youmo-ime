@@ -65,6 +65,32 @@ class KeyShortcutPagesTest {
         assertEquals("WE", page.rows[0].single { it.name == "g18/we" }.label)
     }
 
+    // 乱序17's own keys by their initials; a pack's with its finals under them by the label's first line, not HP, a ia ua
+    @Test
+    fun luan17sTabIsItsOwnKeysByTheirInitials() {
+        val text = SceneData.read("luan17.xml")
+        val bottom = (LayoutReader.fragment(SceneData.read("grouped-bottom.xml")) as Parsed.Ok).value
+        for (source in listOf(text, text.replace("label=\"HP\"", "label=\"HP&#10;a ia ua\""))) {
+            val layout = LayoutReader.layout(source).let { it as? Parsed.Ok ?: error(it.toString()) }.value
+            val page = KeyShortcutPages.of("luan17", "乱序17", layout, mapOf("grouped-bottom" to bottom))
+            assertEquals(listOf("HP", "Sh", "Zh", "B", "X", "MS"), page.rows[0].map { it.label })
+            assertEquals("hszbxmldywjncqgft".map { "luan17/$it" }, page.names)
+        }
+    }
+
+    // 笔画's 3×3 by its strokes and Chinese ， 。, and its own 0 (stroke/0); 重输 is the function keys' (retype)
+    @Test
+    @Uat("TBL-69")
+    fun strokesTabIsItsThreeByThreeAsTheKeyboardShowsIt() {
+        val layout = LayoutReader.layout(SceneData.read("stroke.xml")).let { it as? Parsed.Ok ?: error(it.toString()) }.value
+        val page = KeyShortcutPages.of("stroke", "笔画", layout, emptyMap())
+        assertEquals(listOf(listOf("一", "丨", "丿"), listOf("丶", "乛", "*"), listOf("、", "，", "。", "0")), page.rows.map { r -> r.map { it.label } })
+        assertEquals((1..9).map { "stroke/$it" } + "stroke/0", page.names)
+        // a user layout's own punctuation keys keep the label they had: only 笔画's tab shows them as Chinese
+        val mine = KeyShortcutPages.of("my-stroke", "我的笔画", layout, emptyMap())
+        assertEquals(listOf("、", ",", ".", "0"), mine.rows.last().map { it.label })
+    }
+
     @Test
     fun zhuyinKeysAreNamedByTheirQwertyKey() {
         val first = KeyShortcutPages.ZhuyinFull.rows.map { it.first() }

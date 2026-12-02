@@ -24,10 +24,12 @@ internal object BuiltInKeyData {
             "expanded-side" to expandedSide(),
             "k14" to k14(),
             "k18" to k18(),
+            "luan17" to luan17(),
             "nine" to nine(),
             "number" to number(),
             "number-row" to numberRow(),
             "qwerty" to qwerty(),
+            "stroke" to stroke(),
             "symbols" to symbols(),
             "zhuyin" to zhuyin(),
             "zhuyin-nine" to zhuyinNine(),
@@ -188,6 +190,43 @@ internal object BuiltInKeyData {
         places = mapOf("g18/q" to 0, "g18/we" to 1, "g18/rt" to 2, "g18/y" to 3, "g18/u" to 4, "g18/io" to 5, "g18/p" to 6, "g18/a" to 7, "g18/sd" to 8, "g18/fg" to 9, "g18/h" to 10, "g18/jk" to 11, "g18/l" to 12, "g18/z" to 13, "g18/xc" to 14, "g18/v" to 15, "g18/bn" to 16, "g18/m" to 17),
     )
 
+    private fun luan17() = Board(
+        popups = true,
+        named = mapOf(
+            "fn/backspace" to NONE,
+            "fn/comma" to NONE,
+            "fn/lang" to NONE,
+            "fn/numbers" to NONE,
+            "fn/period" to NONE,
+            "fn/return" to Held(menu = listOf(MenuItem("Emoji", "emoji", "picker:"))),
+            "fn/space" to NONE,
+            "fn/symbols" to NONE,
+            "luan17/b" to NONE,
+            "luan17/c" to NONE,
+            "luan17/d" to Held(popup = Popup("list", null, listOf("+" to null, "D" to null, "ð" to null, "U" to null), emptyMap())),
+            "luan17/f" to NONE,
+            "luan17/g" to NONE,
+            "luan17/h" to NONE,
+            "luan17/j" to NONE,
+            "luan17/l" to NONE,
+            "luan17/m" to NONE,
+            "luan17/n" to NONE,
+            "luan17/q" to NONE,
+            "luan17/s" to NONE,
+            "luan17/t" to NONE,
+            "luan17/w" to NONE,
+            "luan17/x" to NONE,
+            "luan17/y" to NONE,
+            "luan17/z" to NONE,
+        ),
+        unnamed = mapOf(
+            "at" to Held(popup = Popup("none", null, emptyList(), emptyMap())),
+            "domain" to Held(popup = Popup("list", null, listOf(".com" to null, ".cn" to null, ".net" to null, ".org" to null), mapOf("as-is" to "true"))),
+            "dot" to Held(popup = Popup("none", null, emptyList(), emptyMap())),
+            "slash" to Held(popup = Popup("none", null, emptyList(), emptyMap())),
+        ),
+    )
+
     private fun nine() = Board(
         popups = true,
         named = mapOf(
@@ -303,6 +342,29 @@ internal object BuiltInKeyData {
             "semicolon" to NONE,
             "slash" to Held(popup = Popup("none", null, emptyList(), emptyMap())),
             "star" to NONE,
+        ),
+    )
+
+    private fun stroke() = Board(
+        popups = true,
+        named = mapOf(
+            "fn/backspace" to NONE,
+            "fn/lang" to NONE,
+            "fn/numbers" to NONE,
+            "fn/return" to Held(menu = listOf(MenuItem("Emoji", "emoji", "picker:"))),
+            "fn/retype" to NONE,
+            "fn/space" to NONE,
+            "fn/symbols" to NONE,
+            "stroke/0" to NONE,
+            "stroke/1" to Held(popup = Popup("nine", null, emptyList(), emptyMap())),
+            "stroke/2" to Held(popup = Popup("nine", null, emptyList(), emptyMap())),
+            "stroke/3" to Held(popup = Popup("nine", null, emptyList(), emptyMap())),
+            "stroke/4" to Held(popup = Popup("nine", null, emptyList(), emptyMap())),
+            "stroke/5" to Held(popup = Popup("nine", null, emptyList(), emptyMap())),
+            "stroke/6" to Held(popup = Popup("nine", null, emptyList(), emptyMap())),
+            "stroke/7" to Held(popup = Popup("nine", null, emptyList(), emptyMap())),
+            "stroke/8" to Held(popup = Popup("nine", null, emptyList(), emptyMap())),
+            "stroke/9" to Held(popup = Popup("nine", null, emptyList(), emptyMap())),
         ),
     )
 

@@ -118,7 +118,7 @@ class SettingsUatTest {
         open(SettingsRoute.UserWords)
         val words = preferences((page as PreferenceFragmentCompat).preferenceScreen)
         val switches = words.filterIsInstance<TwoStatePreference>()
-        assertEquals(listOf(s(R.string.learning_use_habits), s(R.string.learning_auto_backup), s(R.string.learning_voice_ask)), switches.map { it.title.toString() })
+        assertEquals(listOf(s(R.string.learning_use_habits), s(R.string.learning_auto_backup)), switches.map { it.title.toString() })
         assertTrue(switches.all { it.isChecked })
         val titles = words.map { it.title.toString() }
         for (t in listOf(R.string.learning_clear_learned, R.string.learning_backups, R.string.english_words, R.string.export_words)) {
@@ -242,11 +242,10 @@ class SettingsUatTest {
         api.calls.clear()
     }
 
-    private fun saved() = runBlocking {
+    private fun saved(im: String = InputMethodCatalog.PINYIN) = runBlocking {
         // the page saves on the fcitx thread (HostPreferenceFragment.save): waited for, not idled
         until("the page saved", state = { api.calls.toList() }, step = ::idle) { api.calls.toList().any { it.startsWith("setImOptions") } }
-        val pinyin = InputMethodCatalog.PINYIN
-        options.setPage(pinyin, ConfigTree.of(api.imOptions(pinyin)!!))
+        options.setPage(im, ConfigTree.of(api.imOptions(im)!!))
         pages()
     }
 
@@ -257,11 +256,13 @@ class SettingsUatTest {
         options.load("${es.MODEL_LEVEL}=Low\n[${es.FUZZY}]\nZ_ZH=True\n")
         pages()
         activity
-        val pinyin = InputMethodCatalog.PINYIN
-        open(SettingsRoute.InputMethodConfig("Pinyin", pinyin))
-        (st.pref(R.string.im_latin_words) as TwoStatePreference).performClick()
-        saved()
-        assertEquals("False", options["${es.LATIN_WORDS}"])
+        im(InputMethodCatalog.SHUANGPIN)
+        val scheme = listed(R.string.im_shuangpin_scheme)
+        if (scheme.callChangeListener(es.ZIRANMA)) scheme.value = es.ZIRANMA
+        saved(InputMethodCatalog.SHUANGPIN)
+        assertEquals(es.ZIRANMA, options[es.SHUANGPIN_PROFILE])
+        assertEquals("True", options["${es.FUZZY}/Z_ZH"])
+        assertEquals("Low", options[es.MODEL_LEVEL])
         open(SettingsRoute.HardwareKeyboard)
         val size = st.pref(R.string.im_page_size) as ListPreference
         if (size.callChangeListener("5")) size.value = "5"
@@ -271,6 +272,43 @@ class SettingsUatTest {
         assertEquals("Low", options[es.MODEL_LEVEL])
         open(SettingsRoute.SharedInput)
         assertEquals("Low", (st.pref(R.string.im_model_level) as ListPreference).value)
+    }
+
+    // the value the pinyin page kept before the switch moved: read, and saved, under the same key, so no reset
+    @Test
+    @Uat("ST-242")
+    fun latinWordsTurnedOffOnThePinyinPageBeforeStayOffOnTheSharedPage() {
+        val es = EngineSettings
+        options.load("${es.LATIN_WORDS}=False\n")
+        pages()
+        activity
+        open(SettingsRoute.SharedInput)
+        val latin = st.pref(R.string.im_latin_words) as TwoStatePreference
+        assertFalse(latin.isChecked)
+        latin.performClick()
+        saved()
+        assertEquals("True", options[es.LATIN_WORDS])
+    }
+
+    // 拆字 moved from the pinyin and 双拼 pages to the shared one under the same key: a value set before is the switch's
+    @Test
+    @Uat("ST-254")
+    fun chaiziTurnedOffOnThePinyinPageBeforeStaysOffOnTheSharedPage() {
+        val es = EngineSettings
+        options.load("${es.CHAIZI}=False\n")
+        pages()
+        activity
+        open(SettingsRoute.SharedInput)
+        val chaizi = st.pref(R.string.im_chaizi) as TwoStatePreference
+        assertFalse(chaizi.isChecked)
+        assertTrue(summary(R.string.im_chaizi).endsWith(notFor(InputMethodCatalog.ZHUYIN_NINE, InputMethodCatalog.ZHUYIN)))
+        chaizi.performClick()
+        saved()
+        assertEquals("True", options[es.CHAIZI])
+        for (im in listOf(InputMethodCatalog.PINYIN, InputMethodCatalog.SHUANGPIN)) {
+            im(im)
+            assertTrue(im, s(R.string.im_chaizi) !in st.titles())
+        }
     }
 
     private fun notFor(vararg ims: String) =
@@ -318,15 +356,17 @@ class SettingsUatTest {
         val shared = listOf(R.string.im_page_size, R.string.im_prediction, R.string.im_model_level, R.string.im_typos, R.string.im_fuzzy).map(::s)
         im(c.PINYIN)
         assertEquals(s(R.string.shared_input_link), st.titles().first())
-        assertTrue(s(R.string.im_latin_words) in st.titles())
+        assertTrue(s(R.string.im_latin_words) !in st.titles())
         assertTrue(st.titles().none { it in shared })
         assertTrue(s(R.string.handwriting_pause) !in st.titles())
         open(SettingsRoute.SharedInput)
         assertTrue(s(R.string.handwriting_pause) in st.titles())
+        assertTrue(s(R.string.im_latin_words) in st.titles())
         im(c.SHUANGPIN)
         assertTrue(s(R.string.im_shuangpin_scheme) in st.titles())
         assertTrue(s(R.string.im_shuangpin_keys_shown) in st.titles())
         assertFalse(checked(R.string.im_shuangpin_keys_shown))
+        assertTrue(s(R.string.im_chaizi) !in st.titles())
         assertTrue(s(R.string.im_latin_words) !in st.titles())
         for (table in listOf(c.WUBI, c.ERBI, c.CANGJIE, c.ZIRANMA, c.WUBI_PINYIN)) {
             im(table)
@@ -336,6 +376,12 @@ class SettingsUatTest {
             assertTrue(table, checked(R.string.im_auto_select))
             assertEquals(table, table !in listOf(c.ERBI, c.CANGJIE), checked(R.string.im_hint))
         }
+        im(c.STROKE)
+        assertEquals(s(R.string.shared_input_link), st.titles().first())
+        assertTrue(checked(R.string.im_order_by_use) && checked(R.string.im_offer_words))
+        assertEquals(s(R.string.im_stroke_order_by_use_summary), summary(R.string.im_order_by_use))
+        assertEquals(s(R.string.im_stroke_offer_words_summary), summary(R.string.im_offer_words))
+        assertTrue(st.titles().toString(), listOf(R.string.im_reset_table_order, R.string.table_keyboard, R.string.im_auto_select, R.string.im_hint).none { s(it) in st.titles() })
         open(SettingsRoute.HardwareKeyboard)
         assertTrue(checked(R.string.hardware_switch_shortcuts))
         assertEquals(s(R.string.im_page_size), st.titles().last())
@@ -354,10 +400,10 @@ class SettingsUatTest {
             val keyboard = listed(R.string.pinyin_keyboard)
             assertEquals(s(R.string.pinyin_keyboard_full), keyboard.entry.toString())
             assertTrue(keyboard.summary.toString().contains(s(R.string.pinyin_keyboard_summary)))
-            summary(R.string.im_chaizi).let { assertTrue(it, it.endsWith(notFor(c.T9, c.PINYIN_KEYS18, c.PINYIN_KEYS, c.ZHUYIN_NINE, c.ZHUYIN))) }
-            // 中英混输: every 全拼 keyboard, zhuyin alone left out
-            summary(R.string.im_latin_words).let { assertTrue(it, it.endsWith(notFor(c.ZHUYIN_NINE, c.ZHUYIN))) }
             open(SettingsRoute.SharedInput)
+            summary(R.string.im_chaizi).let { assertTrue(it, it.endsWith(notFor(c.ZHUYIN_NINE, c.ZHUYIN))) }
+            // 中英混输: every 全拼 and 双拼 keyboard but zhuyin
+            summary(R.string.im_latin_words).let { assertTrue(it, it.endsWith(notFor(c.ZHUYIN_NINE, c.ZHUYIN))) }
             for (k in listOf(c.PINYIN_KEYS, c.SHUANGPIN_KEYS14)) assertFalse(summary(R.string.im_typos), InputMethodNames.of(activity, k, k) in summary(R.string.im_typos))
             im(c.PINYIN)
             val keys14 = PinyinKeyboard.Keys14
@@ -371,12 +417,12 @@ class SettingsUatTest {
 
     @Test
     @Uat("SP-27")
-    fun theShuangpinSchemesAreTheThreeKept() {
+    fun theShuangpinSchemesAreTheKeptAndTheNew() {
         pages()
         activity
         im(InputMethodCatalog.SHUANGPIN)
         assertEquals(
-            listOf(R.string.shuangpin_ziranma, R.string.shuangpin_ms, R.string.shuangpin_xiaohe).map(::s),
+            listOf(R.string.shuangpin_ziranma, R.string.shuangpin_ms, R.string.shuangpin_xiaohe, R.string.shuangpin_shoudao, R.string.shuangpin_luan17).map(::s),
             listed(R.string.im_shuangpin_scheme).entries.map { it.toString() },
         )
     }
@@ -507,7 +553,7 @@ class SettingsUatTest {
 
     private companion object {
         val PAGED = InputMethodCatalog.run {
-            listOf(PINYIN, SHUANGPIN, WUBI, ERBI, CANGJIE, ZIRANMA, WUBI_PINYIN)
+            listOf(PINYIN, SHUANGPIN, WUBI, ERBI, CANGJIE, ZIRANMA, WUBI_PINYIN, STROKE)
         }
     }
 }

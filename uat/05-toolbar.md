@@ -228,6 +228,12 @@
 - **预期**：拖动条在键盘最上面（工具栏上方）；拖得动，键盘跟着往上走。
 - **JVM**：`FloatingUatTest.theHandleOnTop`（拖动条放上面时在键盘上方，往上拖键盘跟着走）；设备上不跑。
 
+### TB-91 [P1] 悬浮条在上面时，栏上滑得偏上一点不拖动键盘；点一下悬浮条键盘不动
+- **前提**：B0，开着悬浮键盘，设置 → 外观里 **悬浮键盘拖动条** 是"上面"。
+- **操作**：点「句子」框；在顶上拖动条贴着工具栏的下沿（约 6 dp 宽的一窄条）按下往左划；在拖动条中间点一下；在拖动条中间按住，先只挪一丁点，再往左上拖一段。
+- **预期**：贴着工具栏那一窄条按下去划，键盘不动（贴着工具栏这一窄条不从这里开始拖，两头的按钮照常：在两头按钮的下沿点，放回底部、调大小照样管用）；点一下键盘不动；拖动时挪一丁点（系统的防抖距离以内）键盘不动，再拖出去键盘跟着手指走（按下的地方一直在手指底下），往左、往上都拖得动。拖动条在下面时整条照旧都能拖。
+- **JVM**：`FloatingHandleTest.onlyADragPastTheSlopMovesItAndOnTopTheBarsEdgeIsLeftAlone`（点一下、防抖距离以内不拖；过了以后从按下处跟着走；在上面时贴工具栏的一窄条按下不拖，两头按钮的下沿照样放回底部、调大小，其余照拖，横着也拖；在下面时下沿照拖；停靠在上面时贴工具栏的一窄条按住不放出键盘，拖动条其余地方照常）；设备上不跑。
+
 ### TB-37 [P2] 悬浮键盘开着时，外观设置里的预览字母照常大小
 - **前提**：B0-设置，按 TB-22 开着悬浮键盘。
 - **操作**：打开 **设置 → 外观**，看页顶的键盘预览（截图）；关掉悬浮键盘，再看一次（截图）。
@@ -312,8 +318,8 @@
 ### TB-51 [P1] 展开候选右侧一列（设备）
 - **前提**：B0（右侧一列由引擎画，060-render-p2 S6）。
 - **操作**：打 nihao；点候选栏右边的展开；看右侧一列；点下页。
-- **预期**：右侧从上到下是上页、下页、⌫、回车；在最上面时上页淡出；点下页后列表翻到后面的候选。
-- **JVM**：`SmallBoardsSceneGesturesTest.expandedColumn`、`BarUatTest.expandedCandidatesGridSelects`。
+- **预期**：右侧从上到下是上页、下页、⌫、回车（26 键的 ⌫ 不在最上一行；九键时 ⌫ 在最上，见 KB-132）；在最上面时上页淡出；点下页后列表翻到后面的候选。
+- **JVM**：`SmallBoardsSceneGesturesTest.expandedColumn`、`BarUatTest.expandedCandidatesGridSelects`、`ExpandedBackspaceUatTest.overTheOtherKeyboardsTheColumnIsAsBefore`。
 
 ### TB-52 [P1] 展开工具栏后复制的建议仍在，再次评估候选栏时工具栏保持展开
 - **前提**：B0；复制一段文字，候选栏出现复制的建议。
@@ -455,3 +461,90 @@
 - **操作**：覆盖安装这一版，打开剪贴板面板；关掉再开；点 **收藏** 标签，取消收藏那条不敏感的。
 - **预期**：键盘上方提示一次「置顶的条目移到了「收藏」」，再开不说；收藏页里是那两条，敏感的显示成圆点；取消收藏那条后它出现在最近第一条（0.6.2 的置顶最近里没有副本）。
 - **JVM**：`ClipboardFavoritesUatTest.anUpgradesPinsAreSaidMovedOnce`（有收藏时提示一次，再开不说）、`ClipboardFavoritesUatTest.anInstallWithNoPinsIsNeverToldTheyMoved`（没有收藏不提示，之后收藏了也不提示）、`ClipboardFavoritesUatTest.anUpgradesPinsAreSaidMovedOnceCountedNotBefore`（收藏数从库文件数出来之前打开面板：不提示也不记下；数出来后的下一次打开提示）、`ClipboardDatabaseMigrationTest`（库的版本不变，置顶的就是收藏）；要两个版本的包，设备上手动，发版时跑。
+
+### TB-77 [P0] 剪贴板加锁：锁上后连着贴几条，解锁照旧回到键盘
+<!-- dev/design/070-pending-decisions-ui.md D60–D61 -->
+- **前提**：B0，从「长文本」框复制「公园」，再复制「散步」。
+- **操作**：在「普通文本」框打开剪贴板面板，看栏最右边（截图）；点锁（截图）；点「散步」、再点「公园」；点锁解开，点「公园」；再点锁锁上，长按「公园」→ 切词，点一块，点 **上屏**。
+- **预期**：栏最右边是开着的锁，锁上后图标变成锁上的；锁着时点两条都粘贴（框里「散步公园」），面板一直开着；解锁后点「公园」粘贴（框里「散步公园公园」）并回到键盘。锁和栏上别的按钮一样随主题（主题换了 `lock`、`lock-open` 时画主题的图）；锁着时切词的 上屏 输入后留在切词面板（所选清空；切词这一步只在 JVM 上断言，设备冒烟只跑到解锁后粘贴）。
+- **JVM**：`ClipboardSearchUatTest.lockedSeveralPasteInARowUnlockedATapGoesBack`（图 `unlocked`、`locked`）、`ClipboardPagesTest.aLockedPanelStaysAfterAPasteUnlockedTheSettingSays`（ime-core）、`BarIconsThemeTest.theClipboardBarsLockAndMagnifierAreTheThemes`（主题写了 `lock` 就画主题的锁）、`ClipboardSplitUatTest.lockedTheSplitsCommitStaysOnItsPieces`；设备上冒烟。
+
+### TB-78 [P1] 锁到收起键盘为止
+- **前提**：B0，从「长文本」框复制「公园」。
+- **操作**：在「普通文本」框打开剪贴板面板点锁，点 **←** 回到键盘，再打开面板；转到横屏，打开面板（转屏时面板关掉、回到键盘），再转回竖屏；按 ⌄ 收起键盘，点同一个输入框让键盘弹出（不重新打开页面），打开面板；再锁上，回到键盘，点测试页的另一个输入框，打开面板。
+- **预期**：回到键盘再打开、转屏后再打开仍是锁着的；收起键盘后再打开、换了输入框后打开，都是开着的锁。接上实体键盘（触屏键盘让开）也算收起，之后是开着的锁。
+- **JVM**：`ClipboardSearchUatTest.theLockLastsWhileTheKeysAreUpAndOpensAgainUnlockedOnceHidden`（含接实体键盘）；设备上跑到收起键盘为止（含转屏）。
+
+### TB-79 [P2] "粘贴后回到键盘"关掉时没有锁
+- **前提**：B0-设置，**剪贴板与表情** 里关掉"粘贴后回到键盘"；复制「甲」。
+- **操作**：打开剪贴板面板，看栏；点「甲」。
+- **预期**：栏上没有锁（放大镜、垃圾桶照旧）；点了粘贴后留在面板（和 TB-31 一样）。
+- **JVM**：`ClipboardSearchUatTest.noLockWith粘贴后回到键盘Off`；设备上不跑。
+
+### TB-80 [P0] 剪贴板搜索：拼音、首字母、英文，最近和收藏都搜
+<!-- dev/design/070-pending-decisions-ui.md D62–D64 -->
+- **前提**：B0，依次复制「去公园散步」「北京」「my Gmail」，收藏「北京」，再复制「散会」。
+- **操作**：打开剪贴板面板，点栏上的放大镜；点 g y（截图）；退格两次，点 b j；退格两次，点 g m a i l；点找到的「my Gmail」。
+- **预期**：面板换成搜索：上面一行左边是打的字母，右边是找到的条目，下面是三排字母键，栏上没有垃圾桶。`gy` 找到「去公园散步」（「公园」加粗、带下划线）；`bj` 找到「北京」，前面有星（收藏的）；`gmail` 找到「my Gmail」；点它粘贴「my Gmail」并回到键盘。
+- **JVM**：`ClipboardSearchUatTest.aSearchByPinyinFindsInBothPagesAndATapPastesAndGoesBack`（图 `search_gy`）、`ClipboardSearchTest`（ime-core：全拼、首字母、混打、多音字、ü 打 v 或 u、英文、空格数字断开、长文本、1 万条不中的历史）、`SimplifierTest.aTraditionalCharacterIsReadAsItsSimplifiedOneToo`（ime-core：繁体字按简体读，有自己读音的也加上简体的：「乾淨」gj 和 qj 都找得到）、`ClipboardSearchUatTest.readingsThatCannotBeSpelledLeaveTheLatinLettersToFind`；设备上冒烟：从「长文本」框复制「公园」「散步」，在「普通文本」框打开面板点放大镜，g y 找到「公园」、读「搜索 gy：找到 1 条」（截图），退格两次，s b 找到「散步」，点它粘贴并回到键盘。
+
+### TB-81 [P1] 搜索没找到、退格删到框里、返回列表
+- **前提**：B0，「普通文本」框里是「你好」；复制「公园」。
+- **操作**：打开剪贴板面板，点放大镜；点 z z（截图）；点三次退格；点左下 **返回**。
+- **预期**：`zz` 时字母变淡，右边写「没有找到」；前两次退格删掉字母，第三次删掉框里的「好」（框里「你」）；返回后是原来的列表。
+- **JVM**：`ClipboardSearchUatTest.nothingFoundSaidBackspaceOnAnEmptyQueryDeletesInTheField返回Closes`（图 `search_none`；输入框那步查的是退格送了出去）；设备上不跑。
+
+### TB-82 [P1] 锁着时搜索结果连着点
+- **前提**：B0，从「长文本」框复制「今天」，再复制「天气」。
+- **操作**：在「普通文本」框打开剪贴板面板，点锁，点放大镜，点 t；点「今天」，再点「天气」。
+- **预期**：两条都粘贴（框里「今天天气」）；搜索一直开着，字母 `t` 和两个结果都还在。
+- **JVM**：`ClipboardSearchUatTest.lockedTheSearchStaysOpenForTheNextResult`（「公园」「公司」，打 g）；设备上跑。
+
+### TB-83 [P1] 圆点的敏感条目不参与搜索；关掉记录时只搜收藏
+- **前提**：B0，复制「公园」并收藏；复制「公司」；按 PR-08 的前提把标为敏感的「gongsimima」放上剪贴板。
+- **操作**：打开剪贴板面板，点放大镜，点 g；点 **返回**；在 **剪贴板与表情** 里关掉"记录剪贴板历史"，回来打开面板点放大镜，点 g。
+- **预期**：第一次找到「公司」「公园」（「公园」两页都有，只列一次），没有圆点那条；关掉记录后只找到收藏的「公园」。
+- **JVM**：`ClipboardSearchUatTest.hiddenSensitiveOnesAndWithTheHistoryOff最近AreNotSearched`、`ClipboardPagesTest.aSearchLooksThroughThePageItWasOpenedOnFirst`（ime-core）；设备上不跑。
+
+### TB-84 [P1] 单手、悬浮、横屏时的锁和搜索
+- **前提**：B0，复制「公园」「散步」（「公园散步」复制成两行也行）。
+- **操作**：分别在单手（靠右）、悬浮、横屏下打开剪贴板面板看栏（截图）；点放大镜，点 g y（截图），点结果。英文界面单手再看一次栏。
+- **预期**：栏上 **←**、最近、收藏、放大镜、垃圾桶、锁都在，标签不截断；搜索的字母键和面板一样宽；结果条目最多两行，栏矮到放不下两行时（矮的横屏键盘）一行，不被栏截掉，两行的条目换行显示成空格；点结果粘贴。
+- **JVM**：`ClipboardSearchUatTest.oneHandedInEnglishTheBarHoldsTheTabsSearchTrashAndLock`（英文单手：标签不截断、锁在栏里没被截；图 `one_handed_search`，栏的图是 `ClipboardFavoritesUatTest` 的 `one_handed`）、`ClipboardSearchUatTest.inLandscapeAResultFitsTheRow`（图 `landscape_search`）；悬浮在设备上看。
+
+### TB-85 [P1] 读屏：锁、放大镜和搜索结果
+- **前提**：B0，开 TalkBack；复制「公园」并收藏，再复制「公司」。
+- **操作**：打开剪贴板面板，摸栏上的放大镜和锁；双击锁再摸一次；双击放大镜，双击 g、y，听读的话；摸结果。
+- **预期**：放大镜读「搜索剪贴板」；锁开着读「粘贴后停留」，锁上后读「粘贴后回到键盘」；打字母时读「搜索 gy：找到 1 条」这样的数目；收藏的结果读「公园，收藏」，双击粘贴。
+- **JVM**：`ClipboardSearchUatTest.aSearchByPinyinFindsInBothPagesAndATapPastesAndGoesBack`（收藏结果的读法）、`ClipboardSearchUatTest.nothingFoundSaidBackspaceOnAnEmptyQueryDeletesInTheField返回Closes`（数目的读法）、`ClipboardSearchUatTest.lockedSeveralPasteInARowUnlockedATapGoesBack`（锁的读法）；设备上手动。
+
+### TB-86 [P1] ⌄ 在打字和联想时都在最右边，不挪位置
+- **前提**：B0。
+- **操作**：在「普通文本」框打 n i h a o，看候选栏（截图）；点「你好」上屏，看联想（截图）。
+- **预期**：打字时最右边是 ⌄，没有 ×；联想时 ⌄ 还在最右边、和打字时同一个位置（左右边界一样），× 在 ⌄ 左边，候选区跟着窄一格。开着手写时（JVM 断言）手写按钮在 ⌄ 左边，联想时也不挪，× 在手写左边。
+- **JVM**：`BarUatTest.theExpandButtonStaysAtTheFarRight`（打字、联想、再打字三次 ⌄ 的位置一样、右边贴着栏的右边，× 在它左边）、`HandwritingUatTest.withHandwritingOnNoBarButtonMovesAsPredictionsCome`（手写开着：⌄、手写联想时都不挪，× 紧挨在手写左边）；设备上照跑，比较两张截图里 ⌄ 的位置。
+
+### TB-87 [P1] 工具栏的单词提示：点一下在单词和逐个字母之间切换
+- **前提**：B0-英文；**设置 → 按键 → 工具栏按钮** 里勾上 **单词提示**（它下面写着「英文：切换单词提示和逐个字母上屏」）。
+- **操作**：在「普通文本」框展开工具栏，看 **单词提示** 按钮（截图）；点它，看提示条；打 h e l l o；再点一下，清空后再打 h e l l o（截图）；打开 **输入法 → 英文** 看 **单词提示** 开关。
+- **预期**：开着时按钮亮起，读屏念「单词提示：开」；点了提示「单词提示：关（逐个字母上屏）」，按钮不亮、念「单词提示：关」，打的字母一个一个直接上屏，没有候选；再点提示「单词提示：开」，打 hello 又有单词候选。设置页的 **单词提示** 开关和按钮是同一个（关了按钮那边也关），重启后还是这样。
+- **JVM**：`WordHintUatTest.aTapTypesLetterByLetterAnotherWordsAgain`（亮不亮、读法、提示条、逐个上屏、存进英文的设置）、`WordHintUatTest.setOnTheSettingsPageTheButtonFollowsWithTheKeyboardUp`（键盘开着时设置页改了，按钮跟着变）、`WordHintUatTest.inThePanelItsStateIsItsPicture`（⋯ 面板里亮不亮、换图）、`WordHintTest.aTapFlipsTheEnglishPagesSwitch`、`WordHintTest.itComesInHiddenBeforeTheDividerOnABarArrangedBefore`；设备上照跑。
+
+### TB-88 [P1] 打到一半切换单词提示，已打的照原样上屏
+- **前提**：B0-英文；工具栏放上 **单词提示**（栏窄放不下时在 **⋯** 面板里）。
+- **操作**：打 h e l，候选栏出来时打开 **⋯** 面板点 **单词提示**；再打 l o。
+- **预期**：hel 照打的原样上屏，不换成候选；之后的 l、o 直接上屏，输入框里是 hello。
+- **JVM**：`WordHintUatTest.midWordWhatIsTypedStaysAsTyped`；设备上手工跑（还没写成脚本）。
+
+### TB-89 [P1] 单词提示只在英文里、不在网址邮箱密码框里
+- **前提**：B0；工具栏放上 **单词提示**。
+- **操作**：在拼音里展开工具栏；切到英文再看；在网址、邮箱、密码框里用英文看。
+- **预期**：拼音里没有这个按钮；英文里有；网址、邮箱、密码框（以及应用要求不提示的输入框）里没有（那里本来就不提示）。按钮页里没勾过它的人，升级后它在「以下一直显示在栏的右边」上面、不勾。
+- **JVM**：`WordHintUatTest.englishsAloneAndNotWhereItNeverSuggests`、`WordHintUatTest.theToolbarButtonsPageSaysWhatItDoes`、`WordHintTest.offeredInEnglishAloneAndNotWhereItNeverSuggests`、`WordHintTest.hiddenWhereNotOfferedLikeAnySituationalButton`；设备上手工跑（还没写成脚本）。
+
+### TB-90 [P1] 密码管理器的建议很多时，栏上左右滑，内容跟着手指走，下面没有滚动条
+- **前提**：B0，Android 11 或更新；装上假的密码管理器 autofill-dummy（`~/workspace/android-test-tools/autofill-dummy`，见它的 README）并设成自动填充服务，给它 15 个账号和一个钉住的锁：`adb shell am broadcast -n dev.sraw.autofilldummy/.ConfigReceiver --ei count 15 --ez pinned true`。
+- **操作**：测试台打开登录页（`--es page login`），点「用户名」框；栏上出现账号建议后，在建议上按住往左划一段（截图）；松手后贴着栏的下沿（建议下面的空隙）按住往左划；再往右划回去；点第二个账号。
+- **预期**：建议出来时右边的表情、手写、语音让开，建议从左边的 › 一直排到最右边的 ⌄ 前面，⌄ 和没建议时在同一个位置（截图对比）；建议一个挨一个排在栏上，锁钉在 ⌄ 左边不动；往左划时建议跟着手指往左走、露出后面的账号，往右划跟着往右走，在建议上、建议之间、贴着下沿划都一样，没有反过来走的时候；栏下沿没有一条会动的细条（滚动条），划的时候、划完都没有。点第二个账号，用户名框填上 dsapp-test2、密码框填上密码，建议消失，表情、手写、语音回到原处。
+- **JVM**：`InlineSuggestionsUiTest.theChipsStripHasNoScrollbar`（建议条里没有画滚动条的 View）、`BarUatTest.loginsTakeTheRightsButtonsRoomAndTheEndOneStays`（有建议时右边只剩 ⌄、位置不变，建议条往右伸过原来按钮的地方；建议没了按钮回原处）；真的建议是密码管理器那边画的，要在模拟器或真机上手工跑。
+

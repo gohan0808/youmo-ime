@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.engine.runtime
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.PINYIN
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.PINYIN_KEYS_OWN
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.SHUANGPIN
+import org.fcitx.fcitx5.android.engine.InputMethodCatalog.STROKE
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.TABLES
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.ZHUYIN
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.ZHUYIN_NINE
@@ -92,8 +93,6 @@ class Engines(
     private val clock: Clock = JvmClock,
     /** Runs log compactions and backup writes so keys do not wait on disk; tests run them in place. */
     background: Executor = JvmThreads.each("record-compaction"),
-    /** What the field's last context said learning leaves out: the host's, so engines remade in the same field keep it. */
-    private val fieldFlags: FieldFlags = FieldFlags(),
     /** The address bar's learning, carried by backups as is ([AddressData]). */
     addresses: () -> AddressData? = { null },
     /** A backup's address book merged into the app's (true) or replacing it (false, 退回恢复前). */
@@ -226,7 +225,7 @@ class Engines(
 
     fun userWordCounts(): Map<UserWord.Kind, Int> = checked { words.userWordCounts() }
 
-    /** 「五笔：与 X 同码」. */
+    /** 「二笔：打不出，前面几码就上屏了 X」. */
     fun sameCodes(texts: Collection<String>, ims: Collection<String>): Map<String, List<Pair<String, String>>> = checked { words.sameCodes(texts, ims) }
 
     fun pinyinOf(text: String): String? = checked { words.pinyinOf(text) }
@@ -234,6 +233,11 @@ class Engines(
     fun pinyinsOf(texts: Collection<String>): Map<String, String?> = checked { words.pinyinsOf(texts) }
 
     fun wordBoundaries(texts: Collection<String>): Map<String, IntArray> = checked { words.wordBoundaries(texts) }
+
+    // the dictionary has simplified characters only: copied traditional text (公園) is read through them
+    private val charReadings by lazy(LazyThreadSafetyMode.NONE) { simplified.withTraditional(words.charSyllables()) }
+
+    fun charSyllables(): Map<Int, IntArray> = checked { charReadings }
 
     fun logProbs(texts: List<String>): FloatArray = checked { words.logProbs(texts) }
 
@@ -252,13 +256,19 @@ class Engines(
     /** For the tests. */
     internal val rareMergedWalks: Int get() = words.mergedWalks
 
-    fun rareHeld(texts: Collection<String>): Set<String> = checked { words.rareHeld(texts) }
+    /** For the tests: 长句联想's trees made over the current model. */
+    internal val longTreesMade: Int get() = lexicon.madeUser()?.longs?.made ?: 0
+
+    fun rareHeld(texts: Collection<String>, keep: Boolean = false): Set<String> = checked { words.rareHeld(texts, keep) }
 
     fun rareGrid(): RareGrid? = checked { words.rareGrid() }
 
     /** [VoiceHomophones.pick] on [text] after [before], the stretches the dictionary allows: one call for both. */
     fun voicePick(homophones: VoiceHomophones, text: String, before: String, blocked: List<String>): String =
         checked { words.voicePick(homophones, text, before, blocked) }
+
+    /** Same-sounding writings of [text] for voice to type in its place ([EngineAssets.voiceAlike]). */
+    fun voiceAlike(text: String): List<String> = checked { words.voiceAlike(text) }
 
     fun charReading(c: String): String = checked { words.charReading(c) }
 
@@ -402,10 +412,12 @@ class Engines(
         contextReads = this.contextReads,
     )
 
+    private var strokeRemembered: String? = null
+
     /** Nothing picked is learned unless [learning]; [payload] as [Keyboard.onEvent]. */
     fun onEvent(im: String, event: Int, arg: Int, learning: Boolean = true, payload: Action? = null): Snapshot {
         hostThread.check()
-        if (im == PINYIN) syncLatin()
+        if (im in FieldContext.LATIN_IMS) syncLatin()
         // a layout's own-keyboard code with none told: swallowed, nothing changed, never handed back to be typed
         // (the app tells its keyboard first: EngineBridge)
         if (!ownKeys && event == EngineEvent.CHAR && isOwnKeysCode(arg)) {
@@ -423,6 +435,13 @@ class Engines(
         val inkingBefore = shownBefore != null && (sessions[shownBefore] as? InkOver)?.inking == true
         val s = pairs[im]?.onEvent(event, arg, learning, payload)
             ?: keyboard(im).onEvent(if (event == EngineEvent.HARD_CHAR) EngineEvent.CHAR else event, arg, learning, payload)
+        // 笔画's remembered words are the user's, saved here after the event: adding one makes the sessions anew. Its
+        // 撤销 may come once another input method is up
+        if (im == STROKE) s.remembered?.let { if (words.addNewWord(it.text, it.code)) strokeRemembered = it.text }
+        (payload as? Action.Unremember)?.takeIf { it.text == strokeRemembered }?.let {
+            lexicon.unAdd(it.text)
+            strokeRemembered = null
+        }
         // the session that typed it, shown before or after the event; one shown only after may have a stale record,
         // which readingOf takes only where it spells what went in
         val reading = if (s.commit.isEmpty() || !following) null else
@@ -568,30 +587,24 @@ class Engines(
         return candidateReadings.ofHint(text, hint, style, before)
     }
 
-    private fun keyboard(im: String): Keyboard = keyboards[im] ?: Keyboard(session(im), nineKeys = im in KeyboardPair.KEYED).also {
-        keyboards[im] = it
-        // made after the field's context: its flags apply, though its text is unknown
-        if (fieldFlags.value != 0) it.fieldFlags(fieldFlags.value)
-    }
+    private fun keyboard(im: String): Keyboard = keyboards[im] ?: Keyboard(session(im), nineKeys = im in KeyboardPair.KEYED).also { keyboards[im] = it }
 
     // pinyin's and 双拼's grouped keys' codes go to a session of their own, made at first use; sessionOf is the
     // session whose candidates show now
     private val pairs: Map<String, KeyboardPair> = mapOf(PINYIN to KeyboardPair.pinyin(::keyboard), SHUANGPIN to KeyboardPair.shuangpin(::keyboard) { settings.scheme })
 
-    private val field: FieldContext = FieldContext(assets, this.warmUps, { settings }, learner, english, tables, keyboards, sessions, { pairs }, fieldFlags)
+    private val field: FieldContext = FieldContext(assets, this.warmUps, { settings }, learner, lexicon::madeUser, english, tables, keyboards, sessions, { pairs })
 
     /**
      * [before] is the text before the cursor ([Keyboard.context]); [learning] off in a sensitive field; [im] is the
      * field's starting input method. True where English now offers a word in place of the one before the cursor
-     * (a correction taken back), for the host to show via [Keyboard.RECALL]. [learnFlags] are kept for engines
-     * remade in the field ([FieldFlags]).
+     * (a correction taken back), for the host to show via [Keyboard.RECALL].
      */
     fun context(
         im: String,
         before: String,
         learning: Boolean = true,
         cleared: Boolean = false,
-        learnFlags: Int = 0,
         started: Boolean = false,
         after: String? = null,
         selected: Boolean = false,
@@ -599,7 +612,9 @@ class Engines(
     ): Boolean {
         hostThread.check()
         voiceEdits.context(before, learning, cleared, after, selected, said)
-        return field.context(im, before, learning, cleared, learnFlags, started, after, selected, said)
+        // its session holds what [FieldContext] lets go for another input method
+        if (im != STROKE && sessions.remove(STROKE) != null) keyboards.remove(STROKE)
+        return field.context(im, before, learning, cleared, started, after, selected, said)
     }
 
     /**

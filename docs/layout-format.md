@@ -35,7 +35,7 @@
 | 属性 | 必需 | 说明 |
 |---|---|---|
 | `xmlns` | 是 | `https://youmo-ime/layout/1`。不认识的命名空间提示「这个布局是更新的格式」 |
-| `id` | 是 | 布局的身份：`[a-z0-9]+(-[a-z0-9]+)*`，最多 32 个字符。不能和 App 自带的键盘、片段同名（`qwerty`、`k18`、`number`、`grouped-bottom`……），也不能是按键名的前缀 `full`、`g14`、`g18`、`t9`、`zy9`、`zyfull`、`num`、`fn`。同 id 再导入是更新 |
+| `id` | 是 | 布局的身份：`[a-z0-9]+(-[a-z0-9]+)*`，最多 32 个字符。不能和 App 自带的键盘、片段同名（`qwerty`、`k18`、`number`、`grouped-bottom`……），也不能是按键名的前缀 `full`、`luan17`、`g14`、`g18`、`t9`、`zy9`、`zyfull`、`num`、`stroke`、`fn`。同 id 再导入是更新 |
 | `name` | 是 | 显示的名字，1–24 个字符。App 里显示「名字（自定义）」 |
 | `family` | 是 | 什么键盘：`letters`（26 个字母各一个键）、`grouped`（一个键几个字母，14/18/17 键这样的）、`nine`（九键）、`number`（数字键盘）、`symbols`（符号面板） |
 | `based-on` | 是 | 从哪块 App 自带的键盘改来：`qwerty`、`k14`、`k18`、`nine`、`number`、`symbols`。主题样式和默认快捷键跟它走。底稿是别族的键盘时（比如 `family="grouped"` 却基于 `qwerty`），缺键时提醒对照的、画不出时换回的是本族的键盘（分组 → 18 键）；分组键跟键形有关的默认（14/18 键的键角、18 键 L 的 `:`）也按本族的键盘（分组 → 18 键） |
@@ -48,7 +48,7 @@
 
 ## 元素
 
-- **`<meta>`**（可选，写就写在最前面）：`author`、`version`、`license`、`description`（各 1–64 个字符，说明最多 200）和 `min-app`（需要的最低 App 版本，如 `0.6.1`；比手机上的 App 新时拒绝导入）。键盘布局页保存时自动算 `min-app`：用了 `<meta>`、`based-on`、`pads`、行中间的跨行键，或同一个 id 写了几处、只靠所在行的 `when=` 区分的，是 0.6.1；`based-on` 是必需的，所以存下来的文件至少是 0.6.1。缺了 App 那块键盘有的键（见下面「缺键的警告」），或有键在某种情况下什么都不显示的，是 0.6.3（0.6.3 以前的 App 不收）；条件里用了 `table-lookup` 的也是 0.6.3（以前的 App 不认这个开关，整块读不了），照 App 的全键盘做的都会用到它；动作里用了 `shortcut:switch_input_method`、`shortcut:choose_input_method`、`shortcut:select_to_start` 或 `shortcut:select_to_end` 的也是 0.6.3（以前的 App 不认这几个命令，键点了没反应）；有滑动列（`<slot kind="scroll">`）的，和数字键盘上有键做 `panel-lock`（点或长按，比如长按返回）的，也是 0.6.3。
+- **`<meta>`**（可选，写就写在最前面）：`author`、`version`、`license`、`description`（各 1–64 个字符，说明最多 200）和 `min-app`（需要的最低 App 版本，如 `0.6.1`；比手机上的 App 新时拒绝导入）。键盘布局页保存时自动算 `min-app`：用了 `<meta>`、`based-on`、`pads`、行中间的跨行键，或同一个 id 写了几处、只靠所在行的 `when=` 区分的，是 0.6.1；`based-on` 是必需的，所以存下来的文件至少是 0.6.1。缺了 App 那块键盘有的键（见下面「缺键的警告」），或有键在某种情况下什么都不显示的，是 0.6.3（0.6.3 以前的 App 不收）；条件里用了 `table-lookup` 的也是 0.6.3（以前的 App 不认这个开关，整块读不了），照 App 的全键盘做的都会用到它；动作里用了 `shortcut:switch_input_method`、`shortcut:choose_input_method`、`shortcut:select_to_start` 或 `shortcut:select_to_end` 的也是 0.6.3（以前的 App 不认这几个命令，键点了没反应）；有滑动列（`<slot kind="scroll">`）的，和数字键盘上有键做 `panel-lock`（点或长按，比如长按返回）的，也是 0.6.3。展开候选右边一列（主题包的 `expanded-side.xml`）条件里用了 `backspace-top` 的是 0.7.0（以前的 App 不认这个开关，整块读不了；主题包的 `min-app` 跟着变成 0.7.0，以前的 App 不收这个包）；别的键盘布局写了它一直不成立，只给警告，`min-app` 也是 0.7.0（以前的 App 一样读不了）。
 - **`<defaults>`**（可选，`<meta>` 之后第一个）：整块键的默认属性，写法同 `<key>` 的外观和动作属性。行里也可以有自己的 `<defaults>`。
 - **`<row>`**：一行。`height`（行高，相对值，默认 1）、`indent`、`end-indent`（两头留空，单位同宽度）、`when=`（满足时才有这一行）、`split="halves"`（分体时分成两半：这一行要有 9 或 10 个键，`split="after"` 的键和空位不算，否则按比例缩小，检查会给警告；分成两半时每个键都按一个字母宽排，不看 `width=`，9 个键时中间那个两边各放一个）或 `split="scale"`（默认：分体时整行按比例缩小）。里面是 `<key>`、`<gap>`、`<slot>`。
 - **`<key>`**：一个键，属性见下。里面可以有 `<variant when="…">`（满足条件时换掉几个属性，键不挪位置）、`<popup>`（长按列表：`<popup from="list">` 里放 `<item text="…"/>`，可选 `send=`）、`<menu>`（长按菜单：里面放 `<item label="…" do="动作"/>`）。
@@ -63,7 +63,7 @@
 | 属性 | 说明 |
 |---|---|
 | `id` | 键的 id，1–32 个字符，不能有空格，不能以 `view:` 开头；一块键盘里不重复（各自带 `when=`、同一时刻只出现一个的除外）。`letters` 键盘的 a–z 键 id 就是字母 |
-| `label` | 显示的字：文字，或一个绑定（下面） |
+| `label` | 显示的字：文字，或一个绑定（下面）。文字里写 `&#10;` 换行就画成几行：第一行照字号，后面的行是一半大，放不下时一起缩小（比如声母下面写韵母：`label="HP&#10;a ia ua"`）；0.7.0 以前的 App 画成一行 |
 | `icon` | App 自带图标的名字（`backspace`、`globe`……）或图标绑定；图标键要写 `a11y=` |
 | `a11y` | 读屏念什么 |
 | `alt` | 键角的小字（默认的上滑首选） |
@@ -87,7 +87,7 @@
 `label=` 可以写文字，也可以写一个绑定，按当前的状态显示：
 
 - `{case:x}`：随 Shift 大小写的字母 x；`{root:x}`（码表的字根）、`{sp-hint:x}`（双拼提示）、`{alt:x}`（这个字母键现在的长按首选）。
-- `{group:qw}`：分组键上的一两个字母（按「拼音键字母大小写」显示）。三个字母以上的组写文字，如 `label="HJK"`。
+- `{group:qw}`：分组键上的一两个字母（按「中文键盘字母大小写」显示）。三个字母以上的组写文字，如 `label="HJK"`。
 - `{punct:x}`：按标点转换显示的字符；`label=` 里最多四个，`alt=`、`a11y=` 里一个。
 - `{ime-name}`、`{return}`、`{confirm}`、`{comma}`、`{period}`、`{table-extra}`、`{back}`（「返回」）；`{zhuyin-group:n}`、`{nine-letters:n}`。
 - 图标绑定（`icon=`、`badge=`）：`{shift-icon}`、`{return-icon}`、`{hold-badge}`、`{lock-icon}`。
@@ -113,7 +113,7 @@
 `shortcut=` 是键的名字。长按、上下滑、键角小字都按名字取，用户在 App 的 **按键 → 按键字符和快捷键** 里也按名字改：
 
 - 和 App 自带的键同名（`full/a`、`g18/we`、`t9/2`、`num/5`、`fn/backspace`……）：长按、滑动、角标就是 App 那个键的，用户改一处两块键盘都变；布局里给这样的键写的 `alt=`、`swipe-up=`、`<popup>` 不起作用（检查给警告）；它的字母分组也要和 App 那个键的一样，写了别的字母时长按仍按 App 那个键的字母（检查给警告，要用这些字母就给它起个自己的名字）。从 App 自带的键盘改来时，留下的键保留原来的名字。
-- 自己的新键写 `布局 id/键 id`（`k17/hjk`）：布局里写的长按列表、`alt=`、`swipe-up=` 等是默认值，用户在 App 里改过的以用户的为准。新名字必须带 `/`，`/` 前面不能是 App 的前缀（`full`、`g14`、`g18`、`t9`、`zy9`、`zyfull`、`num`、`fn`）。
+- 自己的新键写 `布局 id/键 id`（`k17/hjk`）：布局里写的长按列表、`alt=`、`swipe-up=` 等是默认值，用户在 App 里改过的以用户的为准。新名字必须带 `/`，`/` 前面不能是 App 的前缀（`full`、`luan17`、`g14`、`g18`、`t9`、`zy9`、`zyfull`、`num`、`stroke`、`fn`；以前存下的布局用到 `luan17`、`stroke` 照常能用，只是重新导入时不收）。
 - 不写名字的键没有长按、滑动的设置（检查给警告；底稿里同 id 的键也没名字的不警告，比如数字键盘的 `+ - * /`）。
 
 ### 条件 `when=`
@@ -122,7 +122,7 @@
 
 - 带值（只写名字不写值表示「有任何值」）：`ime`（`pinyin`、`shuangpin`、`english`、`table`……）、`scheme`（双拼方案）、`scheme-types`（双拼方案要的键，如 `semicolon`）、`table`、`table-extra`（码表要的额外键：`semicolon`、`star`）、`field`（`url`、`email`……）、`pad`（数字键盘的那几种：`full`、`phone`、`datetime`；以前的 `digits`、`signed`、`decimal`、`signed-decimal` 照样读，但不再有这几种，写着它们的键不显示，网页编辑器提示一句）、`action`。
 - `split-side=`（`left`、`right`）只在分体后的半边用，`on-split="split"` 的键盘里写它是错误。
-- 开关：`roots`（码表显示字根且没按 ⇧：按着 ⇧ 时字母键打字母本身，写 `when="roots"` 的键和变体这时不显示）、`compact`、`landscape`、`split`、`floating`、`one-handed`、`voice`、`hold-voice`、`lang-key`、`composing`、`looking-up`、`table-lookup`（当前码表把拼音反查放在查字键上：二笔、仓颉、自然码等有，五笔、五笔拼音没有，0.6.3 起认）、`shifted`、`caps-lock`。
+- 开关：`roots`（码表显示字根且没按 ⇧：按着 ⇧ 时字母键打字母本身，写 `when="roots"` 的键和变体这时不显示）、`compact`、`landscape`、`split`、`floating`、`one-handed`、`voice`、`hold-voice`、`lang-key`、`composing`、`looking-up`、`table-lookup`（当前码表把拼音反查放在查字键上：二笔、仓颉、自然码等有，五笔、五笔拼音没有，0.6.3 起认）、`shifted`、`caps-lock`、`backspace-top`（只在展开候选右边那一列成立：打开它的那块键盘 ⌫ 在最上一行，比如九键；只有主题包的 `layouts/expanded-side.xml` 用得上，写在别的键盘布局里一直不成立，保存时给警告；0.7.0 起认）。
 
 例：AZERTY 的 `;` 键 `when="ime=shuangpin scheme-types=semicolon, table-extra=semicolon"`；App 的数字键盘里只在完整的那种出现的 `=` 键 `when="pad=full"`；App 的全键盘左下角，码表里有反查时是「拼」键 `when="table table-lookup !looking-up"`，没有时是 ⇧ `when="!table !composing, table !table-lookup"`。
 
@@ -144,7 +144,7 @@
 | ⌫ | 删不了字，打拼音时打错的字母去不掉（不在打字时可以用工具栏的文本编辑面板删） |
 | 回车 | 换不了行，也按不了发送、搜索 |
 | 返回键（数字键盘的 `role="back"`、符号面板的 `send="panel-back"`） | 回字母键盘要收起键盘再点输入框；数字输入框里一直是这块数字键盘 |
-| 地球键 | 换输入法要把 **空格键长按行为** 设成切换输入法（也没有空格时这条路也没有，两样合成一条说） |
+| 地球键 | 换输入法要把 **长按空格** 设成切换输入法（也没有空格时这条路也没有，两样合成一条说） |
 | 空格（`letters`、`grouped`）、Shift（`letters`） | 打不出空格、大写。九键不查空格：缺了照样画，不提醒 |
 | 数字键（`nine` 的 0–9，按 id 比） | 这块键盘上打不出 |
 | 数字键盘的 0–9（按键打出的字比，id 随便） | 数字输入框里键盘直接是这块，打不出。只在某几种输入框下缺的，说是哪几种 |

@@ -88,6 +88,12 @@ class VoiceEditsTest {
     private fun asked(ask: VoiceEdits.Ask?) = ask.also { assertNotNull("asked", it) }
 
     @Test
+    fun `a character of CJK extension A is Chinese here as it is to the hot words`() {
+        val w = words { chars['㛃'] = intArrayOf(reading(Syllables.id("jing"), 4)) }
+        assertEquals("徐㛃", asked(edits(w).retype("我找徐静", 2, "徐㛃"))!!.word)
+    }
+
+    @Test
     @Uat("VO-47")
     fun `a gap filled and not reported, voice going on after it, the next change is asked about`() {
         val e = edits()
@@ -124,9 +130,24 @@ class VoiceEditsTest {
     }
 
     @Test
+    @Uat("VO-67")
+    fun `another tone of the same syllables is asked about, voice's judgement not asked`() {
+        val w = words { refused = setOf("徐静") }
+        assertRows(
+            "许 xu3 for 徐 xu2: asked, without 总是换" to {
+                val ask = asked(edits(w).retype("我找许静", 2, "徐静"))!!
+                assertEquals("徐静" to "xu jing", ask.word to ask.pinyin)
+                assertFalse(ask.always)
+                assertTrue(w.taken.isEmpty())
+            },
+            "added already: not asked again" to { assertNull(edits(words { added = setOf("徐静") }).retype("我找许静", 2, "徐静")) },
+        )
+    }
+
+    @Test
     @Uat("VO-43", "VO-48")
     fun `what is not asked about`() = assertRows(
-        "a tone not the same (Q2: 许 xu3 for 徐 xu2)" to { assertNull(edits().retype("我找许静", 2, "徐静")) },
+        "another syllable (柜 gui for 公 gong)" to { assertNull(edits().retype("我找公静", 2, "柜静")) },
         "typed as voice wrote it: nothing changed" to { assertNull(edits().retype("我找徐静", 2, "徐静")) },
         "a character not Chinese: the window over (review N14)" to {
             val e = edits().apply {

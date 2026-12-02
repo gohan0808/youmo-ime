@@ -247,6 +247,11 @@
       if (bytes.length > format.limits.fileBytes) throw new L.ThemeError('limit', 'fileBytes');
       const text = decode(bytes).replace(/^﻿/, '');
       if (!/^\s*</.test(text)) throw new L.ThemeError('not-theme', 'not a theme file');
+      // the picker offers every file, so a layout picked here is told where it opens rather than drawn as a broken theme
+      if (!F.elements(text, 'theme').length) {
+        if (F.elements(text, 'keyboard').length) throw new Error('这是布局文件，不是主题：在 环境 › 键盘 › 打开 .layout… 里打开');
+        throw new L.ThemeError('not-theme', 'no <theme>');
+      }
       return { doc: doc(text), notes: [] };
     }
     // a .theme is the app's theme pack alone (ThemePackReader), and a page without the browser's means opens none
@@ -485,7 +490,7 @@
     return { landscape, width, height: Math.round(dp * e.density) };
   }
   const FORMS = ['normal', 'compact', 'floating', 'left', 'right', 'split', 'flat'];
-  const BOARDS = ['qwerty', 'nine', 'k14', 'k18', 'zhuyin', 'zhuyin-nine', 'number', 'symbols'];
+  const BOARDS = ['qwerty', 'nine', 'k14', 'k18', 'zhuyin', 'zhuyin-nine', 'stroke', 'number', 'symbols'];
 
   const ENV = {
     device: 'oneplus-6t', w: 1080, h: 2340, density: 2.625, landscape: false, board: 'qwerty', form: 'normal', dark: false, shift: 'none',
@@ -509,7 +514,7 @@
   }
   const FIELDS = ['text', 'password', 'url', 'number', 'email', 'phone', 'datetime'];
   const FIELD_PADS = ['phone', 'datetime'];
-  const IMES = ['pinyin', 'shuangpin', 'english', 'wubi', 'cangjie'];
+  const IMES = ['pinyin', 'shuangpin', 'english', 'wubi', 'cangjie', 'stroke'];
 
   /** As the app ships it (`punc.mb.zh_CN`): the test holds it to the app's file. */
   const ZH_PUNCTUATION = {
@@ -570,10 +575,12 @@
    * layout as the engine's readOwnLayout reads it, `oldFaces` its group keys' faces of a page before L8 drawn as now
    * (oldGroupFaces: the file itself the app still refuses); throws with what the page says otherwise (a zip, past the
    * app's size, not UTF-8, one that does not read: its first problem; one of a built-in board's id). A layout the
-   * checker would refuse otherwise is still drawn.
+   * checker would refuse otherwise is still drawn. [size]: the file's, when [bytes] is only its start.
    */
-  function openLayout(E, bytes) {
-    const read = oldGroupFaces(layoutText(bytes, E.layoutFormat().limits.bytes));
+  function openLayout(E, bytes, size = bytes.length) {
+    const read = oldGroupFaces(layoutText(bytes, E.layoutFormat().limits.bytes, size));
+    // the picker offers every file: one with no <keyboard> is told so in words, not the XML parser's
+    if (!F.elements(read.xml, 'keyboard').length) throw new Error('不是布局文件：没有 <keyboard>');
     const r = E.readOwnLayout(read.xml);
     if (!r.ok) {
       const p = r.problems[0];
@@ -884,8 +891,8 @@
     enter: '没有回车：换不了行，也按不了发送、搜索',
     back: '没有返回键：回字母键盘要收起键盘再点输入框；数字输入框里一直是这块',
     'panel-back': '没有返回键：回字母键盘要收起键盘再点输入框',
-    lang: '没有地球键：换输入法要把空格键长按行为设成切换输入法',
-    'lang-no-space': '没有地球键：换输入法要把空格键长按行为设成切换输入法；也没有空格，空格长按也用不了',
+    lang: '没有地球键：换输入法要把长按空格设成切换输入法',
+    'lang-no-space': '没有地球键：换输入法要把长按空格设成切换输入法；也没有空格，空格长按也用不了',
     space: '没有空格键：打不出空格',
     shift: '没有 Shift：打不出大写',
     'nine-side': '没有九键左列的位置：左列不显示',

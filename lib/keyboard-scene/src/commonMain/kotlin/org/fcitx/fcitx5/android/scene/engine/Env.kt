@@ -101,6 +101,7 @@ data class Env(
         "table-lookup" -> input.tableLookUp
         "shifted" -> shift != Shift.None
         "caps-lock" -> shift == Shift.Lock
+        "backspace-top" -> input.underBackspaceOnTop
         else -> false
     }
 
@@ -131,6 +132,8 @@ data class Input(
     val pad: String? = null,
     /** The field's own pad (`phone`, `datetime`) on whichever keyboard is shown; [field] stays `number` there for `when=` and themes. */
     val fieldPad: String? = null,
+    /** The keyboard 展开候选 opens over has ⌫ in its top row ([org.fcitx.fcitx5.android.scene.Scene.backspaceOnTop]). */
+    val underBackspaceOnTop: Boolean = false,
 )
 
 /** What the layout's bindings read; [alts] by key name (`full/q`, `g14/qw`, `t9/2`), [other] by `name:arg`. */
@@ -167,9 +170,12 @@ data class Texts(
 /** A key's `alt` is no mark: what it reaches is named in [MarkSettings.shortcuts] alone. */
 sealed interface MarkContent {
     data class Icon(val name: String) : MarkContent
-    /** [shorter]: drawn where [text] has no room; where that does not fit either, [SIGN]. */
-    data class Text(val text: String, val shorter: String? = null) : MarkContent {
-        val ladder: List<MarkContent> get() = listOfNotNull(shorter?.let(::Text), SIGN)
+    /**
+     * [shorter]: drawn where [text] has no room; where that does not fit either, [sign] (a command's own icon for its name).
+     * [named]: a name (a command's, or the user's for a slot), so squeezed only so far before stepping down.
+     */
+    data class Text(val text: String, val shorter: String? = null, val sign: Icon = SIGN, val named: Boolean = sign != SIGN) : MarkContent {
+        val ladder: List<MarkContent> get() = listOfNotNull(shorter?.let { Text(it, sign = sign, named = named) }, sign)
 
         companion object {
             val SIGN = Icon(org.fcitx.fcitx5.android.scene.Icons.SHORT_TEXT)

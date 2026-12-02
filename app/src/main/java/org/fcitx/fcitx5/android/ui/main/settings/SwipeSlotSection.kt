@@ -23,6 +23,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.engine.phrase.TextVariables
 import org.fcitx.fcitx5.android.input.keyboard.KeyShortcutLooks
 import org.fcitx.fcitx5.android.input.shortcut.KeyCommand
+import org.fcitx.fcitx5.android.input.shortcut.KeyMarkText
 import org.fcitx.fcitx5.android.input.shortcut.KeyShortcut
 import org.fcitx.fcitx5.android.input.shortcut.SwipeSlot
 import org.fcitx.fcitx5.android.utils.letGoOfFocusedField
@@ -57,6 +58,38 @@ class SwipeSlotSection(private val ctx: Context, off: Boolean, initial: SwipeSlo
 
     private val help = TextVariableHelp(ctx, field)
 
+    private val asText = CheckBox(ctx).apply {
+        id = R.id.swipe_slot_as_text
+        setText(R.string.shortcut_as_text)
+        isChecked = (initial as? SwipeSlot.Command)?.asText == true
+        setOnCheckedChangeListener { _, _ -> pick(commandButton) }
+    }
+
+    /** 显示为 and its field. TalkBack says the caption with the field, not the hint alone, which reads as the command. */
+    private inner class LabelRow(fieldId: Int, label: String?) {
+        val field = EditText(ctx).apply {
+            id = fieldId
+            inputType = InputType.TYPE_CLASS_TEXT
+            filters = arrayOf(InputFilter.LengthFilter(KeyShortcut.MAX_TEXT))
+            setText(label)
+            doAfterTextChanged { onChange?.invoke() }
+        }
+        val caption = TextView(ctx).apply {
+            setText(R.string.shortcut_label)
+            labelFor = fieldId
+        }
+        val row = ctx.horizontalLayout {
+            gravity = Gravity.CENTER_VERTICAL
+            add(caption, lParams())
+            add(field, lParams(0, wrapContent) { weight = 1f; marginStart = ctx.dp(8) })
+        }
+    }
+
+    private val commandLabel = LabelRow(R.id.swipe_slot_label, (initial as? SwipeSlot.Command)?.label)
+
+    // a field of its own: a command's label never becomes a text's, nor the other way, as the choice changes
+    private val textLabel = LabelRow(R.id.swipe_slot_text_label, (initial as? SwipeSlot.Text)?.label)
+
     private val variables = CheckBox(ctx).apply {
         setText(R.string.text_variables_use)
         isChecked = (initial as? SwipeSlot.Text)?.variables == true
@@ -65,6 +98,9 @@ class SwipeSlotSection(private val ctx: Context, off: Boolean, initial: SwipeSlo
             pick(textButton)
         }
     }
+
+    // shown with the text alone
+    private val textOnly = listOf(field, textLabel.row, variables)
 
     val variableHelp: TextVariableHelp get() = help
 
@@ -97,9 +133,13 @@ class SwipeSlotSection(private val ctx: Context, off: Boolean, initial: SwipeSlo
                 setOnClickListener { chooseCommand() }
             }, lParams())
         }, lParams(matchParent))
+        add(asText, lParams(matchParent) { marginStart = ctx.dp(32) })
+        // always there, greyed where it does nothing: the choices under it never move
+        add(commandLabel.row, lParams(matchParent) { marginStart = ctx.dp(64) })
         add(empty, lParams(matchParent))
         add(textButton, lParams(matchParent))
         add(field, lParams(matchParent) { marginStart = ctx.dp(32) })
+        add(textLabel.row, lParams(matchParent) { marginStart = ctx.dp(32) })
         add(variables, lParams(matchParent) { marginStart = ctx.dp(32) })
         add(help.view, lParams(matchParent) { marginStart = ctx.dp(32) })
         // notes that come and go at the foot: only the card's foot moves
@@ -129,9 +169,14 @@ class SwipeSlotSection(private val ctx: Context, off: Boolean, initial: SwipeSlo
     private fun pick(button: RadioButton) {
         radios.forEach { it.isChecked = it === button }
         // hidden with the keyboard on it: put away, or its keys type into it and pick the text again
-        if (button !== textButton) field.letGoOfFocusedField()
-        field.isVisible = textButton.isChecked
-        variables.isVisible = textButton.isChecked
+        if (!textButton.isChecked) listOf(field, textLabel.field).forEach { it.letGoOfFocusedField() }
+        textOnly.forEach { it.isVisible = textButton.isChecked }
+        textLabel.field.hint = typed().takeIf { it.isNotEmpty() }?.let(KeyMarkText::of)
+        // greyed, not hidden, so the choices under it never move; a command with no name here (English's strokes) has its icon whatever
+        asText.isEnabled = commandButton.isChecked && ctx.getString(KeyShortcutLooks.of(command).mark).isNotEmpty()
+        val labelled = asText.isEnabled && asText.isChecked
+        if (!labelled) commandLabel.field.letGoOfFocusedField()
+        listOf(commandLabel.field, commandLabel.caption).forEach { it.isEnabled = labelled }
         help.view.isVisible = textButton.isChecked && help.on
         strokeView.visibility = if (strokesDrawn && commandButton.isChecked && command.stroke != null) View.VISIBLE else View.GONE
         onChange?.invoke()
@@ -146,16 +191,29 @@ class SwipeSlotSection(private val ctx: Context, off: Boolean, initial: SwipeSlo
 
     fun peek(): SwipeSlot? = when {
         first.isChecked -> SwipeSlot.First
-        commandButton.isChecked -> SwipeSlot.Command(command)
+        commandButton.isChecked -> commandSlot()
         textButton.isChecked -> text()
         else -> SwipeSlot.Empty
     }
 
+    private fun commandSlot() = SwipeSlot.Command(command, asText.isChecked, label())
+
+    // by the tick, not the field: greyed for a command this language doesn't name, the label is kept for another
+    private fun label(): String? = if (asText.isChecked) SwipeSlot.labelOf(commandLabel.field.text.toString()) else null
+
     // stored without variables where they would type the same
-    private fun text(): SwipeSlot.Text? = field.text.toString().takeIf { it.isNotEmpty() }?.let { SwipeSlot.Text.of(it, variables.isChecked) }
+    private fun text(): SwipeSlot.Text? = field.text.toString().takeIf { it.isNotEmpty() }
+        ?.let { SwipeSlot.Text.of(it, variables.isChecked, SwipeSlot.labelOf(textLabel.field.text.toString())) }
+
+    /** What the text types now: the key draws its first characters where it has no label. */
+    private fun typed(): String = field.text.toString().let { if (variables.isChecked) TextVariables.expand(it, Calendar.getInstance()) else it }
+
+    private fun summed(name: String, label: String?) =
+        if (label == null) name else ctx.getString(R.string.shortcut_summary_label, name, KeyMarkText.line(label))
 
     private fun showCommand() {
         commandButton.text = ctx.getString(R.string.shortcut_command_is, ctx.getString(R.string.shortcut_command), ctx.getString(KeyShortcutLooks.of(command).label))
+        commandLabel.field.hint = ctx.getString(KeyShortcutLooks.of(command).mark)
     }
 
     private fun chooseCommand() {
@@ -174,7 +232,7 @@ class SwipeSlotSection(private val ctx: Context, off: Boolean, initial: SwipeSlo
 
     fun chosen(): SwipeSlot? = when {
         first.isChecked -> SwipeSlot.First
-        commandButton.isChecked -> SwipeSlot.Command(command)
+        commandButton.isChecked -> commandSlot()
         textButton.isChecked -> text()
             ?: null.also { field.error = ctx.getString(R.string.invalid_value) }
         else -> SwipeSlot.Empty
@@ -182,11 +240,17 @@ class SwipeSlotSection(private val ctx: Context, off: Boolean, initial: SwipeSlo
 
     fun summary(): String = when {
         first.isChecked -> first.text.toString()
-        commandButton.isChecked -> commandButton.text.toString()
-        textButton.isChecked -> ctx.getString(
-            R.string.shortcut_command_is,
-            ctx.getString(R.string.shortcut_text),
-            field.text.toString().let { if (variables.isChecked) TextVariables.expand(it, Calendar.getInstance()) else it },
+        commandButton.isChecked -> commandButton.text.toString().let { name ->
+            val label = label()
+            when {
+                !asText.isChecked -> name
+                label != null -> summed(name, label)
+                else -> ctx.getString(R.string.shortcut_summary_as_text, name)
+            }
+        }
+        textButton.isChecked -> summed(
+            ctx.getString(R.string.shortcut_command_is, ctx.getString(R.string.shortcut_text), typed()),
+            SwipeSlot.labelOf(textLabel.field.text.toString()),
         )
         else -> ctx.getString(R.string.slot_empty)
     }

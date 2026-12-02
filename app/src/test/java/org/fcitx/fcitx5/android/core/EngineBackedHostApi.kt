@@ -29,9 +29,11 @@ class EngineBackedHostApi(
     override suspend fun userWordCounts() = engines.userWordCounts()
     override suspend fun sameCodes(texts: List<String>, ims: List<String>) = engines.sameCodes(texts, ims)
     override suspend fun pinyinOf(text: String) = engines.pinyinOf(text)
-    override suspend fun rareHeld(texts: Collection<String>) = engines.rareHeld(texts)
+    override suspend fun rareHeld(texts: Collection<String>, keep: Boolean) = engines.rareHeld(texts, keep)
     override suspend fun rareGrid() = engines.rareGrid()
+    override suspend fun voiceAlike(text: String) = engines.voiceAlike(text)
     override suspend fun pinyinsOf(texts: List<String>) = engines.pinyinsOf(texts)
+    override suspend fun charSyllables() = engines.charSyllables()
     override suspend fun candidateCard(index: Int, text: String, paged: Boolean) = engines.card(im, index, text, paged)
     override suspend fun charCardOf(char: String, reading: CardReading?) = engines.charCardOf(char, reading)
     override suspend fun wordBoundaries(texts: List<String>) = engines.wordBoundaries(texts)
@@ -62,13 +64,12 @@ class EngineBackedHostApi(
         before: String,
         learning: Boolean,
         cleared: Boolean,
-        learnFlags: Int,
         started: Boolean,
         after: String?,
         selected: Boolean,
         said: Boolean,
     ) {
-        fake.engineContext(before, learning, cleared, learnFlags, started, after, selected, said)
-        engines.context(im, before, learning, cleared, learnFlags, started, after, selected, said)
+        fake.engineContext(before, learning, cleared, started, after, selected, said)
+        engines.context(im, before, learning, cleared, started, after, selected, said)
     }
 }

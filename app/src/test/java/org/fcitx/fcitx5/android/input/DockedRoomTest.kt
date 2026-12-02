@@ -11,7 +11,9 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -62,6 +64,30 @@ class DockedRoomTest {
     }
 
     @Test
+    fun theHeightMeasuredIsTheRoomBeforeTheLayout() {
+        // worked out in the measure, the first frame is the last: nothing posted after the layout
+        val spec = View.MeasureSpec.makeMeasureSpec(dp(300.0), View.MeasureSpec.EXACTLY)
+        assertTrue(room.roomChangedBy(spec))
+        assertEquals(dp(300.0), room.take())
+        assertFalse("taken: the same height measured again is no news", room.roomChangedBy(spec))
+        laidOut(dp(300.0))
+        frame()
+        assertEquals(0, relayouts)
+        assertFalse("not exact: no height to take", room.roomChangedBy(View.MeasureSpec.makeMeasureSpec(dp(200.0), View.MeasureSpec.AT_MOST)))
+    }
+
+    // a measure not exact (the window's height not settled) is no height to keep: the one laid out stands
+    @Test
+    fun aMeasureNotExactForgetsTheHeightMeasuredBefore() {
+        laidOut(dp(300.0))
+        frame()
+        room.take()
+        assertTrue(room.roomChangedBy(View.MeasureSpec.makeMeasureSpec(dp(250.0), View.MeasureSpec.EXACTLY)))
+        assertFalse(room.roomChangedBy(View.MeasureSpec.makeMeasureSpec(dp(200.0), View.MeasureSpec.AT_MOST)))
+        assertEquals("the height laid out, not the one measured before", dp(300.0), room.take())
+    }
+
+    @Test
     fun aDpOrLessIsNoNewRoom() {
         laidOut(dp(300.0))
         frame()
@@ -104,6 +130,7 @@ class DockedRoomTest {
     @Test
     fun floatingHasNoRoom() {
         docked = false
+        assertFalse("measured: nothing to work out", room.roomChangedBy(View.MeasureSpec.makeMeasureSpec(dp(300.0), View.MeasureSpec.EXACTLY)))
         laidOut(dp(300.0))
         frame()
         assertEquals(0, relayouts)

@@ -1,7 +1,7 @@
 """uat/05-toolbar.md. The .md is the source of truth; each function follows its case's 前提/操作/预期."""
 import time
 
-from uat import BAR_BOTTOM, TESTBED, Blocked, case, check, open_host, open_url
+from uat import BAR_BOTTOM, TESTBED, Blocked, case, check, open_host, open_url, script
 
 LONG = "今天天气很好，我们一起去公园散步吧。"
 
@@ -127,7 +127,8 @@ def tb70(d):
             d.tap(tab.c, 0.8)
             check(clip_item(d, "公园"), f"收藏页 {[n.text for n in clip_items(d)][:4]}")
             back = d.screen().find(desc="返回键盘", where="ime")
-            d.shot((0, back.b[1], 1080, 2340) if back else "full", ("深色" if night else "浅色") + "：收藏页列出「公园」，标签「收藏」是选中的颜色，栏上没有垃圾桶")
+            wide, high = d.png().size
+            d.shot((0, back.b[1], wide, high) if back else "full", ("深色" if night else "浅色") + "：收藏页列出「公园」，标签「收藏」是选中的颜色，栏上没有垃圾桶")
             shots.append(night)
             if night:
                 item = clip_item(d, "公园")
@@ -141,6 +142,152 @@ def tb70(d):
         d.sh("cmd uimode night no")
     time.sleep(1.5)
     return "收藏后提示「已收藏」、最近里还在；收藏页列出它（浅色、深色各一张图），点了粘贴「公园」"
+
+
+BKSP = "退格"
+
+
+def lock_desc(d):
+    """the clipboard bar's lock by what a tap does: 粘贴后停留 while open, 粘贴后回到键盘 when locked; None: no lock"""
+    s = d.screen()
+    return next((n.desc for n in s.ime() if n.desc in ("粘贴后停留", "粘贴后回到键盘")), None)
+
+
+def search_type(d, letters):
+    """the clipboard search's letter keys"""
+    for c in letters:
+        ime(d, c, after=0.3)
+    time.sleep(0.6)
+
+
+def search_found(d):
+    """the query's description: 搜索 gy：找到 1 条"""
+    return next((n.desc for n in d.screen().ime() if n.desc.startswith("搜索 ")), "")
+
+
+@case("TB-77", mutates=True, visual=True)
+def tb77(d):
+    copy_word(d, "公园")
+    copy_word(d, "散步")
+    d.open_page("text")
+    clip_panel(d)
+    check(lock_desc(d) == "粘贴后停留", f"栏上的锁：{lock_desc(d)}")
+    back = d.screen().find(desc="返回键盘", where="ime")
+    bar = (0, back.b[1] - 20, d.png().size[0], back.b[3] + 20) if back else "kb"
+    d.shot(bar, "开着的锁在栏最右边")
+    ime(d, desc="粘贴后停留", after=0.6)
+    check(lock_desc(d) == "粘贴后回到键盘", f"点了锁后：{lock_desc(d)}")
+    d.shot(bar, "锁上的锁")
+    for w in ("散步", "公园"):
+        item = clip_item(d, w)
+        check(item, f"面板里没有「{w}」：{[n.text for n in clip_items(d)][:4]}")
+        d.tap(item.c, 0.8)
+    t = d.field_text(d.screen())
+    check(t == "散步公园", f"锁着连点两条后框里「{t}」")
+    check(clip_item(d, "公园"), "锁着粘贴后面板关了")
+    ime(d, desc="粘贴后回到键盘", after=0.6)
+    item = clip_item(d, "公园")
+    check(item, f"解锁后面板里没有「公园」：{[n.text for n in clip_items(d)][:4]}")
+    d.tap(item.c, 0.8)
+    s = d.screen()
+    t2 = d.field_text(s)
+    check(t2 == "散步公园公园", f"解锁后框里「{t2}」")
+    check(d.key_node("q", s), "解锁后粘贴没有回到键盘")
+    return f"锁着连贴两条（{t}），面板开着；解锁后贴一条回到键盘（{t2}）"
+
+
+def open_clip_here(d):
+    """the clipboard panel from the toolbar as it is: no back press (expand_toolbar's) to hide the keys between"""
+    if not d.screen().find(desc="隐藏工具栏", where="ime"):
+        ime(d, desc="展开工具栏", after=0.6)
+    ime(d, desc="剪贴板", after=0.8)
+
+
+@case("TB-78", mutates=True)
+def tb78(d):
+    copy_word(d, "公园")
+    d.open_page("text")
+    open_clip_here(d)
+    ime(d, desc="粘贴后停留", after=0.6)
+    back_to_keys(d)
+    open_clip_here(d)
+    again = lock_desc(d)
+    check(again == "粘贴后回到键盘", f"回到键盘再打开：{again}")
+    try:
+        d.rotate(1)
+        time.sleep(1)
+        # the keyboard is made again for the new size: the panel goes, the lock stays
+        if not lock_desc(d):
+            open_clip_here(d)
+        turned = lock_desc(d)
+    finally:
+        d.rotate(0)
+    check(turned == "粘贴后回到键盘", f"转屏后再打开：{turned}")
+    time.sleep(1)
+    if not lock_desc(d):
+        open_clip_here(d)
+    before = lock_desc(d)
+    check(before == "粘贴后回到键盘", f"收起键盘前：{before}")
+    back_to_keys(d)
+    d.hide_keyboard()
+    time.sleep(0.8)
+    # the same field tapped, the page not loaded again: another field would unlock it by itself
+    f = d.field()
+    check(f, "收起键盘后没有聚焦的输入框")
+    d.tap(f.c, 1.0)
+    open_clip_here(d)
+    hidden = lock_desc(d)
+    check(hidden == "粘贴后停留", f"收起键盘再弹出后：{hidden}")
+    back_to_keys(d)
+    return "回到键盘再打开、转屏后再打开仍锁着；收起键盘再弹出后是开着的锁"
+
+
+@case("TB-80", mutates=True, visual=True)
+def tb80(d):
+    copy_word(d, "公园")
+    copy_word(d, "散步")
+    d.open_page("text")
+    clip_panel(d)
+    ime(d, desc="搜索剪贴板", after=0.8)
+    check(not d.screen().find(desc="删除全部最近条目", where="ime"), "搜索时栏上还有垃圾桶")
+    search_type(d, "gy")
+    said = search_found(d)
+    check(said == "搜索 gy：找到 1 条", f"打 gy 后读：「{said}」")
+    d.shot("kb", "gy 找到「公园」：加粗带下划线；下面三排字母键，栏上没有垃圾桶")
+    check(d.screen().find(text="公园", where="ime"), "gy 没有列出「公园」")
+    ime(d, desc=BKSP, after=0.3)
+    ime(d, desc=BKSP, after=0.3)
+    search_type(d, "sb")
+    hit = d.screen().find(text="散步", where="ime")
+    check(hit, f"sb 没有列出「散步」（{search_found(d)}）")
+    d.tap(hit.c, 0.8)
+    s = d.screen()
+    t = d.field_text(s)
+    check(t == "散步", f"框里「{t}」")
+    check(d.key_node("q", s), "点了结果没有回到键盘")
+    return f"gy 找到「公园」（{said}），sb 找到「散步」，点了粘贴「{t}」并回到键盘"
+
+
+@case("TB-82", mutates=True)
+def tb82(d):
+    copy_word(d, "今天")
+    copy_word(d, "天气")
+    d.open_page("text")
+    clip_panel(d)
+    ime(d, desc="粘贴后停留", after=0.6)
+    ime(d, desc="搜索剪贴板", after=0.8)
+    search_type(d, "t")
+    for w in ("今天", "天气"):
+        hit = d.screen().find(text=w, where="ime")
+        check(hit, f"t 没有列出「{w}」（{search_found(d)}）")
+        d.tap(hit.c, 0.8)
+    s = d.screen()
+    t = d.field_text(s)
+    check(t == "今天天气", f"框里「{t}」")
+    said = search_found(d)
+    check(said.startswith("搜索 t："), f"连点后搜索不在了：「{said}」")
+    check(s.find(text="今天", where="ime") and s.find(text="天气", where="ime"), "连点后结果不在了")
+    return f"锁着时连点两个结果，框里「{t}」，搜索还开着（{said}）"
 
 
 case("TB-76", needs="release:要 0.6.2 装好、置顶两条（一条敏感）后覆盖安装这一版；发版时手动跑")(lambda d: None)
@@ -226,7 +373,8 @@ def tb22(d):
     s = d.screen()
     b2 = kbox(d, s)
     d.shot("full", "拖到上半部分")
-    check(b1 and 0.6 < (b1[2] - b1[0]) / 1080 < 0.85, f"悬浮键盘 {b1}")
+    wide = d.png().size[0]
+    check(b1 and 0.6 < (b1[2] - b1[0]) / wide < 0.85, f"悬浮键盘 {b1}，屏宽 {wide}")
     check(f0[:2] == f1[:2], f"页面被顶起：{f0[:2]} → {f1[:2]}")
     check(b2 and b2[1] < b1[1] - 400, f"拖后键盘 {b2}（拖前 {b1}）")
     # a field outside the keyboard: the second one (句子) if it shows
@@ -241,7 +389,7 @@ def tb22(d):
     # a moment for the bubble to be drawn: the release build's frame can come after an immediate screencap
     d.sh(f"input motionevent DOWN {x} {y}; sleep 0.1; screencap -p /sdcard/uat-p.png; input motionevent UP {x} {y}")
     png = d.adb("exec-out", "cat", "/sdcard/uat-p.png", binary=True)
-    d.shot((max(0, x - 300), max(0, a.b[1] - 330), min(1080, x + 300), a.b[3] + 20), "按住 a", png=png)
+    d.shot((max(0, x - 300), max(0, a.b[1] - 330), min(wide, x + 300), a.b[3] + 20), "按住 a", png=png)
     return f"悬浮 {b1} → 拖到 {b2}；页面不动"
 
 
@@ -286,6 +434,9 @@ def tb23(d):
 
 
 case("TB-53", needs="manual:平面键时悬浮键盘竖屏、横屏的四角，看图")(lambda d: None)
+case("TB-90", needs="manual:要装 autofill-dummy 当密码管理器，建议是它那边画的，看划的方向和有没有滚动条")(lambda d: None)
+case("TB-88", needs="manual:打到一半在 ⋯ 面板里点单词提示，已打的照原样上屏；还没写成脚本，在模拟器上手工跑")(lambda d: None)
+case("TB-89", needs="manual:单词提示只在英文里、网址邮箱密码框里没有；还没写成脚本，在模拟器上手工跑")(lambda d: None)
 
 
 @case("TB-41", mutates=True)
@@ -313,12 +464,16 @@ def tb51(d):
     ime(d, desc="展开候选词列表")
     time.sleep(0.6)
     d.shot("kb", "展开候选：右侧一列")
+    kb = script("02-keyboard")
+    # the column's keys by scene id come from Dumper alone: under `uiautomator dump` the order is the screenshot's
+    order = kb.side_order(d) if kb.board_keys(d) else None
+    check(order in (None, ["page-up", "page-down", "backspace", "enter"]), f"26 键时右侧一列是 {order}")
     before = [n.text for n in d.screen().ime() if n.text]
     ime(d, desc="更多候选词", after=0.8)
     after = [n.text for n in d.screen().ime() if n.text]
     check(before != after, f"翻页前后一样 {before[:6]}")
     d.shot("kb", "下一页")
-    return f"翻页 {before[:3]} → {after[:3]}"
+    return f"翻页 {before[:3]} → {after[:3]}" + ("" if order else "（没有 Dumper：右侧一列的顺序看截图）")
 
 
 # 99 characters, no newline: put on the clipboard 3000 times over by the test host
@@ -467,3 +622,94 @@ case("TB-61", needs="jvm:FloatingUatTest.itsSizeIsKeptShownAgainAndDockedAndFloa
 
 case("TB-64", needs="jvm:BarIconsThemeTest.aToggleOnDrawsItsIconInTheSelectedColour、BarIconsThemeTest.tradSimpsTwoStatesAreTwoNames、"
                "BarIconsThemeTest.aThemesIconNotReadYetIsNothingTillItIsNeverTheAppsFirst")(lambda d: None)
+
+
+@case("TB-86", visual=True)
+def tb86(d):
+    """⌄ at the far right while typing and with 联想's × alike: a button moving under the thumb is tapped wrongly"""
+    d.open_page("text")
+
+    def bar():
+        s = d.screen()
+        e = s.find(rid="expand_candidate_btn", where="ime")
+        x = s.find(rid="drop_predictions_btn", where="ime")
+        kb = s.find(rid="keyboard_view", where="ime")
+        return e, x, kb
+
+    d.type("nihao")
+    d.cands()
+    typing, x0, kb = bar()
+    d.shot("ime", "打 nihao：最右边是 ⌄，没有 ×")
+    d.pick("你好")
+    for _ in range(20):
+        predicting, x, _ = bar()
+        if x is not None:
+            break
+        time.sleep(0.3)
+    d.shot("ime", "上屏「你好」后的联想：⌄ 还在最右边同一处，× 在它左边")
+    d.clear()
+    check(typing is not None and x0 is None, f"打字时 ⌄ {typing and typing.b}，× {x0 and x0.b}")
+    check(kb is None or typing.b[2] == kb.b[2], f"打字时 ⌄ 的右边 {typing.b[2]}，键盘右边 {kb and kb.b[2]}")
+    check(predicting is not None and x is not None, f"联想时 ⌄ {predicting and predicting.b}，× {x and x.b}")
+    check(predicting.b == typing.b, f"⌄ 挪了：打字时 {typing.b}，联想时 {predicting.b}")
+    check(x.b[2] <= predicting.b[0], f"× {x.b} 不在 ⌄ {predicting.b} 左边")
+    return f"⌄ {typing.b} 两种情况一样；× {x.b}"
+
+
+@case("TB-87", base="B0-英文", mutates=True, visual=True)
+def tb87(d):
+    """the toolbar's 单词提示: English's words, or each letter typed as it is, a tap apart"""
+    d.hide_keyboard()
+    d.open_settings()
+    d.goto("按键", "工具栏按钮")
+    # scrolled up off the bottom sixth, where the navigation bar may sit
+    low = d.screen_h() * 5 // 6
+    for _ in range(10):
+        s = d.screen()
+        n = s.find(contains="单词提示")
+        if (n and n.c[1] < low) or not d.scroll(s):
+            break
+    else:
+        s = d.screen()
+        n = s.find(contains="单词提示")
+    if not n:
+        raise Blocked("工具栏按钮页里没有「单词提示」")
+    check("英文：切换单词提示和逐个字母上屏" in n.text, f"按钮页的单词提示一行是「{n.text}」")
+    boxes = [b for b in s.nodes if b.cls == "CheckBox"]
+    if not boxes:
+        raise Blocked("工具栏按钮页上没有勾选框")
+    box = min(boxes, key=lambda b: abs(b.c[1] - n.c[1]))
+    if not box.checked:
+        d.tap(box.c, 0.8)
+    d.shot("app", "工具栏按钮页：单词提示勾上，下面一行小字")
+    d.back()
+    d.open_page("text")
+    d.switch_im("英文")
+
+    def hint(note):
+        """the bar's button, else (ticked last, no slot left on a phone's bar) its row first in ⋯'s panel"""
+        d.expand_toolbar()
+        b = d.screen().find(contains="单词提示", where="ime")
+        if not b:
+            ime(d, desc="状态区域", after=0.8)
+            b = d.wait_text("单词提示", 5, where="ime")
+        d.shot("ime", note)
+        return b
+
+    d.tap(hint("单词提示开着（亮起）").c, 0.3)
+    d.wait(lambda s: s.find(contains="单词提示：关（逐个字母上屏）", where="all"), 5, step=0.2, what="提示条「单词提示：关（逐个字母上屏）」")
+    d.type("hello")
+    d.expect_field("hello")
+    time.sleep(0.5)
+    letters = d.candidates()
+    d.shot("ime", "关着：hello 逐个字母上屏，没有候选")
+    d.clear()
+    d.tap(hint("单词提示关着（不亮）").c, 0.3)
+    d.wait(lambda s: s.find(text="单词提示：开", where="all"), 5, step=0.2, what="提示条「单词提示：开」")
+    d.type("hello")
+    words = d.cands(want="hello")
+    d.shot("ime", "开着：打 hello 有单词候选")
+    d.clear()
+    check(not letters, f"关着时打 hello 有候选 {letters}")
+    check("hello" in words, f"开着时 hello 的候选 {words}")
+    return f"关：直接上屏 hello；开：候选 {words[:3]}"

@@ -114,6 +114,8 @@ object KeyMarkYield {
 
     /** A board's keys settled so every glyph class ([Member.glyphClass]) and mark class is one size. */
     fun board(drawn: List<Member>, gap: Double, minMark: Double = MIN_MARK_SCALE): Board {
+        // a mark sized 0 is dropped from marksAt's list, and every place in it after would be another mark's
+        require(minMark > 0.0) { "minMark $minMark: a mark is never sized 0" }
         // needs are worked with each glyph aside, so a class's size follows the room, never how a glyph would move
         val keys = drawn.map { it.aside() }
         val apart = keys.map { k -> keptApart(k.marks.map { it.within(k.edge) }, k.edge) }
@@ -149,7 +151,10 @@ object KeyMarkYield {
             val key = keys[k]
             if (marksWhole && whole(k) && scales.getValue(key.glyphClass) == 1.0) return@map asIs[k]!!
             val sc = scales.getValue(key.glyphClass)
-            settle(drawn[k], drawn[k].at(sc), marksAt(k, symbol, shortcut, symbol = true), gap, key to key.at(sc))
+            val marks = marksAt(k, symbol, shortcut, symbol = true)
+            val first = settle(drawn[k], drawn[k].at(sc), marks, gap, key to key.at(sc))
+            val back = key.marks.map { it.scaled(it.sizeIn(symbol, shortcut, true)).within(key.edge) }
+            letBack(first, marks, back) { tried -> settle(drawn[k], drawn[k].at(sc), tried, gap, key to key.at(sc)) }
         }
         return Board(scales, symbol, shortcut, settled)
     }
@@ -180,7 +185,9 @@ object KeyMarkYield {
         val kept = key.marks.indices.filter { settled.marks[it] != null }
         val apart = keptApart(kept.map { i -> key.marks[i].let { m -> m.scaled(board.markScale(m)).within(key.edge) } }, key.edge)
         val marks = key.marks.indices.map { i -> kept.indexOf(i).let { at -> if (at < 0) null else apart[at] } }
-        return settle(key.copy(moves = false), glyph, marks, gap)
+        val still = key.copy(moves = false)
+        val all = key.marks.map { m -> m.scaled(board.markScale(m)).within(key.edge) }
+        return letBack(settle(still, glyph, marks, gap), marks, all) { tried -> settle(still, glyph, tried, gap) }
     }
 
     /** Whether [key]'s marks fit its glyph as it is: if so no text need be drawn shorter. */
@@ -245,6 +252,29 @@ object KeyMarkYield {
         val f = ink.inFrame(slot)
         val x = if (slot.centred) (f.left + f.right) / 2.0 else f.right
         return copy(ink = f.scaled(t, x, f.top).inFrame(slot).grown(grows, t))
+    }
+
+    /**
+     * A built-in mark let go for one of the user's that was then left out itself (by the glyph) comes back where it
+     * meets nothing kept: else neither is drawn. [marks]: as kept apart, [all]: every mark at its class's size.
+     */
+    private fun letBack(first: Settled, marks: List<Mark?>, all: List<Mark>, settle: (List<Mark?>) -> Settled): Settled {
+        val lost = all.indices.filter { all[it].user && marks[it] != null && first.marks[it] == null }
+        if (lost.isEmpty()) return first
+        // let go as two met, or as the glyph met both and the user's went last
+        val back = all.indices.filter { i ->
+            !all[i].user && first.marks[i] == null && (marks[i] != null || lost.any { all[it].ink.meets(all[i].ink, 0.0) })
+        }
+        var now = first to marks
+        for (i in back.sortedBy { all[it].expendable }) {
+            val (was, tried) = now
+            val mark = marks[i] ?: all[i]
+            if (was.marks.any { it != null && it.meets(mark.ink, 0.0) }) continue
+            val asked = all.indices.map { j -> if (j == i) mark else tried[j]?.takeIf { was.marks[j] != null } }
+            val again = settle(asked)
+            if (asked.indices.all { j -> (asked[j] == null) == (again.marks[j] == null) }) now = again to asked
+        }
+        return now.first
     }
 
     private fun settle(key: Member, glyph: Ink, marks: List<Mark?>, gap: Double, aside: Pair<Member, Ink>? = null): Settled {
@@ -345,7 +375,7 @@ object KeyMarkYield {
         val inks = marks.map { it.ink }
         if (marks.none { it.ink.meets(glyph, gap) } && allApart(inks)) return Settled(glyph, inks)
         fun ok(p: List<Ink>): Settled? = when {
-            key.moves -> clearOf(glyph, p, room, gap)?.let { Settled(it, p) }
+            key.moves -> clearOf(glyph, p, marks.map { it.slot }, room, gap)?.let { Settled(it, p) }
             allApart(p) && p.none { it.meets(glyph, gap) } -> Settled(glyph, p)
             else -> null
         }
@@ -423,12 +453,15 @@ object KeyMarkYield {
 
     private fun allApart(inks: List<Ink>): Boolean = inks.indices.all { i -> inks.indices.all { j -> j <= i || !inks[i].meets(inks[j], 0.0) } }
 
-    private fun clearOf(glyph: Ink, marks: List<Ink>, room: Ink, gap: Double): Ink? {
+    // straight away from its marks, only where all are on that side: between marks on opposite sides it stays and they give way
+    private fun clearOf(glyph: Ink, marks: List<Ink>, slots: List<Slot>, room: Ink, gap: Double): Ink? {
         if (!allApart(marks)) return null
         val meeting = marks.filter { it.meets(glyph, gap) }
         if (meeting.isEmpty()) return glyph
-        val dxs = listOf(0.0) + meeting.flatMap { listOf(it.right + gap - glyph.left, it.left - gap - glyph.right) }
-        val dys = listOf(0.0) + meeting.flatMap { listOf(it.bottom + gap - glyph.top, it.top - gap - glyph.bottom) }
+        val stepX = if (slots.all { it.left }) 1.0 else if (slots.all { it.right }) -1.0 else 0.0
+        val stepY = if (slots.none { it.bottom }) 1.0 else if (slots.all { it.bottom }) -1.0 else 0.0
+        val dxs = listOf(0.0) + meeting.flatMap { listOf(it.right + gap - glyph.left, it.left - gap - glyph.right) }.filter { it * stepX > 0.0 }
+        val dys = listOf(0.0) + meeting.flatMap { listOf(it.bottom + gap - glyph.top, it.top - gap - glyph.bottom) }.filter { it * stepY > 0.0 }
         val bounds = Ink(minOf(room.left, glyph.left), minOf(room.top, glyph.top), maxOf(room.right, glyph.right), maxOf(room.bottom, glyph.bottom))
         return dxs.flatMap { dx -> dys.map { dy -> dx to dy } }
             .sortedBy { (dx, dy) -> abs(dx) + abs(dy) }

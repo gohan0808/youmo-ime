@@ -215,6 +215,8 @@ object InputMethodSettings {
 
     const val ADDRESSES = "addresses"
 
+    private val zhuyin = listOf(InputMethodCatalog.ZHUYIN_NINE, InputMethodCatalog.ZHUYIN)
+
     val SHARED: List<Item> = listOf(
         Section(
             R.string.shared_section_all, listOf(
@@ -269,6 +271,8 @@ object InputMethodSettings {
         Section(
             R.string.shared_section_pinyin, listOf(
                 Toggle("${EngineSettings.FUZZY}/${EngineSettings.TYPOS}", text(R.string.im_typos), R.string.im_typos_summary),
+                Toggle(EngineSettings.LATIN_WORDS, text(R.string.im_latin_words), R.string.im_latin_words_summary, notFor = zhuyin),
+                Toggle(EngineSettings.CHAIZI, text(R.string.im_chaizi), R.string.im_chaizi_summary, notFor = zhuyin),
                 // u and v share pinyin's nine-key 8; zhuyin keeps ㄨ and ㄩ apart
                 Flags(EngineSettings.FUZZY, R.string.im_fuzzy, R.string.im_fuzzy_none, FUZZY, notFor = mapOf(Fuzzy.V_U.name to listOf(InputMethodCatalog.T9, InputMethodCatalog.SHUANGPIN_NINE))),
             )
@@ -292,9 +296,6 @@ object InputMethodSettings {
 
     val NINE_KEYS: List<Item> = listOf(multiTap, nineKeyLetters)
 
-    private val zhuyin = listOf(InputMethodCatalog.ZHUYIN_NINE, InputMethodCatalog.ZHUYIN)
-    private val pinyinKeys = listOf(InputMethodCatalog.T9, InputMethodCatalog.PINYIN_KEYS18, InputMethodCatalog.PINYIN_KEYS) + zhuyin
-
     private val pinyin = listOf(
         sharedLink,
         // in no section: a section 键盘 over a row 键盘 said it twice
@@ -302,13 +303,6 @@ object InputMethodSettings {
             AppPrefs.getInstance().keyboard.pinyinKeyboard
         },
         nineKeysSection(NINE_KEYS, AppPrefs.PINYIN_KEYBOARD) { drawn(InputMethodCatalog.PINYIN) == ImKeyboards.Layout.PINYIN_NINE },
-        Section(
-            R.string.im_section_typing, listOf(
-                // not hidden on the others: a hardware keyboard still types full pinyin
-                Toggle(EngineSettings.CHAIZI, text(R.string.im_chaizi), R.string.im_chaizi_summary, notFor = pinyinKeys),
-                Toggle(EngineSettings.LATIN_WORDS, text(R.string.im_latin_words), R.string.im_latin_words_summary, notFor = zhuyin),
-            )
-        ),
     )
 
     private fun schemeOf(options: Map<String, String>) =
@@ -369,6 +363,20 @@ object InputMethodSettings {
     )
 
     private val table = table()
+
+    // its own keyboard, no 自动上屏 or 提示: a stroke code is no table's
+    private val stroke = listOf(
+        sharedLink,
+        Section(
+            R.string.im_section_typing, listOf(
+                Toggle(
+                    TableSettings.ORDER_POLICY, text(R.string.im_order_by_use), R.string.im_stroke_order_by_use_summary,
+                    read = { it != "No" }, write = { if (it) TableSettings.ORDER_BY_USE else "No" },
+                ),
+                Toggle(TableSettings.OFFER_WORDS, text(R.string.im_offer_words), R.string.im_stroke_offer_words_summary),
+            )
+        ),
+    )
 
     private val cangjie = table(
         listOf(
@@ -440,7 +448,8 @@ object InputMethodSettings {
 
     const val RESET_TABLE_ORDER = "reset_table_order"
 
-    val BUILT_IN: List<String> = listOf(InputMethodCatalog.PINYIN, InputMethodCatalog.SHUANGPIN) + InputMethodCatalog.TABLES.keys + InputMethodNames.KEYBOARD
+    val BUILT_IN: List<String> =
+        listOf(InputMethodCatalog.PINYIN, InputMethodCatalog.SHUANGPIN) + InputMethodCatalog.TABLES.keys + InputMethodCatalog.STROKE + InputMethodNames.KEYBOARD
 
     fun of(uniqueName: String): List<Item>? = when (uniqueName) {
         // 0.4's 九键拼音 (a saved route): pinyin's, not a table's
@@ -449,6 +458,7 @@ object InputMethodSettings {
         InputMethodNames.KEYBOARD -> english
         InputMethodCatalog.CANGJIE -> cangjie
         InputMethodCatalog.WUBI, InputMethodCatalog.WUBI_PINYIN -> wubi
+        InputMethodCatalog.STROKE -> stroke
         // a retired route: no input method now, so no page
         InputMethodCatalog.HANDWRITING_RETIRED -> null
         else -> if (uniqueName.startsWith("engine-")) table else null
@@ -669,6 +679,11 @@ object InputMethodSettings {
             val im = item.customIm
             fun refresh() {
                 val offered = item.offered(options).filter { it.name != CUSTOM }
+                // 乱序17 offers none: its keyboard is its own
+                if (offered.isEmpty()) {
+                    isVisible = false
+                    return
+                }
                 val set = pref.getValue()
                 val customs = im?.let { customEntries(context, it, schemeOf(options)) }
                 entries = (offered.map { keyboardLabel(context, it) } + customs?.entries.orEmpty().map { it.second }).toTypedArray()

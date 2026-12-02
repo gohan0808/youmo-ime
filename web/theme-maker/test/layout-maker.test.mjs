@@ -55,11 +55,11 @@ test('the page is made of src/layout/ and the shared scripts, runs only its own 
 });
 
 test("the engine says what the page offers: the app's version, families, bases, pads, prefixes, limits, every finding", () => {
-  assert.equal(FORMAT.version, '0.6.3');
+  assert.equal(FORMAT.version, '0.7.0');
   assert.deepEqual([...FORMAT.families], ['letters', 'grouped', 'nine', 'number', 'symbols']);
   assert.deepEqual([...FORMAT.bases], ['qwerty', 'k14', 'k18', 'nine', 'number', 'symbols']);
   assert.deepEqual([...FORMAT.pads], ['full', 'phone', 'datetime']);
-  assert.deepEqual([...FORMAT.prefixes], ['full', 'g14', 'g18', 't9', 'zy9', 'zyfull', 'num', 'fn']);
+  assert.deepEqual([...FORMAT.prefixes], ['full', 'luan17', 'g14', 'g18', 't9', 'zy9', 'zyfull', 'num', 'stroke', 'fn']);
   assert.deepEqual({ ...FORMAT.limits }, { bytes: 65536, id: 32, name: 24 });
   // the ids the checker's id-built-in refuses: the app's boards and the fragments they include
   for (const id of [...E.layouts(), 'grouped-bottom', 'number-row']) assert.ok(FORMAT.builtIn.includes(id), id);
@@ -98,7 +98,7 @@ test('each finding is said in Chinese with what it names; one the table lacks as
 test('what a board lacks is said with what it costs; a pad named only where the others have it', () => {
   const lacks = (...args) => LM.words({ key: 'lacks', args });
   assert.equal(lacks('backspace'), '没有 ⌫：删不了字，打拼音时打错的字母去不掉（不在打字时可以用工具栏的文本编辑面板删）');
-  assert.equal(lacks('lang-no-space'), '没有地球键：换输入法要把空格键长按行为设成切换输入法；也没有空格，空格长按也用不了');
+  assert.equal(lacks('lang-no-space'), '没有地球键：换输入法要把长按空格设成切换输入法；也没有空格，空格长按也用不了');
   assert.equal(lacks('digits', '0'), '没有数字键 0');
   assert.equal(lacks('pad-digits', '0'), '数字输入框里键盘直接是这块，打不出 0');
   assert.equal(lacks('pad-digits', '5', 'phone'), '数字键盘「电话」打不出 5：这种输入框里键盘直接是这块');
@@ -421,7 +421,7 @@ test("a theme pack's boards are offered made layouts of the user's, as the app's
 // just above its size, so it grows only on purpose
 test('the layout maker built is no bigger than its budget', () => {
   const page = assemble(LAYOUT_SRC, ENGINE);
-  assert.ok(Buffer.byteLength(page) <= 2_670_500, 'the page is ' + Buffer.byteLength(page) + ' bytes');
+  assert.ok(Buffer.byteLength(page) <= 2_713_000, 'the page is ' + Buffer.byteLength(page) + ' bytes');
   assert.ok(statSync(ENGINE).size < Buffer.byteLength(page));
 });
 

@@ -73,7 +73,7 @@ object LayoutCheck {
     val FAMILY_BASE = mapOf("letters" to "qwerty", "grouped" to "k18", "nine" to "nine", "number" to "number", "symbols" to "symbols")
 
     /** Prefixes of the app's key names (SlotDefaults, KeyCaps, KeyListsMigration rely on them): no own id or name may use one. */
-    val NAME_PREFIXES = listOf("full", "g14", "g18", "t9", "zy9", "zyfull", "num", "fn")
+    val NAME_PREFIXES = listOf("full", "luan17", "g14", "g18", "t9", "zy9", "zyfull", "num", "stroke", "fn")
 
     val LAYOUT_TARGETS = listOf("Text", "Number", "Symbol")
 
@@ -93,6 +93,7 @@ object LayoutCheck {
         "scroll" to "0.6.3",
         // an older app draws a 锁 that does nothing
         "number-lock" to "0.6.3",
+        "backspace-top" to "0.7.0",
     )
 
     /** Every [Finding] key: the app's strings and the page's table must word each (LayoutCheckTest enforces it). */
@@ -103,7 +104,7 @@ object LayoutCheck {
         "name-no-slash", "name-prefix", "groups", "hidden-chars", "command",
         // warnings
         "lacks", "blank", "pad-letters", "no-way", "narrow", "commits", "theme-blank", "unnamed", "held", "held-letters", "held-popups", "gap-look", "pad-lacks", "bottom-left",
-        "split-scaled", "scroll-tight",
+        "split-scaled", "scroll-tight", "backspace-top",
     )
 
     const val MAX_ID = 32
@@ -148,6 +149,7 @@ object LayoutCheck {
         shown.padLacks.forEach { warnings += it }
         warnings += shown.tight
         warnings += ScaledRows.find(layout, fragments, scenes(layout, ims, pads))
+        if (layout.family != EXPANDED_SIDE && usesFlag(layout, BACKSPACE_TOP)) warnings += Finding(0, "backspace-top")
         if (strict) {
             gapLooks(source).forEach { warnings += it }
             shown.bottomLeft?.let { warnings += it }
@@ -226,8 +228,8 @@ object LayoutCheck {
         // a key id twice where one copy is conditional only by its row's when= (the old app took it for the same key twice)
         val ids = layout.parts.filterIsInstance<Row>().flatMap { r -> r.cells.filter { c -> c.id != null } }.groupBy { it.id }
         if (ids.values.any { cells -> cells.size > 1 && cells.any { it.condition == null } }) add("row-when")
-        // an older app fails the whole board on a flag it does not know
-        if (conditions(layout).any { c -> c.anyOf.any { g -> g.any { it.name == "table-lookup" } } }) add("table-lookup")
+        // an older app fails the whole board on a flag it does not know, whichever board it is
+        for (flag in listOf("table-lookup", BACKSPACE_TOP)) if (usesFlag(layout, flag)) add(flag)
         // an older app reads the name as nothing: a dead key, no refusal
         if (actions(layout).any { it.second in COMMANDS_063 }) add("commands-063")
         if (ownCells(layout).any { it is Slot && it.kind == LayoutReader.SCROLL }) add("scroll")
@@ -237,6 +239,11 @@ object LayoutCheck {
     private val COMMANDS_063 = setOf(
         "shortcut:switch_input_method", "shortcut:choose_input_method", "shortcut:select_to_start", "shortcut:select_to_end",
     )
+
+    private fun usesFlag(layout: Layout, flag: String): Boolean = conditions(layout).any { c -> c.anyOf.any { g -> g.any { it.name == flag } } }
+
+    private const val EXPANDED_SIDE = "expanded-side"
+    private const val BACKSPACE_TOP = "backspace-top"
 
     private fun conditions(layout: Layout): List<Condition> = layout.parts.flatMap { p ->
         when (p) {
@@ -499,7 +506,8 @@ object LayoutCheck {
     }
 
     private fun types(send: String?): Boolean =
-        typed(send)?.isNotEmpty() == true || send?.startsWith("code:") == true || send?.startsWith("action:zhuyin") == true
+        typed(send)?.isNotEmpty() == true || send?.startsWith("code:") == true || send?.startsWith("action:zhuyin") == true ||
+            send?.startsWith("action:stroke-") == true
 
     private fun isCommand(a: String): Boolean =
         a.startsWith("shortcut:") || a in COMMANDS || (a.startsWith("sym:") && !types(a))
@@ -599,11 +607,17 @@ object LayoutCheck {
         val splits = if (layout.onSplit == OnSplit.Split) listOf(false, true) else listOf(false)
         val padInputs = pads.map { it to Input(pad = it) }
         val first = padInputs.firstOrNull()?.second ?: Input()
+        // only the side column is ever drawn with it on, and in every form the app draws the column in
+        val backspaceTop = layout.family == EXPANDED_SIDE && BACKSPACE_TOP in features(layout)
+        fun form(name: String, at: (Input) -> Env) {
+            out += Scene(name, at(first))
+            if (backspaceTop) out += Scene("$name backspace-top", at(first.copy(underBackspaceOnTop = true)))
+        }
         for (s in SCREENS) for (compact in listOf(false, true)) for (split in splits) {
             val name = "${s.widthDp}dp" + (if (s.turned) " turned" else "") + (if (compact) " compact" else "") + (if (split) " split" else "")
-            out += Scene(name, env(s, compact, split, first))
+            form(name) { env(s, compact, split, it) }
         }
-        for (s in SCREENS.filter { it.turned }) out += Scene("${s.widthDp}dp turned ${LOWEST_DP}dp", env(s, false, false, first, LOWEST_DP))
+        for (s in SCREENS.filter { it.turned }) form("${s.widthDp}dp turned ${LOWEST_DP}dp") { env(s, false, false, it, LOWEST_DP) }
         val s = SCREENS.first()
         val inputs = if (pads.isNotEmpty()) {
             padInputs.drop(1).map { (pad, input) -> "pad=$pad" to input }

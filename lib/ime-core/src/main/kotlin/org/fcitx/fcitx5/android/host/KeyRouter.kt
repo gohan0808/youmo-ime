@@ -8,6 +8,7 @@ import org.fcitx.fcitx5.android.core.CoreLog
 import org.fcitx.fcitx5.android.core.FormattedText
 import org.fcitx.fcitx5.android.core.TextFormatFlag
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
+import org.fcitx.fcitx5.android.engine.pinyin.ShuangpinSegmenter
 import org.fcitx.fcitx5.android.engine.runtime.EngineEvent
 import org.fcitx.fcitx5.android.engine.runtime.EngineSettings
 import org.fcitx.fcitx5.android.engine.runtime.Keyboard
@@ -132,7 +133,11 @@ class KeyRouter(
         // 双拼's pair tells a hardware ; (微软's ing) from the screen's mark: KeyboardPair
         val sent = if (what == EngineEvent.CHAR && !e.virtual && im == InputMethodCatalog.SHUANGPIN && !KeyboardPair.isLetter(arg)) EngineEvent.HARD_CHAR else what
         // pinyin failing to take a code (its session not made) still swallows it
-        if (send(ic, im, sent, arg, e.payload) || code || (what == EngineEvent.CHAR && chinese && pushPunctuation(ic, key))) {
+        // normalize() drops Caps Lock from [key]: only the key as it came tells a locked U from ⇧'s, 双拼's 拆字
+        val capitalU = what == EngineEvent.CHAR && arg == ShuangpinSegmenter.CAPITAL_U.code
+        val locked = capitalU && im == InputMethodCatalog.SHUANGPIN && e.origKey.states and KeyStates.CAPS_LOCK != 0
+        val payload = if (locked) (e.payload as? Action.Key ?: Action.Key(arg.toChar())).copy(capsLock = true) else e.payload
+        if (send(ic, im, sent, arg, payload) || code || (what == EngineEvent.CHAR && chinese && pushPunctuation(ic, key))) {
             e.filterAndAccept()
         }
     }
@@ -197,7 +202,7 @@ class KeyRouter(
 
     /** `AndroidEngine::suggestsEnglish`. */
     private fun suggestsEnglish(ic: InputContext, virtual: Boolean) =
-        options.englishSuggest && virtual && !ic.has(Capability.PASSWORD or Capability.NO_SPELL_CHECK or Capability.URL or Capability.EMAIL)
+        options.englishSuggest && virtual && !ic.has(Capability.NO_WORD_HINTS)
 
     /**
      * `AndroidEngine::invokeActionImpl`: a tap in the composed text moves the session's cursor; untaken, it
@@ -451,7 +456,9 @@ class KeyRouter(
         private val spaceMarks = s.spaceMarks
         private val spacePicks = s.spacePicks
 
-        override val lead get() = if (spaceMarks) spacePicks else 0
+        // what space commits, in the bar's list of all (a page turned: its first); nothing typed and no 空格上屏联想词, none
+        override val lead get() = if (cursorIndex >= 0) offset + cursorIndex else -1
+        override val leadIn = if (composing) 0L else s.spacePicksIn
 
         override val bulk get() = true
         override val totalSize get() = total

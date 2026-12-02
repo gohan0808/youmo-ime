@@ -5,11 +5,14 @@
 package org.fcitx.fcitx5.android.scene.layout
 
 import org.fcitx.fcitx5.android.scene.Fixtures
+import org.fcitx.fcitx5.android.scene.Fixtures.ok
+import org.fcitx.fcitx5.android.scene.Forms
 import org.fcitx.fcitx5.android.scene.testData
 import org.fcitx.fcitx5.android.scene.theme.BlankKeys
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 // the boards a pack is drawn on, the one rule the app's import and the theme maker's page ask the blank-key check on:
@@ -42,6 +45,31 @@ class PackLayoutsTest {
             val drawn = PackLayouts.drawn(listOf(app), own, ::appText).single()
             if (packs) assertNotSame(app, drawn, why) else assertSame(app, drawn, why)
         }
+    }
+
+    @Test
+    fun aPacksLuan17IsJudgedByTheAppsSeventeenLetters() {
+        val app = Forms.layout("luan17")
+        assertNull(PackLayouts.judge("luan17", app, Forms.fragments, app, Forms.fragments))
+        val qwerty = Forms.layout("qwerty")
+        val noQ = LayoutReader.layout(Fixtures.qwertySource.replace("<key id=\"q\"", "<key id=\"myq\"")).ok()
+        assertEquals("it has no key [q]", PackLayouts.judge("qwerty", noQ, Forms.fragments, qwerty, Forms.fragments))
+    }
+
+    // contract: luan17-full-names.xml is the shape of a pack made while 乱序17's keys were the full keyboard's (full/d, D
+    // with no list of its own): read as 乱序17's own, the user's settings of them apply and D gets 拆字's U as the app's
+    @Test
+    fun anOldPacksLuan17IsReadWithItsKeysOwnNames() {
+        val app = Forms.layout("luan17")
+        val old = testData("luan17-full-names.xml")
+        val read = PackLayouts.readable(mapOf("luan17" to old, "qwerty" to Fixtures.qwertySource)) { true }
+        val layout = LayoutReader.layout(read.getValue("luan17")).ok()
+        assertNull(PackLayouts.judge("luan17", layout, Forms.fragments, app, Forms.fragments))
+        val d = KeyData.of("luan17", layout, Forms.fragments, KeyData.Mode.Pack).layout.parts.filterIsInstance<Row>()
+            .flatMap { it.cells }.filterIsInstance<Key>().single { it.id == "d" }
+        assertEquals(listOf("+", "D", "ð", "U"), d.popup?.items?.map { it.first })
+        // another board's full/ names are its own
+        assertEquals(Fixtures.qwertySource, read.getValue("qwerty"))
     }
 
     @Test

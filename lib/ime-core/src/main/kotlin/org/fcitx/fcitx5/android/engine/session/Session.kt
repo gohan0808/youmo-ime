@@ -57,9 +57,6 @@ interface Session {
     /** Whether [reread] reads what was learned as it is now; one that does not is made anew after an undo. */
     val rereads: Boolean get() = false
 
-    /** The field's [Action.Context.learnFlags], told a session made after the context. */
-    fun fieldFlags(flags: Int) {}
-
     /** A key went to the app, or the cursor moved: what came before is past. */
     fun passedOn() {}
 
@@ -112,8 +109,9 @@ sealed class Action {
      * [glided]: typed by a glide. [at]: where across its key a grouped keyboard's code was tapped (the 14 keys: 0
      * left, 1 right; a layout's own keyboard packs across and down, [NineKeyLetters.place][org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters.place]); NaN for none.
      * [touch]: the tap and its neighbour keys, for neighbour correction; null for hardware keys, TalkBack, glides.
+     * [capsLock]: typed under Caps Lock, so a capital is meant as itself and starts nothing (双拼's U).
      */
-    data class Key(val char: Char, val glided: Boolean = false, val at: Float = Float.NaN, val touch: Touch? = null) : Action()
+    data class Key(val char: Char, val glided: Boolean = false, val at: Float = Float.NaN, val touch: Touch? = null, val capsLock: Boolean = false) : Action()
 
     object Backspace : Action()
 
@@ -199,15 +197,15 @@ sealed class Action {
 
     /**
      * As [Reset], then takes [before] (the text before the cursor) as what the input follows. [cleared]: [before] was
-     * written last in a field that has since emptied (a chat's sent message). [learnFlags]: null keeps the old ones
-     * (the engine's own contexts). [started]: the field restarted, its commits no longer to be taken back. [after]:
-     * the text after the cursor, if read. [selected]: text is selected, as if cut. [offers]: the session may offer
-     * candidates for [before] now. [said]: the editor answered, so an empty [before] is really empty.
+     * written last in a field that has since emptied (a chat's sent message). [host]: read from the field, so it checks
+     * what was written (else the engine's own context). [started]: the field restarted, its commits no longer to be
+     * taken back. [after]: the text after the cursor, if read. [selected]: text is selected, as if cut. [offers]: the
+     * session may offer candidates for [before] now. [said]: the editor answered, so an empty [before] is really empty.
      */
     data class Context(
         val before: String,
         val cleared: Boolean = false,
-        val learnFlags: Int? = null,
+        val host: Boolean = false,
         val started: Boolean = false,
         val after: String? = null,
         val selected: Boolean = false,
@@ -267,6 +265,8 @@ data class Snapshot(
     val spacePicks: Int = -1,
     /** 空格上屏联想词 is on and [predicting]: only [spacePicks] is marked, none when space types a space. */
     val spaceMarks: Boolean = false,
+    /** How long till a space takes [spacePicks] (ms): a space before then is a space, so the bar marks it only after. */
+    val spacePicksIn: Long = 0,
     /** The offered word a tap ([Action.Remember]) just committed and saved. */
     val remembered: OfferedWord? = null,
 )

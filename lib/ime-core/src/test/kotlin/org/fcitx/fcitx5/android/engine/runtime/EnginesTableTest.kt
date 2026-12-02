@@ -337,14 +337,4 @@ class EnginesTableTest {
             assertFalse(ninHao())
         }
     }
-
-    @Test
-    fun aSearchFieldShowsNoPredictionInATable() {
-        Engines(::load, MemoryFiles()).use { engines ->
-            engines.context("engine-wubi", "", learnFlags = Commit.NO_PREDICT)
-            assertEquals(emptyList<String>(), engines.type("engine-wubi", "vbg ").candidates)
-            engines.context("engine-wubi", "", learnFlags = 0)
-            assertTrue("你好" in engines.type("engine-wubi", "vbg ").candidates)
-        }
-    }
 }

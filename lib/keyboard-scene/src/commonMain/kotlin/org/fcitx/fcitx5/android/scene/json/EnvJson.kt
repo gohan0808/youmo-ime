@@ -103,6 +103,7 @@ object EnvJson {
             tableLookUp = m.bool("tableLookUp", d.tableLookUp),
             pad = m.nullableString("pad", d.pad),
             fieldPad = m.nullableString("fieldPad", d.fieldPad),
+            underBackspaceOnTop = m.bool("underBackspaceOnTop", d.underBackspaceOnTop),
         ).also { m.done() }
     }
 
@@ -151,12 +152,21 @@ object EnvJson {
         val icon = m.nullableString("icon", null)
         val text = m.nullableString("text", null)
         val symbol = m.nullableString("symbol", null)
+        val sign = m.nullableString("sign", null)
+        val shorter = m.nullableString("shorter", null)
+        val signIcon = sign?.let(MarkContent::Icon) ?: MarkContent.Text.SIGN
+        val namedGiven = m.has("named")
+        val named = m.bool("named", signIcon != MarkContent.Text.SIGN)
         m.done()
         val given = listOfNotNull(icon, text, symbol)
+        val ofText = sign != null || shorter != null || namedGiven
         return when {
-            given.size > 1 -> throw EnvException(m.line, "a mark is {\"icon\": name}, {\"text\": text}, {\"symbol\": text} or {}")
+            given.size > 1 || ofText && text == null -> throw EnvException(
+                m.line,
+                "a mark is {\"icon\": name}, {\"text\": text, \"shorter\": text, \"sign\": icon name, \"named\": true}, {\"symbol\": text} or {}",
+            )
             icon != null -> MarkContent.Icon(icon)
-            text != null -> MarkContent.Text(text)
+            text != null -> MarkContent.Text(text, shorter, signIcon, named)
             symbol != null -> MarkContent.Symbol(symbol)
             else -> MarkContent.Empty
         }

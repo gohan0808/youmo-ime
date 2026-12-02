@@ -4,15 +4,17 @@
  */
 package org.fcitx.fcitx5.android.input.voice
 
+import java.util.Locale
 import kotlin.math.log10
 import kotlin.math.roundToInt
 
 /**
- * Whether a segment is typed or was the room: [VoiceGain] lifts a quiet room, and the recognizer reads its floor as
- * a short English phrase (「I'm sorry.」). Soft speech is no louder over its floor, so level alone cannot tell; what
- * was heard does: Chinese or longer is typed; a few Latin letters ([latinShort]) only when loud and voiced (silero).
- * Sound here is its own on purpose: under [SILENT] is no room, so a floor is a room's. Fed by the capture thread and
- * asked by the recognizer, both under one lock.
+ * Whether a segment is typed or was the room: [VoiceGain] lifts a quiet room, and the recognizer reads its floor, or a
+ * noise, as words (「I'm sorry.」「哈哈」). Soft speech is no louder over its floor, so level alone cannot tell: a
+ * segment is typed where silero heard speech in it, and a few Latin letters ([latinShort], the floor's 「I'm sorry.」)
+ * only when loud too. Silero does not hear speech under [LOUD] in a room, nor makes a soft room words but a short Latin
+ * phrase: there, any other text is typed. Sound here is its own on purpose: under [SILENT] is no room, so a floor is a
+ * room's. Fed by the capture thread and asked by the recognizer, both under one lock.
  */
 class VoiceQuiet {
 
@@ -54,24 +56,62 @@ class VoiceQuiet {
         count++
     }
 
-    /** A short Latin phrase only when loud ([LOUD], or [RISE] over the floor) and voiced; kept where there was no VAD. */
+    /** Why a segment was typed or not; the talk's log line counts them. */
+    enum class Why(val kept: Boolean) { VOICED(true), SOFT(true), BLIND(true), UNVOICED(false), LATIN(false), NO_LEVEL(false) }
+
+    // each segment's last judgement by where it starts: live text is judged again as it grows, the close's stands
+    private val judged = HashMap<Long, Why>()
+
+    /**
+     * Voiced, and a short Latin phrase loud too ([LOUD], or [RISE] over the floor); not voiced, any other text if soft
+     * (under [LOUD]); kept where there was no VAD.
+     */
     @Synchronized
-    fun keeps(text: String, from: Long, to: Long): Boolean {
-        if (!latinShort(text)) return true
+    fun keeps(text: String, from: Long, to: Long): Boolean = why(text, from, to).also {
+        // a close that cleans to nothing typed nothing: its live text's judgement must not stand
+        if (text.isNotEmpty()) judged[from] = it else judged.remove(from)
+    }.kept
+
+    private fun why(text: String, from: Long, to: Long): Why {
         val first = firstEndingAfter(from)
         val last = minOf(firstEndingAfter(to - 1) + 1, count)
         var anyVoiced = false
-        var anyBlind = false
-        val top = DoubleArray(RANK) { Double.NEGATIVE_INFINITY }
         for (i in first until last) {
+            if (blind[i]) return Why.BLIND
             if (voiced[i]) anyVoiced = true
-            if (blind[i]) anyBlind = true
-            // NaN (no sound) is above nothing
-            if (levels[i] > top[RANK - 1]) insert(top, levels[i])
         }
-        val level = top[RANK - 1]
-        if (anyBlind) return true
-        return anyVoiced && level.isFinite() && (level >= LOUD || level - floor() >= RISE)
+        val latin = latinShort(text)
+        if (anyVoiced && !latin) return Why.VOICED
+        if (!anyVoiced && latin) return Why.LATIN
+        val level = third(first, last)
+        if (!level.isFinite()) return Why.NO_LEVEL
+        return when {
+            anyVoiced -> if (level >= LOUD || level - floor() >= RISE) Why.VOICED else Why.LATIN
+            level < LOUD -> Why.SOFT
+            else -> Why.UNVOICED
+        }
+    }
+
+    // the [RANK]th loudest window's level, -inf if fewer have sound
+    private fun third(first: Int, last: Int): Double {
+        val top = DoubleArray(RANK) { Double.NEGATIVE_INFINITY }
+        // NaN (no sound) is above nothing
+        for (i in first until last) if (levels[i] > top[RANK - 1]) insert(top, levels[i])
+        return top[RANK - 1]
+    }
+
+    /**
+     * The talk in numbers, never what was said: windows, those with sound and voiced, the floor and the 3rd loudest
+     * (dBFS, raw), the segments judged and each [Why] of them.
+     */
+    @Synchronized
+    fun summary(): String {
+        val whys = Why.entries.joinToString(" ") { w -> "${w.name.lowercase()}=${judged.values.count { it == w }}" }
+        return String.format(
+            Locale.ROOT, "windows=%d sound=%d speechWindows=%d floor=%.0f loud3=%.1f segments=%d %s",
+            count, binned, (0 until count).count { voiced[it] }, if (binned > 0) floor() else Double.NaN, third(0, count),
+            judged.size, whys,
+        )
     }
 
     // highest first, its last one going
@@ -113,7 +153,20 @@ class VoiceQuiet {
     }
 
     companion object {
-        /** dBFS (the 3rd loudest window) loud whatever the floor: the gain lifts no more than 20 dB to -30. */
+        /** silero v6.3's odds of speech for both voices, VoiceEngine's VAD and FunConfig's cuts: 0.4 lost a sentence in a car, under 0.35 more noise was typed. */
+        const val THRESHOLD = 0.35f
+
+        /**
+         * Seconds at [THRESHOLD] before a window is voiced, 6 windows: sherpa's 0.25 (9) missed a crisp 「好」「对」 (0.15
+         * to 0.3 s), 0.18 (7) 78 of 558 still; 0.1 (5) typed FSD50K's coughs and sneezes at 68 of 477, this 59, 0.25 38
+         * (counted with v5 at 0.3).
+         */
+        const val MIN_SPEECH_S = 0.16f
+
+        /**
+         * dBFS (the 3rd loudest window) loud whatever the floor: the gain lifts no more than 20 dB to -30. Under it silero
+         * v5 at 0.3 missed speech 5 dB over a room (VO-32's); the noises it made words of were -38 and louder.
+         */
         const val LOUD = -50.0
 
         /** A steady noise's 3rd loudest window is 1 (white) to 5 (pink) over its floor. */

@@ -15,6 +15,7 @@ import org.fcitx.fcitx5.android.engine.InputMethodCatalog.SHUANGPIN
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.SHUANGPIN_KEYS14
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.SHUANGPIN_KEYS18
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.SHUANGPIN_NINE
+import org.fcitx.fcitx5.android.engine.InputMethodCatalog.STROKE
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.T9
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.filtersByStrokes
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.writesOnKeys
@@ -44,11 +45,14 @@ import org.fcitx.fcitx5.android.engine.learn.LearnTo
 import org.fcitx.fcitx5.android.engine.learn.Simplifier
 import org.fcitx.fcitx5.android.engine.phrase.CommonWordBook
 import org.fcitx.fcitx5.android.engine.phrase.PartsLookup
+import org.fcitx.fcitx5.android.engine.phrase.ShuangpinParts
 import org.fcitx.fcitx5.android.engine.pinyin.GroupedShuangpinSegmenter
+import org.fcitx.fcitx5.android.engine.pinyin.LatinWords
 import org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters
 import org.fcitx.fcitx5.android.engine.pinyin.PinyinSegmenter
 import org.fcitx.fcitx5.android.engine.pinyin.Segmenter
 import org.fcitx.fcitx5.android.engine.pinyin.Syllables
+import org.fcitx.fcitx5.android.engine.pinyin.ShuangpinScheme
 import org.fcitx.fcitx5.android.engine.pinyin.ShuangpinSegmenter
 import org.fcitx.fcitx5.android.engine.pinyin.T9Segmenter
 import org.fcitx.fcitx5.android.engine.pinyin.ZhuyinKeys
@@ -61,6 +65,7 @@ import org.fcitx.fcitx5.android.engine.session.Session
 import org.fcitx.fcitx5.android.engine.session.Snapshot
 import org.fcitx.fcitx5.android.engine.stroke.StrokeFilter
 import org.fcitx.fcitx5.android.engine.stroke.StrokeLookup
+import org.fcitx.fcitx5.android.engine.stroke.StrokeSession
 import org.fcitx.fcitx5.android.engine.table.SavedPhrases
 import org.fcitx.fcitx5.android.engine.table.SharedWords
 import org.fcitx.fcitx5.android.engine.table.TableLanguage
@@ -133,7 +138,7 @@ internal class SessionFactory(
 
     // [glides] get a GlideSession or EnglishSession (Engines.glide reads them); [filtersByStrokes] a StrokeFilter;
     // [writesOnKeys], outermost, an InkOver, whose handwriting candidates are not filtered
-    fun make(im: String): Session = made(im)
+    fun make(im: String): Session = (if (im == STROKE) stroke(settings()) else made(im))
         .let { if (filtersByStrokes(im)) StrokeFilter(it, assets::strokes, settings().pageSize, singles = settings().strokeSingles) { cp, drawn -> assets.charInfo.orderStartsWith(cp, drawn) } else it }
         .let { if (writesOnKeys(im)) InkOver(it, ::handwritingSession) else it }
 
@@ -155,34 +160,25 @@ internal class SessionFactory(
 
     private fun made(im: String): Session {
         val s = settings()
-        // 全拼 on keys: 中英混输 as on the full keyboard
-        fun keys(letters: NineKeyLetters) = T9Segmenter(
-            s.fuzzy, abbreviations = false, letters = letters, neighbours = s.typos,
-            latin = if (s.latinWords) assets.latinWords else null, userLatin = if (s.latinWords) latinWords else null,
-        )
+        // 中英混输: full pinyin's and 双拼's, every keyboard; read only for them (English and tables need no pinyin data)
+        val latin by lazy { if (s.latinWords) assets.latinWords else null }
+        val userLatin = if (s.latinWords) latinWords else null
+        fun keys(letters: NineKeyLetters) = T9Segmenter(s.fuzzy, abbreviations = false, letters = letters, neighbours = s.typos, latin = latin, userLatin = userLatin)
         return when (im) {
             PINYIN -> {
-                val segmenter = PinyinSegmenter(
-                    s.fuzzy, s.typos, neighbours = s.typos,
-                    latin = if (s.latinWords) assets.latinWords else null, userLatin = if (s.latinWords) latinWords else null,
-                )
-                val pinyin = pinyinSession(segmenter, spell = false, chaizi = chaizi())
-                val looked = StrokeLookup(
-                    pinyin, assets::strokes, assets::charReading, s.pageSize, blocked = lexicon::withheld, follow = pinyin::follow, retype = pinyin::typeAll,
-                    blockedUnder = { strokes -> learner.openHabits().blockedUnder(strokeCode(strokes)) },
-                    blockUnder = { strokes, text -> learner.openHabits().blockUnder(strokeCode(strokes), text, on = true) },
-                )
-                GlideSession(looked, syllableBoundary, blocked = glideHeldBack(), heldBack = heldBack(pinyin), blockOther = ::blockOtherReading) { g, n -> pinyinGlide.decode(g.path, g.layout, n) }
+                val segmenter = PinyinSegmenter(s.fuzzy, s.typos, neighbours = s.typos, latin = latin, userLatin = userLatin)
+                val pinyin = pinyinSession(segmenter, spell = false, chaizi = chaizi(s.chaizi))
+                GlideSession(strokeLookup(pinyin, StrokeLookup.KEY), syllableBoundary, blocked = glideHeldBack(), heldBack = heldBack(pinyin), blockOther = ::blockOtherReading) { g, n -> pinyinGlide.decode(g.path, g.layout, n) }
             }
             // the 14 keys: no glide nor 笔画查字 (u shares UI, no stroke key); 简拼 only where nothing else reads, as on nine keys
-            PINYIN_KEYS -> pinyinSession(keys(NineKeyLetters.G14), spell = true)
+            PINYIN_KEYS -> pinyinSession(keys(NineKeyLetters.G14), spell = true, chaizi = keyedChaizi(s, NineKeyLetters.G14, null))
             // the 18 keys: 双拼's G18 groups (; is no pinyin letter); otherwise as the 14 keys, learned under qk:<G18's tag>
-            PINYIN_KEYS18 -> pinyinSession(keys(NineKeyLetters.G18), spell = true)
+            PINYIN_KEYS18 -> pinyinSession(keys(NineKeyLetters.G18), spell = true, chaizi = keyedChaizi(s, NineKeyLetters.G18, null))
             // a layout's own groups: as the 14 keys, learned under qk:<their tag>, its keyboard the one in use; none told
             // (Engines swallows their codes then): G14's, which reads none of them
             PINYIN_KEYS_OWN -> {
                 val own = s.ownKeyboard?.also(NineKeyLetters::inUse) ?: NineKeyLetters.G14
-                pinyinSession(keys(own), spell = true)
+                pinyinSession(keys(own), spell = true, chaizi = keyedChaizi(s, own, null))
             }
             // zhuyin: the nine keys' way with symbols for letters and a tone as separator; learned under zy:nine and
             // zy:dachen, apart from pinyin's keyboards; both read slipped keys
@@ -198,7 +194,7 @@ internal class SessionFactory(
             // 简拼 only where the digits read nothing else: as accurate and faster; glided as full pinyin over the digits'
             // keys, each letter typed as itself
             T9 -> {
-                val pinyin = pinyinSession(keys(s.nineKeys), spell = true)
+                val pinyin = pinyinSession(keys(s.nineKeys), spell = true, chaizi = keyedChaizi(s, s.nineKeys, null))
                 GlideSession(
                     pinyin,
                     syllableBoundary,
@@ -211,21 +207,46 @@ internal class SessionFactory(
             }
             // the 18, 14 and nine keys: as pinyin's 14 keys, no glide nor 笔画查字; slips read by tap, no other typo;
             // learned under spk: (CommitRecorder)
-            SHUANGPIN_KEYS18, SHUANGPIN_KEYS14, SHUANGPIN_NINE ->
-                pinyinSession(GroupedShuangpinSegmenter(s.scheme, KeyboardPair.lettersOf(im), s.fuzzy, neighbours = s.typos), spell = true, keysShown = s.shuangpinKeysShown, kind = Kinds.shuangpin(s.shuangpin))
-            SHUANGPIN -> {
-                val spelling = PinyinGlide.Spelling.shuangpin(s.scheme)
-                val pinyin = pinyinSession(ShuangpinSegmenter(s.scheme, s.fuzzy, s.typos, neighbours = s.typos), spell = true, keysShown = s.shuangpinKeysShown, kind = Kinds.shuangpin(s.shuangpin))
-                GlideSession(
-                    pinyin,
-                    syllableBoundary,
-                    blocked = glideHeldBack(),
-                    heldBack = heldBack(pinyin),
-                    blockOther = ::blockOtherReading,
-                ) { g, n -> pinyinGlide.decode(g.path, g.layout, n, spelling) }
-            }
+            // Latin words on the nine keys too, though they cost each key there a quarter more (0.43 → 0.55 ms p50; the user's call, D78)
+            SHUANGPIN_KEYS18, SHUANGPIN_KEYS14, SHUANGPIN_NINE -> pinyinSession(
+                GroupedShuangpinSegmenter(s.scheme, KeyboardPair.lettersOf(im), s.fuzzy, neighbours = s.typos, latin = latin, userLatin = userLatin),
+                spell = true, keysShown = s.shuangpinKeysShown, kind = Kinds.shuangpin(s.shuangpin), chaizi = keyedChaizi(s, KeyboardPair.lettersOf(im), s.scheme),
+            )
+            SHUANGPIN -> shuangpin(s, latin, userLatin)
             else -> table(im, s)
         }
+    }
+
+    private fun shuangpin(s: EngineSettings, latin: LatinWords?, userLatin: UserLatinWords?): Session {
+        val spelling = PinyinGlide.Spelling.shuangpin(s.scheme)
+        // one 拆字 switch for full pinyin's u and full 双拼's capital U (乱序17's from D's key list)
+        val capitalU = s.chaizi
+        val segmenter = ShuangpinSegmenter(s.scheme, s.fuzzy, s.typos, neighbours = s.typos, latin = latin, userLatin = userLatin, capitalU = capitalU)
+        val parts = if (capitalU) ShuangpinParts(s.scheme, chaizi(on = true)) else chaizi(on = false)
+        val pinyin = pinyinSession(segmenter, spell = true, keysShown = s.shuangpinKeysShown, chaizi = parts, kind = Kinds.shuangpin(s.shuangpin))
+        return GlideSession(
+            // 乱序17's screen has no p for 笔画查字's h s p n z
+            if (capitalU && s.scheme != ShuangpinScheme.LUAN17) strokeLookup(pinyin, ShuangpinSegmenter.CAPITAL_U) else pinyin,
+            syllableBoundary,
+            blocked = glideHeldBack(),
+            heldBack = heldBack(pinyin),
+            blockOther = ::blockOtherReading,
+        ) { g, n -> pinyinGlide.decode(g.path, g.layout, n, spelling) }
+    }
+
+    // 笔画: a table's language and learning under the strokes, as 笔画查字's blocks are filed
+    private fun stroke(s: EngineSettings): Session {
+        val own = s.tables[EngineSettings.STROKE_GROUP]
+        val options = StrokeSession.Options(
+            pageSize = s.pageSize,
+            orderByUse = own?.orderByUse ?: true,
+            offerWords = (own?.offerWords ?: true) && learner.useHabits,
+            spacePicksPrediction = s.spacePicksPrediction,
+        )
+        return StrokeSession(
+            assets.strokeIndex(), assets.strokeWords(), tableLanguage(StrokeLookup.BLOCK_TABLE), options,
+            readingOf = { w -> assets.pinyinOf(w)?.let(Syllables::apostrophed) }, now = uptimeMillis,
+        )
     }
 
     private fun table(im: String, s: EngineSettings): Session {
@@ -242,7 +263,7 @@ internal class SessionFactory(
             val user = sessionUser()
             PinyinSession(
                 assets.pinyinData, PinyinSegmenter(), user = user, prediction = false, prior = lexicon.prior(),
-                builtInPhrases = false, now = learnClock::calendar, block = lexicon::block, charReadings = assets::charSyllables,
+                builtInPhrases = false, longPhrases = false, now = learnClock::calendar, block = lexicon::block, charReadings = assets::charSyllables,
                 extensions = { assets.decoderExtensions(user) }, addedWords = ::addedNow, coarse = coarse(),
                 learnTo = LearnTo(learner.habitsNow(), Kinds.FULL, simplified::simplify),
             )
@@ -375,14 +396,10 @@ internal class SessionFactory(
         )
     }
 
-    /** A session made when first told a key or context (a table's lookup, which most never use); till then it shows nothing and keeps its learning and field flags. */
+    /** A session made when first told a key or context (a table's lookup, which most never use); till then it shows nothing and keeps its learning. */
     private class MadeOnUse(make: () -> Session) : Session {
-        private var flags: Int? = null
         private val lazySession = lazy {
-            make().also { s ->
-                s.learning = learning
-                flags?.let(s::fieldFlags)
-            }
+            make().also { s -> s.learning = learning }
         }
         private val session: Session by lazySession
 
@@ -398,11 +415,6 @@ internal class SessionFactory(
         override fun reads(c: Char) = session.reads(c)
         override fun endsInput(c: Char) = session.endsInput(c)
         override fun handBack() = session.handBack()
-
-        override fun fieldFlags(flags: Int) {
-            this.flags = flags
-            made?.fieldFlags(flags)
-        }
 
         override fun candidates(from: Int, count: Int) = made?.candidates(from, count).orEmpty()
         override fun offers(index: Int) = made?.offers(index).orEmpty()
@@ -451,14 +463,38 @@ internal class SessionFactory(
         return { word -> book.builtInsOf(word, learnClock::calendar) }
     }
 
-    /** Characters by parts' pinyin, minus blocked or held-back ones; none with the setting off. */
-    private fun chaizi(): PartsLookup = if (!settings().chaizi) PartsLookup { emptyList() } else object : PartsLookup {
+    /** 笔画查字 after [key]; its blocks under the strokes alone, so pinyin and 双拼 share them. */
+    private fun strokeLookup(pinyin: PinyinSession, key: Char) = StrokeLookup(
+        pinyin, assets::strokes, assets::charReading, settings().pageSize, blocked = lexicon::withheld, follow = pinyin::follow, retype = pinyin::typeAll,
+        blockedUnder = { strokes -> learner.openHabits().blockedUnder(strokeCode(strokes)) },
+        blockUnder = { strokes, text -> learner.openHabits().blockUnder(strokeCode(strokes), text, on = true) },
+        key = key,
+    )
+
+    /** Characters by parts' pinyin, minus blocked or held-back ones; none with [on] false. */
+    private fun chaizi(on: Boolean): PartsLookup = if (!on) PartsLookup { emptyList() } else object : PartsLookup {
         override fun of(letters: String) = assets.chaiziOf(letters).filterNot { lexicon.withheld(it.first) }
 
-        // a polyphone blocked in the reading 候选词注音 draws
-        override fun shownIn(text: String, before: String, hint: String?) = candidateReadings.oneOf(text, before, hint)?.let { Syllables.spelling(it.syllable) }
+        override fun shownIn(text: String, before: String, hint: String?) = readingShown(text, before, hint)
     }
 
+    // a polyphone blocked in the reading 候选词注音 draws
+    private fun readingShown(text: String, before: String, hint: String?) = candidateReadings.oneOf(text, before, hint)?.let { Syllables.spelling(it.syllable) }
+
+    /** [chaizi] on grouped [letters], typed in [scheme]'s keys too unless null; none with 拆字 off. */
+    private fun keyedChaizi(s: EngineSettings, letters: NineKeyLetters, scheme: ShuangpinScheme?): PartsLookup = if (!s.chaizi) chaizi(on = false) else object : PartsLookup {
+        private val parts by lazy { assets.keyedParts(letters, scheme) }
+
+        override val key: Char get() = NineKeyLetters.CHAIZI
+
+        override fun read(typed: String) = typed
+
+        override fun of(letters: String) = assets.shownParts(parts.of(letters).filterNot(lexicon::withheld))
+
+        override fun spelt(typed: String, text: String) = parts.spelling(typed, text)
+
+        override fun shownIn(text: String, before: String, hint: String?) = readingShown(text, before, hint)
+    }
 }
 
 /**
@@ -484,5 +520,5 @@ internal class ChineseLanguage(
     val predictor = readings.takeIf { prediction }
 }
 
-// as [s] sets them: 与 X 同码 checks what the session offers
+// as [s] sets them: what the user lexicon says a table cannot type checks what the session offers
 internal fun tableOptions(method: TableMethod, s: EngineSettings): TableOptions = s.tables[method.group]?.applyTo(method.options) ?: method.options

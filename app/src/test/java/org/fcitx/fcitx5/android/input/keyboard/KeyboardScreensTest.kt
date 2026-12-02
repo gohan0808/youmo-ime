@@ -107,4 +107,47 @@ class KeyboardScreensTest {
             assertEquals(NavBar(126, 0), KeyboardArea.otherBar(NavBar(0, 126), true, D, 0) { NavBar(126, 0) })
         },
     )
+
+    // the resources' rule for a phone: three buttons at the bottom upright, at a side turned
+    private val phone = { landscape: Boolean -> if (landscape) 0 else 132 }
+
+    @Test
+    fun theButtonsBarUnderTheKeyboard() = assertRows(
+        // the API 36 emulator resized to 2340x1080 (LC-01): landscape at rest, the bar stays at the bottom. Predicted
+        // as the input view then measures it (1014 less the 132 kept), not 132 more: that frame left the WebView none
+        "aDisplayLandscapeAtRest" to {
+            val nav = KeyboardArea.navBelow(phone, nowLandscape = true, bottom = 132)
+            assertEquals(132, nav(true))
+            assertEquals(882, ImeRoom.available(1080, 66, nav(true), flush = false))
+        },
+        // the emulator: config_showNavigationBar false, three buttons shown all the same
+        "aBarTheResourcesDeny" to { assertEquals(132, KeyboardArea.navBelow({ 0 }, nowLandscape = false, bottom = 132)(false)) },
+        "aPhoneTurnedHasItAtTheSide" to { assertEquals(0, KeyboardArea.navBelow(phone, nowLandscape = true, bottom = 0)(true)) },
+        "upright" to { assertEquals(132, KeyboardArea.navBelow(phone, nowLandscape = false, bottom = 132)(false)) },
+        // the measure is the way held now's only
+        "theOtherWayByTheResources" to { assertEquals(0, KeyboardArea.navBelow(phone, nowLandscape = false, bottom = 132)(true)) },
+        // never less than the resources say: a first frame errs to the app's side
+        "aBarNotYetMeasured" to { assertEquals(132, KeyboardArea.navBelow(phone, nowLandscape = false, bottom = 0)(false)) },
+    )
+
+    @Test
+    fun theGuessBeforeTheMeasure() = assertRows(
+        // the Pixel Fold emulator folded, gestures, config_showNavigationBar false: apps' strip 63, the IME's frame 126.
+        // By the strip the first board turned was 504 for the room's 460
+        "gesturesTheResourcesDeny" to {
+            val nav = KeyboardArea.navBelow(KeyboardArea.guessOf(false, true, 63, { 126 }, phone), nowLandscape = true, bottom = 63)
+            assertEquals(126, nav(true))
+            assertEquals(126, nav(false))
+        },
+        "gestures" to { assertEquals(126, KeyboardArea.guessOf(true, true, 0, { 126 }, phone)(true)) },
+        // below API 30 nothing measured: no bar the resources deny
+        "gesturesNoBar" to { assertEquals(0, KeyboardArea.guessOf(false, true, 0, { 126 }, phone)(true)) },
+        // three buttons the resources deny stay the measure's alone (navBelow), the other way none
+        "buttonsTheResourcesDeny" to { assertEquals(0, KeyboardArea.guessOf(false, false, 132, { 126 }, phone)(false)) },
+        "buttons" to {
+            val guess = KeyboardArea.guessOf(true, false, 132, { 126 }, phone)
+            assertEquals(132, guess(false))
+            assertEquals(0, guess(true))
+        },
+    )
 }

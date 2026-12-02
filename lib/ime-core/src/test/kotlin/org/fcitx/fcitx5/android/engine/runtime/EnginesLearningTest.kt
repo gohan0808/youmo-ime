@@ -13,7 +13,6 @@ import org.fcitx.fcitx5.android.engine.learn.Code
 import org.fcitx.fcitx5.android.engine.learn.HabitRanker
 import org.fcitx.fcitx5.android.engine.learn.Kinds
 import org.fcitx.fcitx5.android.engine.learn.LearnLog
-import org.fcitx.fcitx5.android.engine.learn.LearnRecord.Commit
 import org.fcitx.fcitx5.android.engine.learn.backup.Backups
 import org.fcitx.fcitx5.android.engine.learn.backup.LearnBackup
 import org.fcitx.fcitx5.android.engine.learn.control.BackupOp
@@ -237,6 +236,19 @@ class EnginesLearningTest : EnginesFixture() {
         assertEquals(LearningResult.Done(), engines.op(LearningOp.Undo(done.undo)))
         assertEquals("拟", log().pins[Code(Kinds.FULL, "ni")]?.text)
         assertEquals("拟", engines.onEvent(InputMethodCatalog.PINYIN, EngineEvent.CHAR, Keyboard.AGAIN).candidates.first())
+        engines.close()
+    }
+
+    // what the user wrote of their own goes to the developers as its length alone
+    @Test
+    fun aReportSaysASentenceOfTheUsersByItsLength() {
+        val engines = engines()
+        assertTrue(engines.addWord("你好你好你好", "ni hao ni hao ni hao"))
+        engines.type(InputMethodCatalog.PINYIN, "nihaoni")
+        val at = engines.texts().indexOf("你好你好你好")
+        assertTrue("${engines.texts()}", at > 0)
+        val report = (engines.op(LearningOp.Report(at, "你好你好你好")) as LearningResult.Text).text
+        assertTrue(report, "${at + 1} （长句 6 字）" in report && "你好你好你好" !in report)
         engines.close()
     }
 
@@ -579,21 +591,6 @@ class EnginesLearningTest : EnginesFixture() {
     }
 
     @Test
-    fun aSearchFieldShowsNoPrediction() {
-        val engines = engines()
-        engines.context(InputMethodCatalog.PINYIN, "", learnFlags = Commit.NO_PREDICT)
-        engines.type(InputMethodCatalog.PINYIN, "hao")
-        engines.onEvent(InputMethodCatalog.PINYIN, EngineEvent.CHAR, ' '.code)
-        assertEquals(emptyList<String>(), engines.texts())
-        assertEquals(emptyList<String>(), engines.onEvent(InputMethodCatalog.PINYIN, EngineEvent.CHAR, Keyboard.AGAIN).candidates)
-        engines.context(InputMethodCatalog.PINYIN, "", learnFlags = 0)
-        engines.type(InputMethodCatalog.PINYIN, "hao")
-        engines.onEvent(InputMethodCatalog.PINYIN, EngineEvent.CHAR, ' '.code)
-        assertTrue("拟" in engines.texts())
-        engines.close()
-    }
-
-    @Test
     fun onTheFourteenKeysALongPressActsOnWhatTheyShow() {
         val engines = engines()
         val ni = NineKeyLetters.G14.typings("ni").single()
@@ -625,7 +622,7 @@ class EnginesLearningTest : EnginesFixture() {
         repeat(2) {
             // a field whose text is known: what is deleted of a commit can be taken back
             engines.onEvent(InputMethodCatalog.PINYIN, EngineEvent.RESET, 0)
-            engines.context(InputMethodCatalog.PINYIN, "给", learnFlags = 0)
+            engines.context(InputMethodCatalog.PINYIN, "给")
             engines.type(InputMethodCatalog.PINYIN, ni)
             assertEquals("拟", engines.onEvent(InputMethodCatalog.PINYIN, EngineEvent.PICK, engines.texts().indexOf("拟")).commit)
             assertFalse(engines.onEvent(InputMethodCatalog.PINYIN, EngineEvent.BACKSPACE, 0).handled)

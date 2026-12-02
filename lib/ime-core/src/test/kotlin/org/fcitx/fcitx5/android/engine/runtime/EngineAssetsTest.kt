@@ -8,6 +8,7 @@ import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.assertRows
 import org.fcitx.fcitx5.android.engine.data.PinyinDataBuilder
 import org.fcitx.fcitx5.android.engine.data.syl
+import org.fcitx.fcitx5.android.engine.learn.simplifierOf
 import org.fcitx.fcitx5.android.engine.pinyin.Fuzzy
 import org.fcitx.fcitx5.android.engine.rerank.Reranker
 import org.fcitx.fcitx5.android.engine.rerank.SentenceModel
@@ -212,6 +213,52 @@ class EngineAssetsTest : EnginesFixture() {
         // pins the walk's cost, not a wanted reading: a walk as cheap reading liao jie may change it
         assertEquals("le jie", liao.pinyinOf("了解"))
         assertEquals("liao jie", Engines(pinyin, null).pinyinOf("了解"))
+    }
+
+    @Test
+    fun aSentenceIsReadAsWellUpToThirtyTwoCharacters() {
+        val data = PinyinDataBuilder()
+            .unigram("<unk>", -7f, 0f)
+            .unigram("了", -2f, 0f)
+            .unigram("解", -2.5f, 0f)
+            .unigram("了解", -3f, 0f)
+            .entry("了", syl("le"))
+            .entry("解", syl("jie"))
+            .entry("了解", syl("liao", "jie"))
+            .build()
+            .toByteArray()
+        val pinyin: (String) -> ByteBuffer = { if (it == InputMethodCatalog.PINYIN_DATA) ByteBuffer.wrap(data) else load(it) }
+        val assets = EngineAssets(pinyin, { throw it }, null)
+        assertEquals(List(16) { "liao jie" }.joinToString(" "), assets.pinyinOf("了解".repeat(16), strayFirst = true))
+        assertEquals(null, assets.pinyinOf("了解".repeat(16) + "了"))
+        // a dictionary word inside a long text still read as itself
+        assertEquals("le " + List(5) { "liao jie" }.joinToString(" "), assets.pinyinOf("了" + "了解".repeat(5), strayFirst = true))
+    }
+
+    // an import's thousands of long lines with no pinyin: pieces of a word's length at most, not every piece of a line
+    @Test
+    fun aLongLinesPiecesAreBoundedByTheLongestWord() {
+        val random = java.util.Random(1)
+        val lines = List(4096) { String(CharArray(30) { (0x4E00 + random.nextInt(0x5000)).toChar() }) }
+        val offsets = lines.associateWith { line -> IntArray(line.length + 1) { it } }
+        val pieces = assets.piecesOf(offsets, 1)
+        assertTrue("${pieces.size} pieces", pieces.size <= lines.size * 30 * 8)
+        assertTrue("no piece longer than the longest word", pieces.all { it.length <= 8 })
+        val start = System.nanoTime()
+        val read = assets.pinyinsOf(lines, strayFirst = true)
+        val ms = (System.nanoTime() - start) / 1_000_000
+        println("4096 lines of 30 characters read in $ms ms")
+        assertEquals(lines.size, read.size)
+        assertTrue("read in $ms ms", ms < 30_000)
+    }
+
+    // the dictionary is simplified: copied traditional text is searched (the clipboard's) through its simplified characters
+    @Test
+    fun aTraditionalCharactersReadingsAreItsSimplifiedOnes() {
+        val bare = Engines(::load, null).charSyllables()
+        val withTables = Engines(::load, null, simplifier = { simplifierOf('妳' to '你') }).charSyllables()
+        assertNull("the dictionary has no 妳", bare['妳'.code])
+        assertEquals("妳 read as 你", bare['你'.code]!!.toList(), withTables['妳'.code]?.toList())
     }
 
     /** Walked for again with a stray first, some hundred times the walk: only the pieces of two characters or more the texts not read whole missed. */

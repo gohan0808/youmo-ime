@@ -21,6 +21,8 @@ import org.fcitx.fcitx5.android.input.sent
 import org.fcitx.fcitx5.android.uat.PrefsRule
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -161,6 +163,72 @@ class FastTypingTest {
                 })
             },
         )
+    }
+
+    // the first rolled off toward a neighbour while the second is down: measured from where the first came down
+    @Test
+    fun fourteenKeysAFingerRolledOffWhileTheOtherIsDownIsMeasuredFromItsOwnDown() {
+        fun typed(rolledTo: Float): List<Int> {
+            made?.close()
+            val h = harness(ImKeyboard.KEYS14)
+            val ui = h.keyNamed("r1c4")
+            val f = Fingers(h)
+            f.down(0, h.spot(ui, 0.2f))
+            h.after(30)
+            f.down(1, h.spot(ui, 0.8f))
+            h.after(10)
+            f.move(0, h.spot(ui, rolledTo))
+            h.after(10)
+            f.up(0)
+            h.after(30)
+            f.up(1)
+            h.idle()
+            return h.sent().map(::symOf)
+        }
+        assertEquals("half a key from its own down, 1.1 from the other's", listOf(tapSym('u', 0.2f), tapSym('i', 0.8f)), typed(-0.3f))
+        assertEquals("1.1 keys from its own down, half from the other's", listOf(tapSym('i', 0.8f)), typed(1.3f))
+    }
+
+    // the first gone a key away while the second is down on the key: the key still pressed for the second
+    @Test
+    fun fourteenKeysAFingerGoneLeavesTheKeyPressedForTheOther() {
+        val h = harness(ImKeyboard.KEYS14)
+        val ui = h.keyNamed("r1c4")
+        val f = Fingers(h)
+        f.down(0, h.spot(ui, 0.2f))
+        h.after(30)
+        f.down(1, h.spot(ui, 0.8f))
+        h.after(10)
+        f.move(0, h.spot(ui, 1.3f))
+        h.idle()
+        assertTrue(h.keyNamed("r1c4").pressed)
+        f.up(0)
+        h.idle()
+        assertTrue("the first lifted, the second still down", h.keyNamed("r1c4").pressed)
+        h.after(30)
+        f.up(1)
+        h.idle()
+        assertFalse("both lifted", h.keyNamed("r1c4").pressed)
+        assertEquals(listOf(tapSym('i', 0.8f)), h.sent().map(::symOf))
+    }
+
+    // the first lifted on the key while the second is still down: the bubble stays for the second, gone with the last
+    @Test
+    fun theBubbleStaysWhileAnotherFingerHoldsTheKey() {
+        val h = harness(ImKeyboard.FULL)
+        // a key with a corner symbol: its bubble is the one a swipe changes
+        val q = h.keyNamed("q")
+        val f = Fingers(h)
+        f.down(0, h.spot(q, 0.3f))
+        h.after(30)
+        f.down(1, h.spot(q, 0.7f))
+        h.after(10)
+        f.up(0)
+        h.after(500)
+        assertTrue("the first lifted, the second still down", h.popupChoices().isNotEmpty())
+        f.up(1)
+        h.after(500)
+        assertTrue("both lifted", h.popupChoices().isEmpty())
     }
 
     @Test

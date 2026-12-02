@@ -137,7 +137,39 @@ Activity，再自动回来」（另一个 Activity 停 2 秒自己 finish）。
 
 点了 123 以后按 →| 一路走、再手点邮箱和后面的框，看数字键盘在哪些框保持（PAN-39、PAN-40、PAN-42）。
 
+### `chat` 聊天：贴着键盘的输入框和「发送」
+
+像聊天 App：上面一屏聊天记录，最底下一行贴着键盘（这一页的「事件记录」在顶上，不在底下）。
+
+| id | 测什么 |
+|---|---|
+| `chat_input` | 底部输入框（imeOptions=actionSend），这一行 36 dp 高 |
+| `chat_send` | 输入框右边 96 dp 宽的「发送」，正好在键盘上沿右头的宠物底下；点一下记一条 `send` 事件（`field` 是 `chat_send`） |
+| `chat_note` | 输入行正上方、也贴着键盘的右对齐多行框（矮，内边距 4 dp）：点进去光标在右头，宠物身下（MN-40 让宠物变淡用） |
+
+按钮「「发送」被遮挡时不接触摸（filterTouchesWhenObscured）」开关「发送」的 `filterTouchesWhenObscured`，`send` 事件的 `detail` 里写着当时开没开。
+
 定时任务和延时动作跟着页面走：换页或 Activity 销毁时取消，开着的对话框也一起关掉。转屏后仍停在原来的页面；在页面里按返回回到页面列表。
+
+### `login` 登录：标了自动填充提示的用户名和密码
+
+| id | 测什么 |
+|---|---|
+| `login_user` | 用户名框，`autofillHints=username`：密码管理器（模拟器上用 autofill-dummy）在这里给出账号建议 |
+| `login_password` | 密码框（textPassword），`autofillHints=password` |
+
+### `VideoActivity` 横屏全屏视频和底部弹幕框（另一个 Activity，不在页面列表里）
+
+Android 11（API 30）起才有（藏系统栏、读 IME 高度用的 API；Android 10 上框不跟着键盘动）。像 B 站横屏全屏看视频发弹幕：固定横屏，状态栏和导航条藏起来，画进挖孔区；底部一条弹幕框 `video_input`
+（NO_EXTRACT_UI | NO_FULLSCREEN，actionSend），按输入法的 IME 高度往上挪。
+
+```sh
+adb shell am start -n org.fcitx.fcitx5.android.testbed/.VideoActivity               # 跟着每一次 IME 高度
+adb shell am start -n org.fcitx.fcitx5.android.testbed/.VideoActivity --es mode once # 一次弹出只取第一次报的高度
+```
+
+每次 IME 高度变化记一条 `video_input` 的 `ime` 事件（`bottom` 是 IME 高度 px，`visible`，`barAt` 是框实际挪的高度）。
+`once` 模式下键盘弹出后又长高，框会被盖住（LS-55）。
 
 ## 没做的
 

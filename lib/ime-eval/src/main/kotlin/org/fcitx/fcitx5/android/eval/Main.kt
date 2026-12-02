@@ -40,6 +40,10 @@ import org.fcitx.fcitx5.android.engine.rerank.SentencePicker
 import org.fcitx.fcitx5.android.engine.session.Action
 import org.fcitx.fcitx5.android.engine.session.PinyinSession
 import org.fcitx.fcitx5.android.engine.stroke.StrokeFilter
+import org.fcitx.fcitx5.android.engine.stroke.StrokeIndex
+import org.fcitx.fcitx5.android.engine.stroke.StrokeKeys
+import org.fcitx.fcitx5.android.engine.stroke.StrokeSession
+import org.fcitx.fcitx5.android.engine.stroke.StrokeWords
 import org.fcitx.fcitx5.android.engine.stroke.Strokes
 import org.fcitx.fcitx5.android.engine.table.TableDictionary
 import org.fcitx.fcitx5.android.engine.table.TableLanguage
@@ -50,6 +54,7 @@ import org.fcitx.fcitx5.android.engine.user.DictionaryFile
 import org.fcitx.fcitx5.android.engine.user.LearningUse
 import org.fcitx.fcitx5.android.engine.user.WordPack
 import org.fcitx.fcitx5.android.input.keyboard.ImKeyboards
+import org.fcitx.fcitx5.android.input.voice.funasr.FunMarks
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
@@ -228,9 +233,9 @@ internal val COMMANDS = listOf(
     // voice post-processing on voice-eval's recorded stretches, no recognizer
     Command(
         "voice-post",
-        "<seg-set.jsonl>... [--source app|top|tagged] [--tagger <polish-tagger.json>] [--guard on|off] [--misses <out.tsv>] [--texts <out.tsv>]" +
+        "<seg-set.jsonl>... [--source app|top|tagged] [--tagger <polish-tagger.json>] [--guard on|off] [--fun-marks strip|keep] [--misses <out.tsv>] [--texts <out.tsv>] [--writing units[,<rules.txt>]|<rules.txt>]" +
             " [--words <words.tsv> --data <engine-assets dir> [--bonus <added>,<learned>] [--picked <out dir>]]",
-        1..Int.MAX_VALUE, "source", "tagger", "guard", "misses", "texts", "words", "data", "bonus", "picked",
+        1..Int.MAX_VALUE, "source", "tagger", "guard", "fun-marks", "misses", "texts", "words", "data", "bonus", "picked", "writing",
     ) { args, out, err ->
         val source = args.options["source"] ?: "app"
         if (source !in setOf("app", "top", "tagged")) {
@@ -252,6 +257,11 @@ internal val COMMANDS = listOf(
             err.appendLine("voice-post: --guard goes with --source tagged, and only with it")
             return@Command null
         }
+        // Fun-ASR writes marks the tagger never saw in training: the A/B of dropping them or keeping them
+        val funMarks = args.options["fun-marks"]?.let { m -> FunMarks.entries.firstOrNull { it.name.equals(m, ignoreCase = true) } ?: run {
+            err.appendLine("voice-post: --fun-marks strip or keep, not $m")
+            return@Command null
+        } }
         val wordsFile = args.options["words"]
         val data = args.options["data"]
         val withWords = args.options["bonus"] != null || args.options["picked"] != null
@@ -265,7 +275,7 @@ internal val COMMANDS = listOf(
             return@Command null
         }
         try {
-            val polish = tagger?.let { VoicePostRun.Polish(VoicePostRun.tags(File(it)), guard == "on") }
+            val polish = tagger?.let { VoicePostRun.Polish(VoicePostRun.tags(File(it)), guard == "on", addMarks = funMarks != FunMarks.KEEP) }
             val words = wordsFile?.let { w ->
                 val engines = Engines({ path -> mapFile(File(data!!, path).path) }, null)
                 VoicePostRun.Words.read(engines, File(w), bonus)
@@ -275,7 +285,8 @@ internal val COMMANDS = listOf(
                 args.operands.forEach { VoicePostRun.writePicked(it, words, File(picked)) }
                 0
             } else {
-                VoicePostRun.run(args.operands, source, args.options["misses"], out, args.options["texts"], polish, words)
+                val writing = args.options["writing"]?.let(VoicePostRun::writing)
+                VoicePostRun.run(args.operands, source, args.options["misses"], out, args.options["texts"], polish, words, funMarks, writing)
             }
         } catch (e: VoicePostRun.BadInput) {
             // a bad tagger file or record: said as a failed run; anything else is the tool's bug and fails loudly
@@ -293,6 +304,10 @@ internal val COMMANDS = listOf(
         // no 14 keys under a scheme that types ; (微软): the app offers none
         if (keys == NineKeyLetters.G14 && ShuangpinSet.SCHEMES[scheme]?.let(ImKeyboards::has14) == false) {
             err.appendLine("shuangpin: $scheme types ; and has no 14 keys, as the app offers none")
+            return@Command null
+        }
+        if (keys != null && ShuangpinSet.SCHEMES[scheme]?.let(ImKeyboards::ownKeyboard) == true) {
+            err.appendLine("shuangpin: $scheme is typed on its own keyboard alone, as the app offers no other")
             return@Command null
         }
         if (scheme in ShuangpinSet.SCHEMES) writeShuangpinSet(scheme, setPath, outPath, out, keys, args.options["same"]) else null
@@ -360,6 +375,14 @@ internal val COMMANDS = listOf(
         val (dataPath, strokePath, setPath) = args.operands
         val lookAhead = args.options["look-ahead"]?.let { it.toIntOrNull()?.takeIf { n -> n > 0 } ?: return@Command null } ?: StrokeFilter.LOOK_AHEAD
         strokes(dataPath, strokePath, setPath, lookAhead, args.options, out)
+    },
+    Command(
+        "stroke-input", "<pinyin.data> <stroke.data> <set.tsv> [--charinfo <charinfo.data>] [--split] [--limit <n>]",
+        3..3, "charinfo", "split", "limit",
+    ) { args, out, _ ->
+        val (dataPath, strokePath, setPath) = args.operands
+        val limit = args.options["limit"]?.let { it.toIntOrNull()?.takeIf { n -> n > 0 } ?: return@Command null } ?: Int.MAX_VALUE
+        strokeInput(dataPath, strokePath, setPath, limit, args.options, out)
     },
     Command("readings", "<pinyin.data> <readings.tsv> [--typed] [--misses <out.tsv>] [--gate]", 2..2, "typed", "misses", "gate") { args, out, _ ->
         val (dataPath, setPath) = args.operands
@@ -433,7 +456,7 @@ internal class Command(
     val options = options.toSet()
 }
 
-private val FLAGS = setOf("gate", "stale", "jvm", "first-char", "typed")
+private val FLAGS = setOf("gate", "stale", "jvm", "first-char", "typed", "split")
 
 /** Positional arguments and `--name value` options; a [FLAGS] one has an empty value. */
 internal class Arguments(args: Array<String>) {
@@ -520,12 +543,15 @@ private fun optionsValid(options: Map<String, String>): Boolean {
         valid("touch") { "taps" !in options && touchValid(it) },
         valid("hand") { runCatching { TouchSim.hand(it) }.isSuccess },
         valid("typos") { it in ON_OFF && readsTypos(scheme) },
-        // 中英混输 on keys; the full keyboard's off is the scheme no-latin
-        valid("latin") { it in ON_OFF && scheme in T9Set.SCHEMES },
+        // 中英混输 on keys and in 双拼; full pinyin's full keyboard's off is the scheme no-latin
+        valid("latin") { it in ON_OFF && readsLatin(scheme) },
         // 双拼's 简拼 in the middle: off, or a penalty other than the app's
         valid("sp-abbrev") { readsAbbrev(it, scheme) },
     ).all { it }
 }
+
+/** Whether [scheme] reads 中英混输's Latin words to turn them off: every pinyin and 双拼 keyboard but full pinyin's full one (its off is [NO_LATIN]). */
+private fun readsLatin(scheme: String?) = scheme != null && scheme != NO_LATIN && scheme !in ZhuyinSet.SCHEMES
 
 /** Whether `--sp-abbrev` [spec] is off or a finite penalty ≤ 0, under a 双拼 scheme (full or grouped keyboard). */
 private fun readsAbbrev(spec: String, scheme: String?) = (spec == "off" || spec.toFloatOrNull()?.let { it.isFinite() && it <= 0f } == true) && (scheme in ShuangpinSet.SCHEMES || scheme in ShuangpinSet.GROUPED)
@@ -619,7 +645,7 @@ private class RunOptions(options: Map<String, String>) {
     /** [touch]'s samples with each tap's place across its key where the app sends one (the 14 and 18 keys). */
     fun placed(samples: List<Sample>): List<Sample> = scheme?.takeIf { it in T9Set.SCHEMES }?.let { TouchSim.placed(samples, T9Set.lettersOf(it)) } ?: samples
 
-    /** Full pinyin reads [data]'s Latin words as the app does, on every keyboard, unless the scheme is [NO_LATIN] or `--latin off`. */
+    /** Pinyin and 双拼 read [data]'s Latin words as the app does, on every keyboard, unless the scheme is [NO_LATIN] or `--latin off`. */
     fun segmenter(data: PinyinData): Segmenter = when (scheme) {
         null -> PinyinSegmenter(fuzzy, typos, neighbours = neighbours, latin = LatinWords.of(data.dictionary))
         NO_LATIN -> PinyinSegmenter(fuzzy, typos, neighbours = neighbours)
@@ -628,8 +654,13 @@ private class RunOptions(options: Map<String, String>) {
             fuzzy, abbreviations = T9Set.abbreviates(scheme), letters = T9Set.lettersOf(scheme), neighbours = neighbours,
             latin = if (latin) LatinWords.of(data.dictionary) else null,
         )
-        in ShuangpinSet.GROUPED -> ShuangpinSet.GROUPED.getValue(scheme).let { (s, letters) -> GroupedShuangpinSegmenter(s, letters, fuzzy, neighbours = neighbours, abbreviations = abbreviations) }
-        else -> ShuangpinSegmenter(ShuangpinSet.SCHEMES.getValue(scheme), fuzzy, typos, abbreviations = abbreviations, neighbours = neighbours)
+        in ShuangpinSet.GROUPED -> ShuangpinSet.GROUPED.getValue(scheme).let { (s, letters) ->
+            GroupedShuangpinSegmenter(s, letters, fuzzy, neighbours = neighbours, abbreviations = abbreviations, latin = if (latin) LatinWords.of(data.dictionary) else null)
+        }
+        else -> ShuangpinSegmenter(
+            ShuangpinSet.SCHEMES.getValue(scheme), fuzzy, typos, abbreviations = abbreviations, neighbours = neighbours,
+            latin = if (latin) LatinWords.of(data.dictionary) else null,
+        )
     }
 }
 
@@ -796,6 +827,45 @@ private fun strokes(dataPath: String, strokePath: String, setPath: String, lookA
     val charInfo = o["charinfo"]?.let { CharInfo.load(mapFile(it), verify = false) } ?: CharInfo.EMPTY
     StrokeRun(session, strokes, lookAhead, charInfo).run(samples).rows().forEach(out::appendLine)
     return 0
+}
+
+// 笔画 as the app makes it (EngineAssets, SessionFactory.stroke): no learning, the text before each character as context
+private fun strokeInput(dataPath: String, strokePath: String, setPath: String, limit: Int, o: Map<String, String>, out: Appendable): Int {
+    val data = loadData(dataPath)
+    val strokes = Strokes(CodeTable.load(mapFile(strokePath))) { c -> data.wordIndex.find(c).let { if (it < 0) Float.NEGATIVE_INFINITY else data.model.score(it) } }
+    val charInfo = o["charinfo"]?.let { CharInfo.load(mapFile(it), verify = false) } ?: CharInfo.EMPTY
+    val index = StrokeIndex(strokes) { c, pattern, whole -> charInfo.orderMatches(c, pattern, StrokeKeys.WILDCARD, whole) }
+    val words = StrokeWords.of(strokes, data)
+    val session = StrokeSession(index, words, TableLanguage(TextWords(data.model, data.wordIndex)), StrokeSession.Options(offerWords = false))
+    val order = { c: Char -> charInfo.orderKeys(c.code) ?: strokes.ordersOf(c).firstOrNull() }
+    val split = { text: String -> if ("split" in o) dictionaryWords(text) { data.wordIndex.find(it) >= 0 } else emptyList() }
+    val run = StrokeInputRun(session, order, split)
+    // made by the warm-up in the app, before the first key: timed alone, then out of every key's
+    val threads = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+    val bytes = threads.getThreadAllocatedBytes(Thread.currentThread().id)
+    val from = System.nanoTime()
+    val made = words.build()
+    val took = (System.nanoTime() - from) / 1e6
+    val mb = (threads.getThreadAllocatedBytes(Thread.currentThread().id) - bytes) / 1e6
+    out.appendLine("word buckets: %d words in %.0f ms, %.0f MB allocated".format(Locale.ROOT, made, took, mb))
+    for (keys in StrokeInputRun.PROBES) {
+        val each = run.probe(keys).sorted()
+        out.appendLine("probe %-6s p50 %.2f ms  p95 %.2f ms".format(Locale.ROOT, keys, (Metrics.percentile(each, 50) ?: 0) / 1000.0, (Metrics.percentile(each, 95) ?: 0) / 1000.0))
+    }
+    run.run(readSet(setPath).take(limit)).rows().forEach(out::appendLine)
+    return 0
+}
+
+/** [text]'s words of 2 to 4 characters by longest match from the left, as [known] has them. */
+internal fun dictionaryWords(text: String, known: (String) -> Boolean): List<String> {
+    val words = ArrayList<String>()
+    var i = 0
+    while (i < text.length) {
+        val n = (minOf(4, text.length - i) downTo 2).firstOrNull { known(text.substring(i, i + it)) }
+        if (n != null) words += text.substring(i, i + n)
+        i += n ?: 1
+    }
+    return words
 }
 
 /** `strokes --first-char`: each sample's first character alone, typed by its exact reading in [scheme]'s keys. */

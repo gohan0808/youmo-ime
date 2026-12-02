@@ -64,10 +64,7 @@ class Predictions(
     // the text put in last while [before] ends with it: the word a whole phrase goes on after where the predictor has none
     private var written = ""
 
-    var learnFlags = 0
-
     fun learnFrom(context: Action.Context) {
-        context.learnFlags?.let { learnFlags = it }
         cleared = context.cleared
     }
 
@@ -106,7 +103,7 @@ class Predictions(
         if (!learning() || !habits.learns || words.isEmpty()) return null
         val w = Words(words)
         val corrected = if (first.isNotEmpty() && first != w.text) Row.CORRECTED else 0
-        return habits.record(listOf(Row(Row.PICK or Row.WHOLE or corrected, code, prev, w, how, Row.DICTIONARY, first)), flags = learnFlags)
+        return habits.record(listOf(Row(Row.PICK or Row.WHOLE or corrected, code, prev, w, how, Row.DICTIONARY, first)))
     }
 
     /** The word a commit now follows, as 联想 will look it up: the predictor's last word of [before], so a pair learned is one offered. */
@@ -122,10 +119,8 @@ class Predictions(
     fun predict() {
         val o = order
         val w = words
-        // nothing without learning, nor in a search field
-        val shows = learning() && learnFlags and Commit.NO_PREDICT == 0
         show(
-            if (o == null || w == null || !shows) {
+            if (o == null || w == null || !learning()) {
                 PredictionOrder.Offer.NONE
             } else {
                 val text = simplify(before)
@@ -140,7 +135,7 @@ class Predictions(
         val u = user
         val w = words
         if (u == null || w == null || u.continuations.isEmpty()) return emptyList()
-        if (last.isEmpty() || !learning() || learnFlags and Commit.NO_PREDICT != 0) return emptyList()
+        if (last.isEmpty() || !learning()) return emptyList()
         val tail = Continuations.tail(text)
         return u.continuationsAfter(tail, w.boundaries(tail), last)
     }
@@ -186,7 +181,7 @@ class Predictions(
             after.isEmpty() -> null
             phrase == null -> record(PredictionOrder.code(after), PredictionOrder.words(c.text).list, 'D', first, after)
             !learning() || !habits.learns -> null
-            else -> habits.recordContinued(listOf(PredictionOrder.row(c.text, after, first)), learnFlags, phrase.whole)
+            else -> habits.recordContinued(listOf(PredictionOrder.row(c.text, after, first)), phrase.whole)
         }
         wrote(c.text, entry)
         predict()

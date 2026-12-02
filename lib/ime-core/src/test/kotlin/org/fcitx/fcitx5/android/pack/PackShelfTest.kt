@@ -29,7 +29,7 @@ class PackShelfTest {
     val tmp = TemporaryFolder()
 
     private val packs = TestPacks()
-    private val needs = mapOf(PackKind.TEXT to PackRequirement(2, 3), PackKind.VOICE to PackRequirement(1, 1))
+    private val needs = mapOf(PackKind.TEXT to PackRequirement.of(PackKind.TEXT, 2, 3), PackKind.VOICE to PackRequirement.of(PackKind.VOICE, 1, 1))
     private val root by lazy { tmp.newFolder("packs") }
 
     private fun shelf(trusted: List<ByteArray> = listOf(packs.publicKey), margin: Long = 0) =
@@ -511,7 +511,7 @@ class PackShelfTest {
     fun `a pack of another format or too old a version is refused, saying what is needed`() {
         val shelf = shelf()
         val older = shelf.take(text(format = 1)).refused<Refusal.Incompatible>()
-        assertEquals(PackRequirement(2, 3), older.needed)
+        assertEquals(PackRequirement.of(PackKind.TEXT, 2, 3), older.needed)
         assertEquals(1, older.manifest.format)
         shelf.take(text(format = 3)).refused<Refusal.Incompatible>()
         assertEquals(2, shelf.take(text(version = 2)).refused<Refusal.Incompatible>().manifest.version)
@@ -523,18 +523,18 @@ class PackShelfTest {
 
     @Test
     fun `a pack the next build no longer takes reads as needing an update, or a newer app`() {
-        PackShelf(root, listOf(packs.publicKey), mapOf(PackKind.TEXT to PackRequirement(2, 3), PackKind.VOICE to PackRequirement(1, 1)), 0)
+        PackShelf(root, listOf(packs.publicKey), mapOf(PackKind.TEXT to PackRequirement.of(PackKind.TEXT, 2, 3), PackKind.VOICE to PackRequirement.of(PackKind.VOICE, 1, 1)), 0)
             .apply { load() }.take(text())
-        val newer = PackShelf(root, listOf(packs.publicKey), mapOf(PackKind.TEXT to PackRequirement(3, 1), PackKind.VOICE to PackRequirement(1, 1)), 0)
+        val newer = PackShelf(root, listOf(packs.publicKey), mapOf(PackKind.TEXT to PackRequirement.of(PackKind.TEXT, 3, 1), PackKind.VOICE to PackRequirement.of(PackKind.VOICE, 1, 1)), 0)
         newer.load()
         val status = newer.status(PackKind.TEXT)
         assertTrue("$status", status is PackStatus.NeedsUpdate)
-        assertEquals(3, (status as PackStatus.NeedsUpdate).needed.format)
+        assertEquals(3..3, (status as PackStatus.NeedsUpdate).needed.formats)
         assertNull(newer.dir(PackKind.TEXT))
-        val later = PackShelf(root, listOf(packs.publicKey), mapOf(PackKind.TEXT to PackRequirement(2, 4), PackKind.VOICE to PackRequirement(1, 1)), 0)
+        val later = PackShelf(root, listOf(packs.publicKey), mapOf(PackKind.TEXT to PackRequirement.of(PackKind.TEXT, 2, 4), PackKind.VOICE to PackRequirement.of(PackKind.VOICE, 1, 1)), 0)
         later.load()
         assertTrue(later.status(PackKind.TEXT) is PackStatus.NeedsUpdate)
-        val older = PackShelf(root, listOf(packs.publicKey), mapOf(PackKind.TEXT to PackRequirement(1, 1), PackKind.VOICE to PackRequirement(1, 1)), 0)
+        val older = PackShelf(root, listOf(packs.publicKey), mapOf(PackKind.TEXT to PackRequirement.of(PackKind.TEXT, 1, 1), PackKind.VOICE to PackRequirement.of(PackKind.VOICE, 1, 1)), 0)
         older.load()
         assertTrue(older.status(PackKind.TEXT) is PackStatus.NeedsNewerApp)
         newer.take(text(version = 5, format = 3))

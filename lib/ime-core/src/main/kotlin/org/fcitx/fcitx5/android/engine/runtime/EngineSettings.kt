@@ -24,7 +24,7 @@ data class EngineSettings(
     /** 空格上屏联想词: a space takes the first prediction shown, in pinyin and the tables. */
     val spacePicksPrediction: Boolean = false,
     val emoji: Boolean = true,
-    /** niuniuniu 犇. */
+    /** niuniuniu 犇, on every pinyin keyboard: full pinyin's u, 双拼's ⇧U, a grouped keyboard's U. */
     val chaizi: Boolean = true,
     /** rq, sj, xq (CustomPhrases.BUILT_IN). */
     val builtInPhrases: Boolean = true,
@@ -65,6 +65,10 @@ data class EngineSettings(
         const val LATIN_WORDS = "LatinWords"
         const val CANDIDATE_READING = "CandidateReading"
         const val STROKE_SINGLES = "StrokeSingles"
+
+        /** 笔画's group: a table's [TableSettings.ORDER_POLICY] and [TableSettings.OFFER_WORDS]. */
+        const val STROKE_GROUP = "Stroke"
+
         /** Read by the addon: off, English gets no keys and they type themselves; the nine keys then type English a letter at a time (连按). */
         const val ENGLISH_SUGGEST = "EnglishSuggest"
 
@@ -82,11 +86,19 @@ data class EngineSettings(
 
         const val MS = "MS"
 
+        /** Not libime's: the app's own name. */
+        const val SHOUDAO = "Shoudao"
+
+        /** Not libime's either; typed on a keyboard of its own (ImKeyboards.ownKeyboard). */
+        const val LUAN17 = "Luan17"
+
         /** By libime's config names. */
         val SCHEMES: Map<String, ShuangpinScheme> = linkedMapOf(
             ZIRANMA to ShuangpinScheme.ZIRANMA,
             MS to ShuangpinScheme.MICROSOFT,
             XIAOHE to ShuangpinScheme.XIAOHE,
+            SHOUDAO to ShuangpinScheme.SHOUDAO,
+            LUAN17 to ShuangpinScheme.LUAN17,
         )
     }
 }

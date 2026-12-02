@@ -19,9 +19,16 @@ enum class SetupPage {
         }, context.getString(R.string.app_name)
     ).let { HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_LEGACY) }
 
-    fun getButtonText(context: Context) = context.getText(
+    fun getTitle(context: Context) = context.getString(
         when (this) {
             Enable -> R.string.enable_ime
+            Select -> R.string.guide_select_title
+        }
+    )
+
+    fun getButtonText(context: Context) = context.getText(
+        when (this) {
+            Enable -> R.string.guide_enable_go
             Select -> R.string.select_ime
         }
     )
@@ -34,13 +41,5 @@ enum class SetupPage {
     fun isDone() = when (this) {
         Enable -> InputMethodUtil.isEnabled()
         Select -> InputMethodUtil.isSelected()
-    }
-
-    companion object {
-        fun valueOf(value: Int) = entries[value]
-        fun SetupPage.isLastPage() = this == entries.last()
-        fun Int.isLastPage() = this == entries.size - 1
-        fun hasUndonePage() = entries.any { !it.isDone() }
-        fun firstUndonePage() = entries.firstOrNull { !it.isDone() }
     }
 }

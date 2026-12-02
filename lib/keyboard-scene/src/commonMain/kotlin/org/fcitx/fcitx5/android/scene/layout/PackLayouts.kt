@@ -23,7 +23,12 @@ object PackLayouts {
 
     /** Any other is not the pack's: the app's own is drawn in its place. */
     fun readable(files: Map<String, String>, has: (String) -> Boolean): Map<String, String> =
-        files.filter { (id, text) -> has(id) && text.encodeToByteArray().size <= MAX_BYTES }.mapValues { it.value.removePrefix(BOM) }
+        files.filter { (id, text) -> has(id) && text.encodeToByteArray().size <= MAX_BYTES }.mapValues { (id, text) -> aliased(id, text.removePrefix(BOM)) }
+
+    /** A pack's 乱序17 made before its keys had their own lists names them as the full keyboard's: read as 乱序17's, or the app's would not match. */
+    fun aliased(id: String, text: String): String = if (id != "luan17") text else OLD_LUAN17.replace(text) { it.groupValues[1] + "luan17/" }
+
+    private val OLD_LUAN17 = Regex("""(shortcut\s*=\s*["'])full/""")
 
     /** [typable]: as typable as the app's, for one drawn in its place; else only whether it is the app's board. */
     fun judge(id: String, layout: Layout, fragments: Map<String, Fragment>, app: Layout?, appFragments: Map<String, Fragment>, typable: Boolean = true): String? {
@@ -31,7 +36,12 @@ object PackLayouts {
         app ?: return "the app's $id does not read"
         if (layout.family != app.family) return "its family is ${layout.family}, the app's ${app.family}"
         if (!typable) return null
-        if (layout.family == "letters") LayoutCheck.lettersLacking(layout, fragments).takeIf { it.isNotEmpty() }?.let { return "it has no key [${it.toList().joinToString(", ")}]" }
+        // as many letters as the app's: 乱序17's 17 keys need no other nine
+        if (layout.family == "letters") {
+            val appLacking = LayoutCheck.lettersLacking(app, appFragments)
+            val lacking = LayoutCheck.lettersLacking(layout, fragments).filter { it !in appLacking }
+            lacking.takeIf { it.isNotEmpty() }?.let { return "it has no key [${it.toList().joinToString(", ")}]" }
+        }
         return LayoutCheck.kept(layout, fragments, app, appFragments)
     }
 

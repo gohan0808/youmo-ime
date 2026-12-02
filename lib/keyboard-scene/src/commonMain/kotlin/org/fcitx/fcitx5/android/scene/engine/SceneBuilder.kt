@@ -68,7 +68,7 @@ class SceneBuilder(
 
     private fun over(values: Map<String, Value>): Map<String, Value> = over?.on(values, env.landscape, env.compact) ?: values
     private val paint = Paint(theme, env.density)
-    private val content = Content(env, measurer, icons, themedSign = Icons.SHORT_TEXT in theme.icons)
+    private val content = Content(env, measurer, icons, themed = theme.icons.keys)
     private val popups by lazy { PopupBuilder(theme, env, measurer, icons, cascade, paint) }
 
     /** Never throws: an engine fault is a problem too, so a bad imported file cannot take the keyboard down. */
@@ -135,7 +135,7 @@ class SceneBuilder(
             val k = keyed[i].second
             val cell = cells[i].cell
             val g = Faces.of(cell, styled[i].looks.getValue(styled[i].states), k.attrs.face ?: Face.Default, k.attrs.margin ?: true, env.flat && k.attrs.face != Face.Keep, env.density)
-            return fitted(content.of(k, cell, g.content, Looks(styled[i].parts.getValue(styled[i].states)), g, snap = false, short = short))
+            return fitted(content.of(k, cell, g.content, Looks(styled[i].parts.getValue(styled[i].states)), g, snap = false, short = short, states = styled[i].every))
         }
         var loose = phases.section("loose") {
             cells = Place.rows(rows, layout.columns, layout.onSplit, env, board, Problems(), snap = false).getOr { return Parsed.Failed(it) }
@@ -273,7 +273,10 @@ class SceneBuilder(
         val states: Set<KeyState>,
         val looks: Map<Set<KeyState>, KeyLook>,
         val parts: Map<Set<KeyState>, (Part) -> TextLook>,
-    )
+    ) {
+        // built once per cached style, not per key a scene places
+        val every: List<Looks> = parts.values.map(::Looks)
+    }
 
     // the cascade is shared by every scene of the theme; its cache is unbounded since styles and forms are a few fixed choices
     private data class StyledFor(
@@ -368,7 +371,7 @@ class SceneBuilder(
     private fun prepare(placed: Placed, key: ExpandedKey, styled: Styled, geometry: Map<Set<KeyState>, FaceGeometry>, warnings: Problems, short: Map<Int, Int> = emptyMap()): Prepared {
         val looksNow = Looks(styled.parts.getValue(styled.states))
         val g = geometry.getValue(styled.states)
-        val drawn = fitted(content.of(key, placed.cell, g.content, looksNow, g, short = short), warnings)
+        val drawn = fitted(content.of(key, placed.cell, g.content, looksNow, g, short = short, states = styled.every), warnings)
         return Prepared(placed, key, styled.states, styled.looks, styled.parts, geometry, drawn)
     }
 
@@ -410,7 +413,7 @@ class SceneBuilder(
             val drawn = c.glyphClass?.takeIf { c.yields }?.let { c.glyph?.drawnAt(onto.glyph.toBox(), board.scales.getValue(classOf(c, it, i)), c.glyph.grows(measurer)) }
             val glyph = drawn?.let { within(it, c.room, c.anchor?.first) } ?: c.glyph
             val s = if (drawn != null && glyph !== drawn) KeyMarkYield.again(member(c, i), glyph!!.ink.toInk(), board, onto, gap) else onto
-            out[i] = Settled(glyph, c.marks.mapIndexed { j, m -> s.marks[j]?.let { m.drawn.drawnAt(it.toBox(), board.markScale(mark(m)), m.drawn.grows(measurer)) } })
+            out[i] = Settled(glyph, c.marks.mapIndexed { j, m -> s.marks[j]?.let { m.drawn.markAt(it.toBox(), board.markScale(mark(m)), m.drawn.grows(measurer)) } })
         }
         keys.forEachIndexed { i, k ->
             if (out[i] == null) out[i] = Settled(k.content.glyph, k.content.marks.map { it.drawn })
@@ -501,7 +504,7 @@ class SceneBuilder(
         val parts = k.parts.getValue(states)
         val standIn = if (!parts(Part.Label).hidden) emptyList() else {
             val shown: (Part) -> TextLook = { part -> parts(part).let { if (part == Part.Label) it.shown() else it } }
-            content.of(k.key, k.placed.cell, g.content, Looks(shown), g).glyph?.let { paint.content(iconsFor(k, it, Looks(shown)), shown) }.orEmpty()
+            content.of(k.key, k.placed.cell, g.content, Looks(shown), g, states = k.parts.values.map(::Looks)).glyph?.let { paint.content(iconsFor(k, it, Looks(shown)), shown) }.orEmpty()
         }
         return Op.Sticker(file, g.content, standIn = standIn)
     }

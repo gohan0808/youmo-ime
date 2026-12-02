@@ -121,7 +121,6 @@ interface TypingApi {
         before: String,
         learning: Boolean = true,
         cleared: Boolean = false,
-        learnFlags: Int = 0,
         started: Boolean = false,
         after: String? = null,
         selected: Boolean = false,
@@ -201,13 +200,18 @@ interface LexiconApi {
 
     suspend fun voiceStretches(texts: List<String>)
 
-    suspend fun rareHeld(texts: Collection<String>): Set<String>
+    suspend fun rareHeld(texts: Collection<String>, keep: Boolean = false): Set<String>
+
+    suspend fun voiceAlike(text: String): List<String>
 
     suspend fun rareGrid(): RareGrid?
 
     suspend fun pinyinOf(text: String): String?
 
     suspend fun pinyinsOf(texts: List<String>): Map<String, String?>
+
+    /** Each character's readings as syllable ids, a traditional one's its simplified one's; read-only and shared: searched off the fcitx thread. */
+    suspend fun charSyllables(): Map<Int, IntArray>
 
     /** Null if candidate [index] no longer shows [text], or has no Han character, or the input method is not the engine's. */
     suspend fun candidateCard(index: Int, text: String, paged: Boolean): CandidateCard?

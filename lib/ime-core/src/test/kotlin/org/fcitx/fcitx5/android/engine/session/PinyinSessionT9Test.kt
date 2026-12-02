@@ -95,6 +95,30 @@ class PinyinSessionT9Test {
         assertEquals(fresh.candidates.toSet(), ranked.candidates.toSet())
     }
 
+    /** A syllable taken is counted as before; the code line's reading heads the bar (西安 learned: xi), then the longer xian. */
+    @Test
+    fun aSyllableTakenIsCountedAndTheCodeLinesReadingHeadsTheBar() {
+        val data = dataOf(Triple("先", -2f, "xian"), Triple("一", -1f, "yi"), Triple("西", -3f, "xi"), Triple("安", -3f, "an"), Triple("西安", -4f, "xi an"))
+        val learner = Learner(data)
+        val s = PinyinSession(data, T9Segmenter(abbreviations = false), spell = true, user = learner.model, prediction = false, learnTo = learner.learnTo())
+        val fresh = s.type("9426").syllables
+        assertEquals("xian", fresh.first())
+        assertTrue(fresh.toString(), fresh.indexOf("yi") < fresh.indexOf("xi"))
+        s.apply(Action.Reset)
+        repeat(2) {
+            val typed = s.type("9426")
+            val xi = s.apply(Action.Syllable(typed.syllables.indexOf("xi")))
+            s.apply(Action.Select(xi.candidates.indexOf("西安")))
+            s.apply(Action.Reset)
+        }
+        assertEquals(listOf(2), learner.log.state.bars.filterKeys { it.digits == "94" && it.syllable == "xi" }.values.map { it.count })
+        val typed = s.type("9426")
+        assertEquals("xi an", typed.preedit)
+        val learned = typed.syllables
+        assertEquals(listOf("xi", "xian"), learned.take(2))
+        assertTrue(learned.toString(), learned.indexOf("xian") < learned.indexOf("yi"))
+    }
+
     @Test
     fun keysHandedOverTogetherReadAsTypedOneByOne() {
         // the syllables offered with their id: a pick from the list shown names it

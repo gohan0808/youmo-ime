@@ -38,8 +38,9 @@ class EngineOptionsTest {
         assertTrue(settings.spacePicksPrediction)
         assertFalse(settingsOf("").spacePicksPrediction)
         assertEquals(TableSettings(autoSelect = true, hint = false, orderByUse = true, keyLabels = KeyLabels.NONE, offerWords = false), settings.tables["Wubi"])
-        // every table's settings are pushed, defaults too
-        assertEquals(InputMethodCatalog.TABLES.values.map { it.group }.toSet(), settings.tables.keys)
+        // every table's settings are pushed, defaults too, and 笔画's
+        assertEquals(InputMethodCatalog.TABLES.values.map { it.group }.toSet() + EngineSettings.STROKE_GROUP, settings.tables.keys)
+        assertEquals(TableSettings(orderByUse = true, offerWords = true), settings.tables[EngineSettings.STROKE_GROUP])
         assertEquals(TableSettings(true, false, false, KeyLabels.NAMES, offerWords = true), settings.tables["Cangjie"])
         // a table with no roots has nothing of them to set
         assertNull(settings.tables["Erbi"]?.keyLabels)
@@ -188,6 +189,18 @@ class EngineOptionsTest {
         assertTrue(options.setPage(InputMethodCatalog.SHUANGPIN, ConfigTree.of(mapOf(EngineSettings.SHUANGPIN_KEYS_SHOWN to "True"))))
         assertEquals(true, options.toSettings(ModelLevel.HIGH).shuangpinKeysShown)
         assertEquals("True", options.page(InputMethodCatalog.SHUANGPIN)!!.leaves()[EngineSettings.SHUANGPIN_KEYS_SHOWN])
+    }
+
+    // 拆字 is one switch for full pinyin and 双拼: the old 双拼 拆字 key is not read, and goes at the next save
+    @Test
+    fun chaiziIsOneSwitchAndTheOldShuangpinOneIsDropped() {
+        val old = EngineOptions().apply { load("ShuangpinChaizi=False\n") }
+        assertEquals(true, old.toSettings(ModelLevel.HIGH).chaizi)
+        assertFalse(old.text(), "ShuangpinChaizi" in old.text())
+        val off = EngineOptions().apply { load("Chaizi=False\n") }.toSettings(ModelLevel.HIGH)
+        assertEquals(false, off.chaizi)
+        assertFalse("ShuangpinChaizi" in EngineOptions().page(InputMethodCatalog.SHUANGPIN)!!.leaves())
+        assertEquals("True", EngineOptions().page(InputMethodCatalog.PINYIN)!!.leaves()[EngineSettings.CHAIZI])
     }
 
 }

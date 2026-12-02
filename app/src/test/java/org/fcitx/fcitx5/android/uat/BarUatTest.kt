@@ -4,9 +4,15 @@
  */
 package org.fcitx.fcitx5.android.uat
 
+import android.util.Size
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InlineSuggestion
+import android.view.inputmethod.InlineSuggestionInfo
+import android.view.inputmethod.InlineSuggestionsResponse
+import android.widget.HorizontalScrollView
 import android.widget.TextView
+import android.widget.inline.InlinePresentationSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -19,12 +25,14 @@ import org.fcitx.fcitx5.android.core.KotlinHost
 import org.fcitx.fcitx5.android.core.ScriptedEngine
 import org.fcitx.fcitx5.android.core.keyboardOn
 import org.fcitx.fcitx5.android.core.startedHost
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.learn.control.LearningOp
 import org.fcitx.fcitx5.android.host.HostEvent
 import org.fcitx.fcitx5.android.host.StatusEntry
 import org.fcitx.fcitx5.android.input.KeyboardHarness
+import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.until as waitUntil
 import org.fcitx.fcitx5.android.utils.appContext
 import org.junit.After
@@ -223,27 +231,25 @@ class BarUatTest {
         assertFalse(h.texts().toString(), "你" in h.texts())
     }
 
-    // 联想's ×: at the far right with 联想's words alone; tapped, the host asked to drop them, the setting as it was
+    private fun KeyboardHarness.predictions(vararg words: String) {
+        api.candidates = Array(words.size) { CandidateWord("", words[it], "") }
+        emit(HostEvent.Candidates(words.size, api.candidates.toList(), predicting = true, lead = -1))
+    }
+
+    // 联想's ×: left of the ⌄ with 联想's words alone; tapped, the host asked to drop them, the setting as it was
     @Test
     @Uat("PY-134")
     fun theCrossWithThePredictionsDropsThem() {
         val h = harness().start()
-        fun predictions(vararg words: String) {
-            h.api.candidates = Array(words.size) { CandidateWord("", words[it], "") }
-            h.emit(HostEvent.Candidates(words.size, h.api.candidates.toList(), predicting = true))
-        }
         val cross = h.service.getString(R.string.drop_predictions)
         assertRows(
-            "联想's words: the × at the far right, the ⌄ before it" to {
-                predictions(*Array(30) { "词$it" })
+            "联想's words: the ⌄ at the far right, the × before it" to {
+                h.predictions(*Array(30) { "词$it" })
                 assertTrue(h.has(R.string.drop_predictions))
-                val x = h.described(cross)
-                val bar = x.rootView.width
-                val at = IntArray(2).also { x.getLocationInWindow(it) }
-                assertEquals("at the far right", bar, at[0] + x.width)
-                val expand = h.described(h.service.getString(R.string.expand_candidates_list))
-                val e = IntArray(2).also { expand.getLocationInWindow(it) }
-                assertTrue("the ⌄ before it", e[0] + expand.width <= at[0])
+                val x = h.box(h.described(cross))
+                val expand = h.box(h.described(h.service.getString(R.string.expand_candidates_list)))
+                assertEquals("⌄ at the far right", h.described(cross).rootView.width, expand.right)
+                assertTrue("the × before it: $x $expand", x.right <= expand.left)
                 h.capture("BarUatTest/predictions")
             },
             "tapped: the host asked to drop them and nothing else (联想下一个词, an engine option, not set)" to {
@@ -268,6 +274,82 @@ class BarUatTest {
                 assertFalse(h.has(R.string.drop_predictions))
             },
         )
+    }
+
+    // a button moving under the thumb is tapped wrongly: ⌄ stays put as 联想 follows the typed words, its × left of it
+    @Test
+    @Uat("TB-86")
+    fun theExpandButtonStaysAtTheFarRight() {
+        val h = harness().start()
+        val expand = { h.box(h.described(h.service.getString(R.string.expand_candidates_list))) }
+        h.candidates(*Array(30) { "字$it" })
+        h.relayout()
+        val typing = expand()
+        val bar = h.described(h.service.getString(R.string.expand_candidates_list)).rootView.width
+        assertFalse(h.has(R.string.drop_predictions))
+        assertEquals("typing: ⌄ at the far right", bar, typing.right)
+        h.predictions(*Array(30) { "词$it" })
+        h.relayout()
+        assertTrue(h.has(R.string.drop_predictions))
+        assertEquals("联想: ⌄ where it was", typing, expand())
+        val cross = h.box(h.described(h.service.getString(R.string.drop_predictions)))
+        assertTrue("联想: the × left of ⌄, $cross $typing", cross.right <= typing.left)
+        h.candidates(*Array(30) { "字$it" })
+        h.relayout()
+        assertFalse(h.has(R.string.drop_predictions))
+        assertEquals("typing again: ⌄ where it was", typing, expand())
+    }
+
+    // a password manager's logins (Android 11+): the right's buttons give the strip their room, the end one (⌄) stays put
+    @Test
+    @Uat("TB-90")
+    @Config(sdk = [35])
+    fun loginsTakeTheRightsButtonsRoomAndTheEndOneStays() {
+        val h = harness().start()
+        h.relayout()
+        fun buttons() = KeyboardHarness.all(h.bar).filter { it is ToolButton && h.shown(it) }
+            .map { it.contentDescription.toString() to h.box(it) }.sortedBy { it.second.left }.toList()
+        val before = buttons()
+        assertTrue("the menu key, the right's and its end one: $before", before.size >= 4)
+        fun login(pinned: Boolean): InlineSuggestion {
+            val spec = InlinePresentationSpec.Builder(Size(0, 0), Size(Int.MAX_VALUE, Int.MAX_VALUE)).build()
+            val info = InlineSuggestionInfo::class.java.getMethod(
+                "newInlineSuggestionInfo", InlinePresentationSpec::class.java, String::class.java,
+                Array<String>::class.java, String::class.java, Boolean::class.javaPrimitiveType,
+            ).invoke(null, spec, InlineSuggestionInfo.SOURCE_AUTOFILL, null, InlineSuggestionInfo.TYPE_SUGGESTION, pinned)
+            // no content provider: inflated as no view, as a suggestion whose service went away
+            return InlineSuggestion::class.java.declaredConstructors.first { it.parameterCount == 2 }
+                .apply { isAccessible = true }.newInstance(info, null) as InlineSuggestion
+        }
+        fun respond(vararg logins: InlineSuggestion) {
+            val response = InlineSuggestionsResponse::class.java.getMethod("newInlineSuggestionsResponse", List::class.java)
+                .invoke(null, logins.toList()) as InlineSuggestionsResponse
+            assertTrue(h.service.onInlineSuggestionsResponse(response))
+            h.idle()
+            h.relayout()
+        }
+        respond(login(false), login(false), login(true))
+        assertEquals("only the menu key and the end one", listOf(before.first(), before.last()), buttons())
+        val strip = KeyboardHarness.all(h.bar).first { it is HorizontalScrollView && h.shown(it) }
+        assertTrue("the strip reaches the right's room: ${h.box(strip)}, ${before[1]}", h.box(strip).left < before[1].second.left)
+        respond()
+        assertEquals("all back where they were", before, buttons())
+        val toolbarButtons = AppPrefs.getInstance().internal.toolbarButtons
+        val stored = toolbarButtons.getValue()
+        try {
+            respond(login(false))
+            // moved from the right to the toolbar while it made way: shown there once the logins go
+            toolbarButtons.setValue("emoji,|,handwriting,voice,hide")
+            h.idle()
+            respond()
+            h.tap(h.described(h.service.getString(R.string.expand_toolbar)))
+            h.after(500)
+            h.relayout()
+            val emoji = h.described(h.service.getString(R.string.a11y_key_emoji))
+            assertTrue("表情 on the toolbar", h.shown(emoji))
+        } finally {
+            toolbarButtons.setValue(stored)
+        }
     }
 
     @Test

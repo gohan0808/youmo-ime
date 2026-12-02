@@ -352,3 +352,102 @@ def t972(d):
     back = p.column_all(d)
     check(back == pinyin and "@" in back, f"拼音九键左列 {back}（之前 {pinyin}）")
     return f"英文 {english} → 删 @ {after}；拼音 {back}"
+
+
+@case("T9-78", base="B0-九键", visual=True)
+def t978(d):
+    p = script("04-panels")
+    t9(d, "94664")
+    code = d.preedit()
+    bar = p.column_all(d)
+    d.shot("kb", "94664：拼音栏 zhong、xiong 在最上面")
+    d.clear()
+    t9(d, "82424")
+    code2, c2 = d.preedit(), d.cands()
+    bar2 = p.column_all(d)
+    d.shot("kb", "82424：编码行 ta hai，拼音栏 ta 在最上面，tai 跟着")
+    d.clear()
+    check(code.replace(" ", "") == "zhong", f"94664 编码行「{code}」")
+    check(bar == ["zhong", "xiong", "xin", "yin", "yi", "zi", "xi", "w", "x", "y", "z"], f"94664 拼音栏 {bar}")
+    check(code2 == "ta hai" and first(c2) == "他还", f"82424 编码行「{code2}」，候选 {c2[:3]}")
+    check(bar2 == ["ta", "tai", "t"], f"82424 拼音栏 {bar2}")
+    return f"94664 {bar}；82424「{code2}」{bar2}"
+
+
+@case("T9-79", base="B0-九键", mutates="learn")
+def t979(d):
+    p = script("04-panels")
+    t9(d, "94")
+    fresh = p.column_texts(d)[:3]
+    d.clear()
+    for _ in range(3):
+        t9(d, "94")
+        p.column_tap(d, "xi")
+        d.pick(1)
+        d.clear()
+    t9(d, "94")
+    learned = p.column_texts(d)[:3]
+    d.clear()
+    t9(d, "9426")
+    bar = p.column_all(d)
+    d.clear()
+    check(fresh == ["yi", "zi", "xi"], f"一开始 94 的拼音栏 {fresh}")
+    check(learned[:1] == ["xi"], f"点过三次 xi 后 94 的拼音栏 {learned}")
+    two = [s for s in bar if len(s) == 2]
+    check(bar[:6] == ["xiao", "zhao", "xian", "zhan", "xia", "zha"] and two[:1] == ["xi"], f"9426 的拼音栏 {bar}")
+    return f"94：{fresh} → {learned}；9426：{bar}"
+
+
+# five taps of a user's log on 237 x 167 px keys, four points each: down, past the slop, off the key, the lift; each rolled toward 3 and lifted over 5
+T9_85_LOST = [
+    [(172, 135), (218, 115), (266, 89), (266, 89)],
+    [(189, 132), (239, 101), (292, 71), (292, 71)],
+    [(216, 129), (268, 97), (268, 96), (355, 61)],
+    [(205, 104), (301, 64), (301, 63), (355, 48)],
+    [(207, 132), (302, 69), (302, 68), (307, 66)],
+]
+
+
+def roll(d, b, path, w=237, h=167, fill=True):
+    """path in the log key's pixels, scaled to the key of bounds b: one shell of input motionevent.
+    [fill]: in steps of 12 px at most, as a jump injected milliseconds after the last is resampled ahead of
+    where it went (the upward ones crossed the up swipe's threshold now and then); not for a long way on
+    the key, whose many steps, slow on a loaded host, outlast the long press."""
+    pts = [(b[0] + x / w * (b[2] - b[0]), b[1] + y / h * (b[3] - b[1])) for x, y in path]
+    steps = [pts[0]]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        n = max(1, int(max(abs(x1 - x0), abs(y1 - y0)) // 12) + 1) if fill else 1
+        steps += [(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n) for i in range(1, n + 1)]
+    steps = [(int(x), int(y)) for x, y in steps]
+    d.touch(("down", *steps[0]), *(("move", *p) for p in steps[1:]), ("up", *steps[-1]))
+    time.sleep(0.6)
+
+
+@case("T9-85", base="B0-九键")
+def t985(d):
+    b = next((n.b for n in d.need_keyboard().walk() if n.clickable and n.key == "4"), None)
+    if not b:
+        raise Blocked("键盘上没有 4 键的边界")
+    d.clear()
+    t9(d, "2")
+    two = d.preedit()
+    t9(d, "4")
+    want = d.preedit()
+    check(want and want != two, f"点 2 再点 4 的拼音行「{want}」")
+    got = []
+    for path in T9_85_LOST:
+        d.clear()
+        t9(d, "2")
+        before = d.preedit()
+        if before != two:
+            raise Blocked(f"清空后点 2，拼音行「{before}」不是「{two}」")
+        roll(d, b, path)
+        got.append(d.preedit())
+    check(all(p == want for p in got), f"滑出 4 的五次拼音行 {got}，点 2 4 是「{want}」")
+    d.clear()
+    t9(d, "2")
+    roll(d, b, [(118, 83), (260, 83), (420, 83), (520, 83)], fill=False)
+    far = d.preedit()
+    check(far == two, f"滑到 6 上（1.7 个键）拼音行「{far}」，只点 2 是「{two}」")
+    d.clear()
+    return f"五次都是「{want}」（点 2 4 同），滑到 6 上那次只剩「{two}」"

@@ -10,9 +10,6 @@ import org.fcitx.fcitx5.android.engine.runtime.UserWord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.EmptyCoroutineContext
-import kotlin.coroutines.startCoroutine
 
 class VoiceChoiceTest {
 
@@ -307,6 +304,19 @@ class VoiceChoiceTest {
                 now { t.chosen("找徐静") }
                 assertEquals(setOf("徐婧"), putIn)
             },
+            "words a recognizer told of wrote itself, for the polish to keep too" to {
+                val putIn = LinkedHashSet<String>()
+                val t = VoiceChoice.Talk(VoiceHomophones.of(emptyList(), { emptyList() }) { null }, emptyList(), l, {}, {}, putIn = putIn, told = xuJing)
+                now { t.chosen("说了你好") }
+                assertEquals(emptySet<String>(), putIn)
+                now { t.chosen("找徐婧来") }
+                assertEquals(setOf("徐婧"), putIn)
+            },
+            "kept as typed, without the seam's mark" to {
+                val t = VoiceChoice.Talk(xuJing, emptyList(), l, {}, {})
+                t.kept("我们去${VoiceMarks.SEAM}公园")
+                assertEquals(listOf("我们去公园"), t.stretches)
+            },
         )
     }
 
@@ -318,13 +328,6 @@ class VoiceChoiceTest {
         language: VoiceChoice.Language,
         searchBlocked: () -> VoiceChoice.Heard = { error("searched again") },
     ): String = now { VoiceChoice.choose(heard, blocked, language) { searchBlocked() } }
-
-    // the fakes never suspend: it runs to its end at once
-    private fun <T> now(block: suspend () -> T): T {
-        var outcome: Result<T>? = null
-        block.startCoroutine(Continuation(EmptyCoroutineContext) { outcome = it })
-        return checkNotNull(outcome).getOrThrow()
-    }
 
     // splits as [words] has it, scores as [likely] does, and keeps what it was asked
     private class FakeLanguage(

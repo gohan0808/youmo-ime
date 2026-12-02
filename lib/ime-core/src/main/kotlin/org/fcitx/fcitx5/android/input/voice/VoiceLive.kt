@@ -15,9 +15,15 @@ class VoiceLive(private val polish: VoicePolishStream? = null) {
     private var said = ""
     private var hearing = ""
 
+    // the last closed ended where FunTalk holds the rest for a seam: what follows is said anew
+    private var heldAfter = false
+
     private var hearingRaw = ""
 
     private var closedCount = 0
+
+    // where each closed segment ended in [said], for the polish to tell a sentence said again from a stutter
+    private val ends = mutableListOf<Int>()
 
     // whether each closed segment went into [said] (a sound only does not), by its number
     private val closedKept = mutableListOf<Boolean>()
@@ -52,12 +58,22 @@ class VoiceLive(private val polish: VoicePolishStream? = null) {
             gone = upTo.hearingRaw
             hearing = fresh(hearingRaw)
         }
+        val was = said.length
         said = rest.trimStart { it in MARKS || it.isWhitespace() }
+        // what is left is said's end: the closed segments in it keep their ends
+        val kept = ends.map { it - (was - said.length) }.filter { it > 0 }
+        ends.clear()
+        ends += kept
+        heldAfter = false
     }
 
     private fun fresh(text: String): String = if (gone.isEmpty()) text else cut(gone, text)
 
+    /** As typed with no polish: [VoiceMarks.SEAM], which only the polish reads, as Fun-ASR's 。 again. */
     val raw: String
+        get() = marked.restored()
+
+    private val marked: String
         get() = join(said, hearing)
 
     /**
@@ -74,8 +90,11 @@ class VoiceLive(private val polish: VoicePolishStream? = null) {
         return shown()
     }
 
-    /** A segment of a sound only (「嗯。」) is left out: the recognizer writes one for a noise as often as for a word. */
-    fun closed(raw: String): Heard {
+    /**
+     * A segment of a sound only (「嗯。」) is left out: the recognizer writes one for a noise as often as for a word.
+     * [held]: FunTalk holds what follows (its seam), said again from there, so the mark [raw] ends with stays.
+     */
+    fun closed(raw: String, held: Boolean = false): Heard {
         hearing = ""
         hearingRaw = ""
         val text = fresh(raw.trim())
@@ -83,31 +102,37 @@ class VoiceLive(private val polish: VoicePolishStream? = null) {
         closedCount++
         val kept = VoiceText.clean(text) != null
         closedKept += kept
-        if (kept) said = join(said, text)
+        if (kept) {
+            said = join(said, text)
+            ends += said.length
+        }
+        // a held tail closed as a noise: the end before it is the said end again, not followed by more
+        heldAfter = kept && held
         return shown()
     }
 
     /** Before [VoiceText.clean]. */
-    fun finished(): String {
-        val text = raw
-        return polish?.finish(text) ?: text
-    }
+    fun finished(): String = polish?.finish(marked, ends) ?: raw
 
     /** Null if nothing worth typing. */
     fun finish(): String? = VoiceText.clean(finished())
 
     private fun shown(): Heard {
-        val text = raw
+        val text = marked
         // the closed segments but their end marks (the next may bring its own); the one being said may change anywhere
         val stable = said.trimEnd { it in MARKS || it.isWhitespace() }
-        val shown = polish?.update(text)
-        val whole = shown?.let { it.polished + it.rest } ?: text
-        val fixed = polish?.frozenPrefix(VoicePolishTags.norm(stable).size) ?: stable
+        val shown = polish?.update(text, ends)
+        val whole = shown?.let { it.polished + it.rest } ?: text.restored()
+        // after a held end the mark is followed by what is said next, settled once a character of it is
+        val next = hearing.trimStart().take(1).takeIf { heldAfter && it.isNotEmpty() && it[0] !in MARKS }
+        val upTo = if (next == null) stable else said.trimEnd() + next
+        val fixed = polish?.frozenPrefix(upTo) ?: upTo.restored()
         return Heard(whole, settled(whole, fixed), utterance = utterance, upTo = mark())
     }
 
     companion object {
         private const val MARKS = VoiceMarks.JOINING
+        private const val ASCII_ENDS = ",.?!;:"
 
         internal const val ENDS = VoiceMarks.LIVE_ENDS
 
@@ -136,6 +161,8 @@ class VoiceLive(private val polish: VoicePolishStream? = null) {
             after.isEmpty() -> before
             // the next segment may start with the mark that ends this one (，， and ，。 otherwise)
             after.first() in MARKS -> before.trimEnd { it in MARKS } + after
+            // an English sentence's mark (Fun-ASR writes them): 「OK.」 and 「Thanks」 not 「OK.Thanks」, which reads as one word
+            before.last() in ASCII_ENDS && before.dropLast(1).lastOrNull()?.isAsciiWord() == true && after.first().isAsciiWord() -> "$before $after"
             before.last() in MARKS -> before + after
             before.last().isAsciiWord() && after.first().isAsciiWord() -> "$before $after"
             else -> before + after

@@ -329,7 +329,7 @@ class InputMethodSettingsScreenTest {
         assertTrue(saved, "${TableSettings.HINT}=False\n" in saved)
         assertFalse(saved, EngineSettings.PREDICTION in saved)
         val shared = mutableMapOf<String, String>().apply {
-            this[EngineSettings.CHAIZI] = "False"
+            this[EngineSettings.SHUANGPIN_KEYS_SHOWN] = "True"
             this["${EngineSettings.FUZZY}/${Fuzzy.L_N.name}"] = "True"
             this[EngineSettings.EMOJI] = "False"
         }
@@ -349,8 +349,8 @@ class InputMethodSettingsScreenTest {
         assertEquals(drawing.entry.toString(), drawing.summary?.toString())
         val level = shared.findPreference<ListPreference>(EngineSettings.MODEL_LEVEL)!!
         assertEquals("${level.entry}\n${placeholder(R.string.im_model_level_summary)}", level.summary?.toString())
-        // not for the 14 keys (the hardware keyboard still types full pinyin)
-        assertEquals("${placeholder(R.string.im_chaizi_summary)}\n${placeholder(R.string.im_not_for)}", screen(InputMethodCatalog.PINYIN).titled(R.string.im_chaizi).summary?.toString())
+        // no use to 注音 alone
+        assertEquals("${placeholder(R.string.im_chaizi_summary)}\n${placeholder(R.string.im_not_for)}", shared.titled(R.string.im_chaizi).summary?.toString())
     }
 
     @Test
@@ -376,6 +376,8 @@ class InputMethodSettingsScreenTest {
         assertFalse((keys as SwitchPreferenceCompat).isChecked)
         keys.callChangeListener(true)
         assertTrue(engineReads(InputMethodCatalog.SHUANGPIN, shuangpin).shuangpinKeysShown)
+        // 拆字 is the shared page's, never 双拼's own
+        assertNull(screen(InputMethodCatalog.SHUANGPIN, shuangpin).findPreference(EngineSettings.CHAIZI))
         val wubi = mutableMapOf<String, String>()
         val page = screen("engine-wubi", wubi)
         page.titled(R.string.im_auto_select).callChangeListener(false)
@@ -412,6 +414,27 @@ class InputMethodSettingsScreenTest {
             val page = screen(InputMethodCatalog.SHUANGPIN, mutableMapOf())
             assertTrue(page.findPreference<ListPreference>(EngineSettings.SHUANGPIN_PROFILE)!!.callChangeListener(EngineSettings.MS))
             assertEquals(ShuangpinKeyboard.Keys18.name, page.findPreference<ListPreference>(AppPrefs.SHUANGPIN_KEYBOARD)!!.value)
+        } finally {
+            keyboard.shuangpinKeyboard.setValue(ShuangpinKeyboard.Full)
+        }
+    }
+
+    // 乱序17's keyboard is its own: no 键盘 row while it is chosen, and the one chosen before back after
+    @Test
+    @Uat("SP-78")
+    fun noKeyboardRowUnderLuan17AndTheChosenOneBackAfter() {
+        val keyboard = AppPrefs.getInstance().keyboard
+        keyboard.shuangpinKeyboard.setValue(ShuangpinKeyboard.Keys14)
+        try {
+            val page = screen(InputMethodCatalog.SHUANGPIN, mutableMapOf())
+            val scheme = page.findPreference<ListPreference>(EngineSettings.SHUANGPIN_PROFILE)!!
+            val row = page.findPreference<ListPreference>(AppPrefs.SHUANGPIN_KEYBOARD)!!
+            assertTrue(scheme.callChangeListener(EngineSettings.LUAN17))
+            assertFalse(row.isVisible)
+            assertEquals(ShuangpinKeyboard.Keys14, keyboard.shuangpinKeyboard.getValue())
+            assertTrue(scheme.callChangeListener(EngineSettings.XIAOHE))
+            assertTrue(row.isVisible)
+            assertEquals(ShuangpinKeyboard.Keys14.name, row.value)
         } finally {
             keyboard.shuangpinKeyboard.setValue(ShuangpinKeyboard.Full)
         }

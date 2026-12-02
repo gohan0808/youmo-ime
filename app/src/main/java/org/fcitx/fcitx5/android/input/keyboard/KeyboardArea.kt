@@ -123,18 +123,41 @@ object KeyboardArea {
     /**
      * Gestures: the frame's height (48 dp: the IME window gets the bar's own window with its switcher and
      * hide buttons, not the 24 dp strip apps are told of; measured on API 34). Three buttons: theirs at
-     * the bottom, none at a side.
+     * the bottom, none at a side. From API 30 never less than measured ([navBelow]); a measured bar
+     * outranks config_showNavigationBar, which emulators leave false.
      */
     private fun imeNav(ctx: Context, shortSidePx: Int, density: Float): (Boolean) -> Int {
         val res = Resources.getSystem()
         val shown = res.getIdentifier("config_showNavigationBar", "bool", "android").takeIf { it != 0 }?.let(res::getBoolean) != false
-        if (!shown) return { 0 }
-        if (Settings.Secure.getInt(ctx.contentResolver, NAVIGATION_MODE, 0) == GESTURES) {
-            val frame = ctx.navbarFrameHeight()
-            return { frame }
-        }
-        return { landscape -> NavBar.of(landscape, shortSidePx, density).bottom }
+        val gestures = Settings.Secure.getInt(ctx.contentResolver, NAVIGATION_MODE, 0) == GESTURES
+        val buttons = { landscape: Boolean -> NavBar.of(landscape, shortSidePx, density).bottom }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return guessOf(shown, gestures, 0, ctx::navbarFrameHeight, buttons)
+        val m = ctx.windowManager.maximumWindowMetrics
+        val bottom = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+        val guess = guessOf(shown, gestures, bottom, ctx::navbarFrameHeight, buttons)
+        return navBelow(guess, m.bounds.width() > m.bounds.height(), bottom)
     }
+
+    /**
+     * By the resources, but with gestures a bar the window manager [measured] is there whatever config_showNavigationBar
+     * says (the emulator's): the IME's is then the frame, not apps' thinner strip, which made a first frame too tall.
+     */
+    @VisibleForTesting
+    internal fun guessOf(shown: Boolean, gestures: Boolean, measured: Int, frame: () -> Int, buttons: (Boolean) -> Int): (Boolean) -> Int = when {
+        gestures && (shown || measured > 0) -> frame().let { f -> { _ -> f } }
+        !shown -> { _ -> 0 }
+        else -> buttons
+    }
+
+    /**
+     * The bar under the keyboard held [nowLandscape]: the measured [bottom] where the resources' [guess] is less.
+     * The emulator's bar is there with config_showNavigationBar false, and a display landscape at rest keeps it
+     * at the bottom turned; a first frame too tall for the room then left a WebView no height, and it dropped
+     * its focus with the keyboard still up.
+     */
+    @VisibleForTesting
+    internal fun navBelow(guess: (Boolean) -> Int, nowLandscape: Boolean, bottom: Int): (Boolean) -> Int =
+        { landscape -> if (landscape == nowLandscape) maxOf(guess(landscape), bottom) else guess(landscape) }
 
     fun landscape(ctx: Context): Boolean = ctx.resources.configuration.let {
         ScreenShape.landscape(it.orientation == Configuration.ORIENTATION_LANDSCAPE, it.screenWidthDp)
@@ -300,8 +323,8 @@ object KeyboardArea {
     fun floatingBase(s: Screen): Int = sizes().percentHeightPx(s.heightPx, s.widthPx, s.landscape)
 
     /**
-     * Before the input view is laid out, and on a settings page: errs to the app's side, so a first frame
-     * never leaves it less than the last. InputView takes its own height once it has one.
+     * Before the input view is measured, and on a settings page: errs to the app's side. InputView takes its own
+     * height as it is measured.
      */
     fun predictedRoom(s: Screen): Int = ImeRoom.available(
         s.realHeightPx,

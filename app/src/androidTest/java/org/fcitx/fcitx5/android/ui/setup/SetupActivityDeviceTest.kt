@@ -11,11 +11,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.fcitx.fcitx5.android.R
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
-/** MainActivity checks on every resume, so a back that did not keep it away would bring it straight back. Needs the app's resources. */
+/**
+ * MainActivity checks on every resume, so a back that did not keep it away would bring it straight back. On a device: the
+ * system steps here read the system's real input-method state (enabled, selected), which the JVM tests only shadow.
+ */
 class SetupActivityDeviceTest {
 
     @Before
@@ -51,18 +53,10 @@ class SetupActivityDeviceTest {
         assertEquals(listOf(true, true), seen)
     }
 
-    @Test
-    fun shownItIsStillDue() {
-        // a set-up device has none due
-        assumeTrue(SetupPage.hasUndonePage())
-        val due = mutableListOf<Boolean>()
-        launch { due += SetupActivity.shouldShowUp() }
-        assertEquals(listOf(true), due)
-    }
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun launch(action: (SetupActivity) -> Unit) {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        ActivityScenario.launch<SetupActivity>(Intent(context, SetupActivity::class.java)).use { scenario ->
+    private fun launch(intent: Intent = SetupActivity.system(context), action: (SetupActivity) -> Unit) {
+        ActivityScenario.launch<SetupActivity>(intent).use { scenario ->
             scenario.onActivity { action(it) }
         }
     }

@@ -21,6 +21,7 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.keyboard.KeyClock
 import org.fcitx.fcitx5.android.input.keyboard.ImKeyboards
+import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardArea
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightCap
 import org.fcitx.fcitx5.android.input.keyboard.SwipeSlotsCache
@@ -31,6 +32,7 @@ import org.fcitx.fcitx5.android.input.keyboard.canvas.SceneLayouts
 import org.fcitx.fcitx5.android.input.keyboard.firstShown
 import org.fcitx.fcitx5.android.input.keyboard.swipeSpots
 import org.fcitx.fcitx5.android.input.keyboard.swipeWays
+import org.fcitx.fcitx5.android.input.keyboard.KeyShortcutLooks
 import org.fcitx.fcitx5.android.input.keys.KeyListsCache
 import org.fcitx.fcitx5.android.input.keys.KeyResolver
 import org.fcitx.fcitx5.android.input.scene.SceneMarks
@@ -109,18 +111,18 @@ object KeyCaps {
         val slots = shortcut?.slots ?: SwipeSlotsCache.current
         val charShortcuts = shortcut?.charShortcuts ?: true
         marks = if (layout != null) {
-            SceneBoard.resolver(layout, NO_IM, nineLetters(), slots).marks(keysState()).let { if (it.charShortcuts == charShortcuts) it else it.copy(charShortcuts = charShortcuts) }
+            SceneBoard.resolver(layout, NO_IM, nineLetters(), slots).marks(keysState(ctx)).let { if (it.charShortcuts == charShortcuts) it else it.copy(charShortcuts = charShortcuts) }
         } else {
             val spots = swipeSpots()
             // the keyboard's clock (KeyClock), not the system's: a variable shows as the keyboard would
             SceneMarks.settings(
                 slots, swipeWays(), spots.symbol, spots.shortcut, charShortcuts, listOfNotNull(shortcut?.name?.let { KeyId.of(it).name }), emptyMap(),
-                now = KeyClock::calendar,
+                now = KeyClock::calendar, commandTexts = KeyShortcutLooks.markTexts(ctx),
             )
         }
     }
 
-    private fun keysState() = KeysState(ways = swipeWays(), spots = swipeSpots())
+    private fun keysState(ctx: Context) = KeysState(ways = swipeWays(), spots = swipeSpots(), commandTexts = KeyShortcutLooks.markTexts(ctx))
 
     /** With the user's 按键字母 and 18 键's L with its `:` (the item every other keyboard skips). */
     fun resolver(ctx: Context, layout: String): KeyResolver? = SceneLayouts.board(ctx, layout)?.let {
@@ -183,7 +185,7 @@ object KeyCaps {
         // corners as BaseKeyboard.keyReadings says them; marks are the resolver's
         val alts = if (firstShown()) {
             // keyed by all they depend on: a setting changed within the turn is no stale reading
-            val state = keysState()
+            val state = keysState(ctx)
             thisTurn(listOf(layout, state, KeyListsCache.user.current, SwipeSlotsCache.current, nineLetters())) {
                 resolver(ctx, layout)?.readings(state).orEmpty()
             }
@@ -199,24 +201,27 @@ object KeyCaps {
         if (id.isFunction) FUNCTION_BOARDS[id.key] ?: KeyNames.QWERTY else BOARDS[id.form]?.first ?: KeyNames.QWERTY
     }
 
-    /** Cells weighted by these make every aspect-fitted cap the keyboard's height (注音九键 mixes 14 and 24). */
-    fun widths(ctx: Context, layout: String, shortcut: String): Map<String, Double> =
+    /** Each named key's left and right on the board: cells weighted by their widths make every aspect-fitted cap the keyboard's height (注音九键 mixes 14 and 24). */
+    fun places(ctx: Context, layout: String, shortcut: String): Map<String, ClosedFloatingPointRange<Double>> =
         SceneKeyCell(ctx, ThemeManager.activeTheme).run {
-            this.board = board(ctx, shortcut, layout)
+            // one board even where the keyboard is split, or the split's gap would part the card
+            this.board = board(ctx, shortcut, layout).copy(split = false)
             // any size will do: the board's own size lays the keys out
             layout(0, 0, 1, 1)
             // the first of a name, as a cap draws: 注音九键 has ， twice
-            scene?.keys.orEmpty().filter { it.copy == 0 && it.shortcut != null }.distinctBy { it.shortcut }.associate { it.shortcut!! to it.bounds.width }
+            scene?.keys.orEmpty().filter { it.copy == 0 && it.shortcut != null }.distinctBy { it.shortcut }.associate { it.shortcut!! to it.bounds.left..it.bounds.right }
         }
 
     private val BOARDS = mapOf(
         KeyShortcutPreset.FULL to (KeyNames.QWERTY to ImKeyboards.Layout.TEXT),
+        KeyShortcutPreset.LUAN17 to (TextKeyboard.LUAN17 to ImKeyboards.Layout.SHUANGPIN17),
         KeyShortcutPreset.NINE to (KeyNames.NINE to ImKeyboards.Layout.PINYIN_NINE),
         KeyShortcutPreset.GROUPED14 to (KeyNames.K14 to ImKeyboards.Layout.PINYIN14),
         KeyShortcutPreset.GROUPED18 to (KeyNames.K18 to ImKeyboards.Layout.PINYIN18),
         KeyShortcutPreset.ZHUYIN_NINE to (KeyNames.ZHUYIN_NINE to ImKeyboards.Layout.ZHUYIN_NINE),
         KeyShortcutPreset.ZHUYIN_FULL to (KeyNames.ZHUYIN to ImKeyboards.Layout.ZHUYIN_FULL),
         KeyShortcutPreset.NUMBER to (KeyNames.NUMBER to ImKeyboards.Layout.TEXT),
+        KeyShortcutPreset.STROKE to (KeyNames.STROKE to ImKeyboards.Layout.STROKE),
     )
 
     private val FUNCTION_BOARDS = mapOf("retype" to KeyNames.NINE, "zero" to KeyNames.NINE, "separator" to KeyNames.K14)

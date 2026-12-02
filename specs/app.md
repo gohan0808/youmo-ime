@@ -10,7 +10,7 @@ an ime-core class with a test.
 |---|---|
 | `core/` | The host's Android side: `KotlinHost` (the `HostApi` over ime-core's `HostCore`, its lifecycle and config files, [host.md](host.md#the-apps-side-kotlinhost)), `HostDispatcher` (the host thread and clock), `HostResources` (`AppHostStrings`, the host's texts from app resources), `HostApi` (suspend calls into the host; its `eventFlow`, the host's own `HostEvent`s out of it), `EngineBridge` (ime-core's `Engines` with their Android side: assets, user dir, saves; the host's `EngineHost`), `SubtypeManager`, `InputMethodNames`, `NativeMatrixKernel` (also the `CpuNative`), `CpuProbe` and `ThisDevice`; the Android-free DTOs of the same package (`KeySym`, `KeyStates`, `CandidateWord`, `InputMethodEntry`, `FormattedText`) are in ime-core, their `KeyEvent` conversions here (`KeySymEvents.kt`, `KeyStateEvents.kt`) |
 | `daemon/` | `HostDaemon`: the one fcitx instance, shared by connections (`HostConnection`) |
-| `input/` | The `InputMethodService` (`FcitxInputMethodService`), `InputView`, and what the keyboard shows: `bar/` (the candidate bar / toolbar, `KawaiiBarComponent`), `candidates/` (horizontal bar, expanded grid, floating window for physical keyboards), `keyboard/` (`TextKeyboard`, `T9Keyboard`, `NumberKeyboard`, `KeyDef`/`SceneKeyDef`, `KeyGesture`, `CommonKeyActionListener`, `canvas/`: the scene drawing), `picker/` (symbols, emoji), `popup/` (key previews, long-press keyboards), `clipboard/` (the panel's two pages, 最近 and 收藏, picked and laid out by ime-core's `ClipboardPages` (the page it opens on: the remembered one unless `ClipboardManager.copies`, a count in memory, grew since it was left; each entry's menu; the empty favourites' hint); a favourite is a copy, a row with `pinned=1` (`ClipboardEntry.favorite`), ordered by its `timestamp`, untouched by the limit, the trash and a paste; a copy looks for its text among the recent alone; unfavouriting one with no recent copy moves it to 最近 first, untrimmed till the next copy (最近 may show one over its limit meanwhile: a trim would take what the undo gives back) (with the history off or a limit of 0, which keep none, it is marked deleted instead, the undo's to give back); 「切词」, `ClipboardChunksWindow`, shows ime-core's `ClipboardChunks` pieces, picked by tap or by a sideways sweep (ime-core's `SwipePick`), Chinese split by `HostApi.wordBoundaries`; the history at scale measured by `ClipboardScale`, JVM and device: on redroid at 10 000 entries opening ~30 ms, clearing ~0.2 s, a backup ~0.2 s; at 100 000 opening ~0.1 s, a page half way down ~0.35 s, clearing ~1.5 s, a backup ~2 s), `editing/` (text editing panel, `InputConnectionEditor`), `status/` (the "more" panel), `preedit/`, `broadcast/`, `wm/` (`InputWindowManager`), `handwriting/`, `floating/` (the floating keyboard), `dialog/`, `editorinfo/` (the `EditorInfo` inspector), `learning/` (a candidate's long-press menu worded by the app from the engine's `LearningResult.Menu`, `CandidateLearningMenu`; its head, `BaseInputView.showCandidateActionMenu`, the engine's `CandidateCard` stepped through by ime-core's `CardNav`: the reading line `CompactLineView`, `WordCardView`, `CharCardView` (`candidates/`), each a view tapped on its own in the list's first row, one column in the floating candidates window; the undo chip, `UndoChip`, the keyboard's one notice: see [Notices](#notices)) |
+| `input/` | The `InputMethodService` (`FcitxInputMethodService`), `InputView`, and what the keyboard shows: `bar/` (the candidate bar / toolbar, `KawaiiBarComponent`), `candidates/` (horizontal bar, expanded grid, floating window for physical keyboards), `keyboard/` (`TextKeyboard`, `T9Keyboard`, `NumberKeyboard`, `KeyDef`/`SceneKeyDef`, `KeyGesture`, `CommonKeyActionListener`, `canvas/`: the scene drawing), `picker/` (symbols, emoji), `popup/` (key previews, long-press keyboards), `clipboard/` (the panel's two pages, 最近 and 收藏, picked and laid out by ime-core's `ClipboardPages` (the page it opens on: the remembered one unless `ClipboardManager.copies`, a count in memory, grew since it was left; each entry's menu; the empty favourites' hint; whether a paste goes back to the keys, from the list, the search or 切词 (`ClipboardWindow.returnsAfterPaste`): not while the bar's lock is on, a flag in memory `InputView.finishInput` clears, so hidden keys or another field find it open); the search (`ClipboardSearchUi` over the lists, as the emoji's: `EmojiSearchUi.Keyboard`'s letters into `EmojiSearchQuery`) matches with ime-core's `ClipboardSearch`, Latin letters as written and a Han character by any reading in full or its start (`HostApi.charSyllables`, the engine's shared map), over both pages read whole (`ClipboardManager.entries`; the page it opened on first, 最近 only with the history on, dotted ones left out) on `Dispatchers.Default`; a favourite is a copy, a row with `pinned=1` (`ClipboardEntry.favorite`), ordered by its `timestamp`, untouched by the limit, the trash and a paste; a copy looks for its text among the recent alone; unfavouriting one with no recent copy moves it to 最近 first, untrimmed till the next copy (最近 may show one over its limit meanwhile: a trim would take what the undo gives back) (with the history off or a limit of 0, which keep none, it is marked deleted instead, the undo's to give back); 「切词」, `ClipboardChunksWindow`, shows ime-core's `ClipboardChunks` pieces, picked by tap or by a sideways sweep (ime-core's `SwipePick`), Chinese split by `HostApi.wordBoundaries`; the history at scale measured by `ClipboardScale`, JVM and device: on redroid at 10 000 entries opening ~30 ms, clearing ~0.2 s, a backup ~0.2 s; at 100 000 opening ~0.1 s, a page half way down ~0.35 s, clearing ~1.5 s, a backup ~2 s), `editing/` (text editing panel, `InputConnectionEditor`), `status/` (the "more" panel), `preedit/`, `broadcast/`, `wm/` (`InputWindowManager`), `handwriting/`, `floating/` (the floating keyboard), `dialog/`, `editorinfo/` (the `EditorInfo` inspector), `learning/` (a candidate's long-press menu worded by the app from the engine's `LearningResult.Menu`, `CandidateLearningMenu`; its head, `BaseInputView.showCandidateActionMenu`, the engine's `CandidateCard` stepped through by ime-core's `CardNav`: the reading line `CompactLineView`, `WordCardView`, `CharCardView` (`candidates/`), each a view tapped on its own in the list's first row, one column in the floating candidates window; the undo chip, `UndoChip`, the keyboard's one notice: see [Notices](#notices)) |
 | `data/` | File-backed managers: `pack/` (the resource packs: `PackStore` the installed shelf and its state, `PackImports` an import from the picker in the app's scope with its progress and results, `AppData` every data file's door, a pack's file or the APK's asset; data-and-build.md#resource-packs), `prefs/` (`AppPrefs`, the managed preference framework), `theme/`, `clipboard/` (Room), `pinyin/` (imported dictionaries, custom phrases; sources are `<name>.txt.gz[.disable]`, named through `SourceNames`; `MergedDictionary` compiles the dictionaries turned on into `merged.ymd` on one `dictionary-compile` thread, keyed by a stamp of the sources, the base data and a compiler revision; the engine maps the file, uses a stale one until the new one is made, and is reloaded through `made`. An older build's plain `.txt` is work by itself (`SourceNames.unconverted`: `current()`, `pending()`, `mergedWords` count it): the next compile gzips it first (`Step.CONVERT`, the progress's first share, 正在转换 on the 词库 page, the idle bar's 正在升级词库格式) through `<name>.txt.gz.convert.tmp`, and is an upgrade (UPGRADE) only by what it finds: a text converted or not, a v1 `merged.ymd` dropped, or `.merged.upgrading` (written before the first conversion or the drop, deleted when a non-import compile ends, so a kill in between is still an upgrade at the next start); never by files' times. A text that cannot be read, or a `.gz` that is not gzip or is cut short, is skipped and listed in `.merged.unreadable` (the page: 读不了 / 文件损坏，可能不全, delete and import again; a damaged `.gz` keeps what was read before the damage); a text whose gzip cannot be written (the disk full) stays as it is, listed in `.merged.unwritten` (the page: 没转换成, free space and reopen). A text converted whose delete is refused is listed in `.merged.left`: not converted again while its `.gz` of the same state is there (its words are in it); each compile tries its delete again (no reconversion, no UPGRADE) and drops the entry once it is gone, or once that `.gz` is (deleted outside the page, or a restore left only the other state), the text then converted like any other. The entry is the text's name on, length and mtime (`leftKey`), so a turn keeps it. Listed files are skipped at each start and reload till they change; only a `.merged.left` text leaves `pending()` false, an unreadable or unwritten one keeps it true (its words are owed). Opening the 词库 page (`retry`) clears `.merged.unwritten` and `.merged.unreadable` (but a damaged `.gz`'s entry), never `.merged.left`. Imported words are missing until it ends. `turn`/`delete` resolve a dictionary by name under the sources lock, never the `File` the page listed, and act on all its files together: `turn` renames a text and its `.gz` both (the text turned back if the `.gz`'s rename is refused), `delete` deletes the text first and keeps the `.gz` if that is refused, so the two never split), `punctuation/`, `quickphrase/` (`QuickPhraseManager`: the user's quick input, `mine.mb` (entries with notes, and folders) and `mine.used` read, changed and written whole under one lock, the settings page and the keyboard both writing; files of before read converted and written as version 2 at the next change, host.md `QuickPhraseFiles`; backups take `data/quickphrase.d` as a followed directory, an old backup restored read the same way), `layout/` (`CustomLayouts`: the user's own layouts, `files/layouts/<id>.xml`, written through `<uuid>.saving` and a rename under the lock the list clears a kill's `.saving` under (one over a minute old: a save of another process is younger), listed parsed once a file (path, mtime, size; its text not kept, a throw reading one makes it 读不出), names shown without `LayoutCheck.hidden` characters, the `.converted` record of theme packs' layouts turned into custom ones; the rules, ime-core `input/layout/`: `CustomLayoutFiles` names and limits, `LayoutImport` an import's verdict, `LayoutThumbnail` a card's keys; 061-custom-layout §4), `UserDataManager` (backup/restore; `layouts/` goes in a backup, a restore lays the backup's over the phone's by id, each held to `CustomLayoutFiles.restorable` (the non-strict check, a family of the list, no app id or key-name prefix) and the phone kept within 100, its own first; `.converted` merged; best effort: a failure is logged, the restore goes on) |
 | `ui/` | Settings: `main/` (`MainActivity`, `MainFragment` = the home page, `settings/` pages and `SettingsRoute` (外观 is `theme/ThemeFragment`: the preview over three tabs, 主题, 大小与样式 and 布局, `layout/LayoutListFragment`, whose card tapped shows in the preview till the tab is left), `settings/search/`), `setup/` (the first-run wizard), `common/` |
 | `utils/` | Small helpers (`AppUtil`, `Const`, extensions) |
@@ -24,10 +24,10 @@ an ime-core class with a test.
 in the keyboard area: `KeyboardWindow` (the layouts), `PickerWindow` (symbols / emoji),
 `ClipboardWindow`, `TextEditingWindow`, `StatusAreaWindow`, and `EditorInfoWindow` (debug, `internal.editorInfoInspector`). Voice has no window: its two ways in (the space held, the bar's microphone tapped) put an overlay over the keys as the keyboard view's own child (`InputView.overKeys`: `VoiceHoldOverlay` over all of it, `VoiceTapOverlay` from under the bar to the keys' bottom), so it moves and scales with a floating keyboard; the window under it left as it was.
 The bar above is `KawaiiBarComponent`: idle (toolbar, number row, the result of a sum just written, clipboard suggestion, inline
-autofill, decided by `IdleUiPolicy`; the sum is read off the field when what the service commits
+autofill (shown, it takes the right's pinned buttons' room but the end one's, `IdleUi.sizeCells`, so ⌄ stays put), decided by `IdleUiPolicy`; the sum is read off the field when what the service commits
 ends with `=`, worked out by `Calculation` in ime-core, and dropped as the cursor leaves the `=`) or candidates (`KawaiiBarStateMachine`,
 `ExpandButtonStateMachine` in ime-core; with 联想's words, `HostEvent.Candidates.predicting` from the engine's list's
-`CandidateList.predicting`, a × at the far right, `CandidateUi.dropPredictionsButton`, the ⌄ before it: tapped,
+`CandidateList.predicting`, a ×, `CandidateUi.dropPredictionsButton`, left of the ⌄ (and of 手写 while on), so neither moves as it comes: tapped,
 `FcitxInputMethodService.dropPredictions` → `HostCore.dropPredictions`, `EngineEvent.DROP_PREDICTIONS` while the list
 shown is still 联想's: `Action.DropPredictions`, the list alone put away, the session's context, own space and correction's undo
 kept; Escape's reset lost them, and the context told again after it had English offer a correction's typed word; 0.6.1). Its buttons besides the menu key are the user's
@@ -49,6 +49,7 @@ A bar arranged before 手写 was on the list (0.6.0's, `ToolbarConfig.handwritin
 `StatusAreaWindow` and the bar's buttons alike. A new panel entry that should be a button too is a
 `ToolbarButton`, its `ToolbarButtonLooks`, its icon in `BarIcons.of` (a name a theme may replace; `Icons.TOOLBAR` if new), its action in `PanelActions`, and a branch in
 `KawaiiBarComponent.tap` (the bar's button and its row in ⋯'s panel press the same).
+单词提示 (`ToolbarButton.WordHint`, not on the bar by default) is English's `EngineSettings.ENGLISH_SUGGEST` flipped from the bar: ime-core's `WordHint` says where it is offered (`Situation.wordHint`: English, not where `Capability.NO_WORD_HINTS` keeps English from suggesting anyway, the mask `KeyRouter` reads) and what a tap writes; the tap commits a half-typed word as typed (`commitAndReset`, the engines' sessions being made anew) and sets the English page through `HostApi.setImOptions`, the settings page's own switch. Its state, icon (`word-hint`/`word-hint-off`) and lit are `EngineState.englishSuggests`, a flow the bar collects (set from the settings page with the keyboard up too); the toolbar buttons page shows its summary under its name (`DynamicListUi`'s `describe`).
 The toolbar's 手写 (061-handwriting-toolbar) is such a button, pinned by default (`ToolbarConfig.DEFAULT`: 表情, 手写,
 语音, 收起; `withHandwritingPinned` for a bar arranged before, `AppPrefs.pinHandwriting`), offered where
 `HandwritingMode.offered` (not English, not a password). Its state is `Internal.handwritingOpen`, kept across
@@ -212,6 +213,36 @@ floating code strip) it is still. `AnimatedPictureTest`.
 
 A theme's `<pet>` (063, `input/pet/`, docs/theme-pet.md): `PetHost` puts a `PetView` of its own box over a corner of the keys or at the bar's end (the bar given the room by a margin), told each key through `CommonKeyActionListener.pet` (`PetTriggers`); `PetFrames` decodes the sheets once off the main thread within 6 MB (3 MB on `LowMemory`), `PetMachine` (keyboard-scene) picks each frame, and it stands still with `KeyMotionSwitch` off, hidden over other windows, with the keyboard (the window visibility told, pitfalls.md "A hidden keyboard is told GONE by hand") and as input finishes (not between fields), and till the next start: a keys' window remade with the keyboard down (a setting changed) leaves it hidden. No `<pet>`, nothing made.
 
+A pet with `place="above"` (070) stands on the keyboard's top edge over the app. `PetHost` adds its view to `InputView`
+itself (between the keys and the code strip), placed in the same pre-draw pass as the strip (`codeStripPlacer`:
+`abovePet?.placeAbove` before `placeCodeStrip`, redone only when what it reads changed) by ime-core's `PetPlacement`: the
+theme's end and offsets or the user's dragged spot (`PetSpotStore`, in `AppPrefs.internal.petSpots`, one per
+portrait/landscape × docked/floating). Sunk into the bar, only at an end, it stands just inside the end slot's button
+(`PetPlacement.Dock`, the slot `KawaiiBarComponent.endSlotPx`), wherever its offset or drop put it: ⌄ and the menu key never
+move, the words end before it (`CandidateUi.petRoom`, a spacer before ⌄) and the idle middle gives it whole slots
+(`IdleUi.petRoom`, `ToolbarConfig.Layout.slots(reserved)`). Where the room above is short of `ROOM_TIMES` × its height it is
+back at the bar's end the same way, scaled to the bar; with `ThemePrefs.petAbove` off it is a bar-end pet (past the bar's
+end, the bar given the room by a margin). `contentTopInsets` stay the keyboard's top; the window's touchable region adds the
+pet's drawn cells only (`PetHitShape`, 4 dp cells of every frame, found as `PetFrames` decodes, for every place), none while it is faded.
+While it stands above and shows, `PetHost.followsCursor` has the service ask for the insertion marker only
+(`monitorCursorAnchor(insertionOnly)`, no character bounds) and `FcitxInputMethodService.petCursor` fades it to 35% while
+the marker is under it; it stops asking when the pet goes to the bar's end, hides or the board is a panel. Touches go through `PetTouchGate`
+(ime-core): a tap, double tap or swipe runs the `KeyCommand` the user set in `PetActionStore` (`petActions`, the 宠物
+card of 按键字符和快捷键, `PetActionsCard`, greyed only for a theme with no pet) as a keyboard shortcut, not within 300 ms
+of a key or of any finger going down or up that the pet did not take (`InputView.dispatchTouchEvent` tells
+`PetHost.handedOn` after the board had the event: ink, glide and stroke paths, bar touches), nor with another finger down;
+a second finger landing on it cancels the touch (the finger it went down with is read by pointer id). The tap it plays on
+any gesture it takes; standing above, a long press lifts it to be dragged (12 dp snaps, haptics) and the
+drop is saved. At a corner or the bar's end (a bar-end pet's, or one above sent there) it takes the same gestures on its
+drawn cells, its view's `onTouchEvent` declining a down where `PetActionStore.isEmpty`, while the keys take handwriting
+(`KeyboardWindow.writes`), off its cells or brushed by typing, so the key or bar under it gets it; a long press there is
+nothing (`PetTouchGate.held(lifts = false)`), and its `drag` state is dropped as it is made. A tap waiting out the double
+tap is dropped as another window attaches or the view detaches, and runs at once as a key or a finger the pet did not take goes down (`PetHost.tapNow`): no second tap can follow, and its command comes before theirs. `PetAccessibility` gives the screen reader the set gestures
+as custom actions wherever it takes touches, the moves only standing above, set again as `petActions` changes; the node is
+the pet's whole box, so TalkBack exploring over a corner pet's see-through part finds the pet, not the key. A corner or
+bar-end pet decodes its `tap` sheet and cells with no gesture set too, the gestures being settable with the keyboard up;
+`tap` is the first state dropped under the frame budget after `drag`.
+
 A theme's popups move too (060-render-p3 A2), asked of the engine (`SceneBuilder.popupMotion`, a `PopupMotion`):
 `appear` on `popup`, `preview` or `menu` (`fade`, `scale` from 60% or `rise` 12dp, each faded in, 0–250 ms, the
 app's enter curve) and `transition` on `popup` or `preview`, the fade it goes in. `PopupComponent` plays them by the
@@ -291,7 +322,14 @@ each the long press's first, a command, a text or nothing; 上滑 and 下滑 (`s
 switch a way on or off. 0.5's 滑动 (`SwipeLayers`), `key_shortcuts` and the two places are migrated
 once (`SwipeMigration`, from `AppPrefs.dropRetired`; an upgrade keeps 0.5's default, shortcuts up).
 `KeySwipe` (ime-core) decides the lift: an empty slot, a first with no character, or a way off, is a
-tap; swiped past and back, a cancel; both ways off, a slide off the key takes the press back. Function
+tap; swiped past and back, a cancel. A tap that slides off its key, swipes on or off: a key that types
+(`SwipeSlots.typesAChar`: not 笔画's `stroke/0`, as the nine keys' `fn/zero` it stands for; its 3×3 as `t9/1–9`) is still the key pressed until the finger has been a key from where it came down
+(`KeyGestureRecognizer.cancelDistanceKeys`, 1 from `KeySwipes.attach`, in the key's width across and height
+down, each finger from its own down point; the lift's own point counts as a move, `KeyGestureRecognizer.liftAt`),
+its place the down point. That far with no swipe step to type instead (or both ways off,
+`KeyGestureRecognizer.swipesOff`) it is `tapGone`: the key shown pressed no more, its bubble dismissed, both back
+with a step reached after (`pressAgain`, `KeySwipes.bubble`), and kept while another finger is down on the key. A
+function key (and a key of no name) slid off, or pressed on its cell and lifted off it, is taken back. Function
 keys (space, backspace …) reach their own up and down slots, nothing there leaving them as they were;
 space and backspace lock a touch to one axis (`KeyGestureRecognizer.axisLock`); in a multi-line field the
 space slid sideways then moves a line a vertical step (`KeyGestureRecognizer.crossStepY`, `SpaceCursor`,
@@ -370,13 +408,13 @@ editor's report lags is cleared, not kept. A field kept from learning (`Password
 an app's own `restartInput` is another input, its clears forgotten. The
 marks on a key are placed by `KeyMarks` in slots of its face (`KeyMarks.Slot`: the corners, the edges' middles, under the
 label), on the keyboard and on 按键字符和快捷键's keys (`KeyCaps`) alike:
-two settings with one list of places (`KeyMarkPosition`, `KeyMarks.At`: 右上 右下 左上 左下 顶部 底部 无; 顶部 added in 0.6.1: the top edge's middle for a symbol and a shortcut alike, the label not moved; on low keys a corner as 底部 is (底部 the first of 右上 右下 左上 左下 the other's is not, 顶部 of 右上 左上 右下 左下: `KeyMarks.lowOrder`), a 顶部 and a 底部 there each its own edge's right corner, a character key's and a function key's alike, `KeyMarks.onKeys`. Stored by name: a build before 0.6.1 reads 「Top」 as unknown, the default), 上滑图标位置 (`AppPrefs.keyboard.swipeUpPosition`, key `swipe_up_position`, top right) and 下滑图标位置 (`swipeDownPosition`, top left), each way's slot drawn at its own (`SceneMarks.settings`, keyboard-scene's `Content.charSlots`: a first as the corner symbol, a command an icon, a text its first two graphemes and 「…」, `KeyMarkText` (a first too: one rule, `SceneMarks.symbol`, the whole typed and said; a 0.5 backup's long presses drew whole over the next keys till R24); a way off draws nothing). A function key's two each at its own way's place too (`Content.functionSlots`, `KeyMarks.placeFunction`; two in one place, an unsettled import only, read as `KeyMarks.settled`: the up one yields). Till beta2 both were at the place of the way that is not the first's, the down one mirrored: a 下滑 右下 drew ⌫'s 恢复 top right and 清除 bottom right. 底部 is a shortcut's bottom edge middle, a symbol's under the letter; on landscape's and 紧凑's low keys (`KeyMarks.onKeys`) a way's 底部 is the first of 右上 右下 左上 左下 (`LowOrder`) the other way's place is not, whatever its mark (till beta2 the symbol's and the shortcut's went by different orders). A mark with no room in its slot is not moved to another corner (S4e): it is drawn smaller, else left out (above). The settings page never lets the two share a place but 无 (`ManagedPreferenceUi.Apart`: the other's place greyed out in `MyListPreferenceDialogFragment`, noted whose); two stored in one place (an import, a backup) are read apart by `KeyMarks.settled`, the up (上滑) way's mark yielding top for bottom on its side, 底部 to top right (`swipeSpots()` is what every key and preview reads), and stored so at the next start (`AppPrefs.dropRetired` → `settleMarkPositions`; `Apart.read` reads them so on the page till then, and a list read again as the other changes: the summary is what the keyboard draws). Both are in the service's `remakeKeyboardsPrefs`: the keyboards (the bar's number row too) are made anew as either changes (`KeyMarksUatTest.eitherChangedTheKeyboardIsMadeAnew`). (0.5.1's testers saw the symbols pushed bottom right, then the shortcuts there after 滑动 changed ways: placement followed the swipe; `KeyMarksUatTest` holds the first open to what any setting change leaves, `KeyMarksTest` every combination.)
+two settings with one list of places (`KeyMarkPosition`, `KeyMarks.At`: 右上 右下 左上 左下 顶部 底部 无; 顶部 added in 0.6.1: the top edge's middle for a symbol and a shortcut alike, the label not moved; on low keys a corner as 底部 is (底部 the first of 右上 右下 左上 左下 the other's is not, 顶部 of 右上 左上 右下 左下: `KeyMarks.lowOrder`), a 顶部 and a 底部 there each its own edge's right corner, a character key's and a function key's alike, `KeyMarks.onKeys`. Stored by name: a build before 0.6.1 reads 「Top」 as unknown, the default), 上滑图标位置 (`AppPrefs.keyboard.swipeUpPosition`, key `swipe_up_position`, top right) and 下滑图标位置 (`swipeDownPosition`, top left), each way's slot drawn at its own (`SceneMarks.settings`, keyboard-scene's `Content.charSlots`: a first as the corner symbol, a command an icon (one set 显示成文字, `SwipeSlot.Command.asText`, its short name, `KeyShortcutLooks.mark` passed in as `KeyState.commandTexts` (`KeyShortcutLooks.markTexts`, one map a language, the last few kept: KeyState is compared on every resolve, and the keyboard and the settings may ask in two languages in turn), drawn as a text is (squeezed to a share of the cell; `Drawn.markAt` squeezes it a hair more where the snapped cell's squeeze comes out wider than the place settled on the loose one, else it met the symbol beside it), `MarkContent.Text.sign` its own icon where the name has no room or would be squeezed under 0.65 of itself (`Content.LEAST_NAME_SQUEEZE`; measured on a 393 dp phone: 「输入法」 0.68 docked, 0.59 floating, 「Paste」 0.80 docked, 0.63 one-handed; 紧凑 「输入法」 0.74 at 0.9 the size (its text scale), landscape 紧凑 0.96, the mark class shrunk on none of them, so the floor is on the width alone; a text the user set is squeezed any amount, as before), then left out; a command with no name in the language keeps its icon (English's strokes: a lone Latin letter in a corner reads as the key's own); stored as a line of its own after the command's, `full/c.down.look<TAB>text`, which 0.6.3 skips (it reads only names ending in .up or .down) and so draws the command's icon; the editor's box greyed while no command is chosen, so nothing under it moves, and for a command with no name in the language; 070-swipe-text; an alias for it, 显示为 under the box (`SwipeSlot.label`, `SwipeSlot.labelOf`: blank is none, clipped to a text slot's 200; its field always there, greyed unless ticked, its hint the short name), and for a text slot too under its field (its own field, so no alias crosses kinds; hint what the key draws now); drawn as a short name is (`MarkContent.Text.named`: whole, squeezed down to 65 %), then `KeyMarkText`'s two graphemes and 「…」 (one and 「…」 for two), then the command's icon or the text's sign (`SceneMarks.of`), not filling in variables; the bubble and the screen reader still say the command's name or the whole text; stored on a line apart again, `full/c.down.label<TAB>`escaped text, so a build knowing `.look` alone draws the short name, 0.6.3 the icon, and older builds a text's first two; 070-cmd-label), a text its first two graphemes and 「…」, `KeyMarkText` (a first too: one rule, `SceneMarks.symbol`, the whole typed and said; a 0.5 backup's long presses drew whole over the next keys till R24); a way off draws nothing). A function key's two each at its own way's place too (`Content.functionSlots`, `KeyMarks.placeFunction`; two in one place, an unsettled import only, read as `KeyMarks.settled`: the up one yields). Till beta2 both were at the place of the way that is not the first's, the down one mirrored: a 下滑 右下 drew ⌫'s 恢复 top right and 清除 bottom right. 底部 is a shortcut's bottom edge middle, a symbol's under the letter; on landscape's and 紧凑's low keys (`KeyMarks.onKeys`) a way's 底部 is the first of 右上 右下 左上 左下 (`LowOrder`) the other way's place is not, whatever its mark (till beta2 the symbol's and the shortcut's went by different orders). A mark with no room in its slot is not moved to another corner (S4e): it is drawn smaller, else left out (above). The settings page never lets the two share a place but 无 (`ManagedPreferenceUi.Apart`: the other's place greyed out in `MyListPreferenceDialogFragment`, noted whose); two stored in one place (an import, a backup) are read apart by `KeyMarks.settled`, the up (上滑) way's mark yielding top for bottom on its side, 底部 to top right (`swipeSpots()` is what every key and preview reads), and stored so at the next start (`AppPrefs.dropRetired` → `settleMarkPositions`; `Apart.read` reads them so on the page till then, and a list read again as the other changes: the summary is what the keyboard draws). Both are in the service's `remakeKeyboardsPrefs`: the keyboards (the bar's number row too) are made anew as either changes (`KeyMarksUatTest.eitherChangedTheKeyboardIsMadeAnew`). (0.5.1's testers saw the symbols pushed bottom right, then the shortcuts there after 滑动 changed ways: placement followed the swipe; `KeyMarksUatTest` holds the first open to what any setting change leaves, `KeyMarksTest` every combination.)
 
-拼音键字母大小写 (`AppPrefs.keyboard.letterCase`, key `letter_case`, `LetterCaseChoice`: 总是小写 / 跟随 Shift / 总是大写, default 跟随 Shift) cases a Chinese input method's letter faces and press bubbles only; what is typed and Shift are untouched. The decision is keyboard-scene's pure `LetterCaseRule` (`forIme`: English always follows Shift, its case being what it types; `upper`: the setting, Shift's state, `shiftless` for 九键 and 14/18 键, which show capitals following Shift; `keepUppercase`, which the app always passes false). The keyboards pass it as `Texts.letterCase`; `Expand` reads it in `{case:x}`, `{nine-letters:N}` and `{group:qw}` (k14/k18's group faces); a key's screen reader text is the label as 跟随 Shift shows it, so it reads the same whichever is chosen. `TextKeyboard`/`GroupedKeyboard`/`T9Keyboard` case their bubbles by the same rule; `KeyCaps.board` (`SceneKeyCell.Board.letterCase`) and the 九键 letters page show it too. A table's letter with no root (`{root:x}` empty in `Texts.other`) falls back to `{case:x}`. In `remakeKeyboardsPrefs`. Held by `LetterCaseRuleTest`, `ExpandTest`, `LetterCaseScreenshotTest`.
+中文键盘字母大小写 (`AppPrefs.keyboard.letterCase`, key `letter_case`, `LetterCaseChoice`: 总是小写 / 跟随 Shift / 总是大写, default 跟随 Shift) cases a Chinese input method's letter faces and press bubbles only; what is typed and Shift are untouched. The decision is keyboard-scene's pure `LetterCaseRule` (`forIme`: English always follows Shift, its case being what it types; `upper`: the setting, Shift's state, `shiftless` for 九键 and 14/18 键, which show capitals following Shift; `keepUppercase`, which the app always passes false). The keyboards pass it as `Texts.letterCase`; `Expand` reads it in `{case:x}`, `{nine-letters:N}` and `{group:qw}` (k14/k18's group faces); a key's screen reader text is the label as 跟随 Shift shows it, so it reads the same whichever is chosen. `TextKeyboard`/`GroupedKeyboard`/`T9Keyboard` case their bubbles by the same rule; `KeyCaps.board` (`SceneKeyCell.Board.letterCase`) and the 九键 letters page show it too. A table's letter with no root (`{root:x}` empty in `Texts.other`) falls back to `{case:x}`. In `remakeKeyboardsPrefs`. Held by `LetterCaseRuleTest`, `ExpandTest`, `LetterCaseScreenshotTest`.
 五笔's 全部字根 leaves the letters' shortcuts unmarked (`TextKeyboard.charShortcutMarks`: its roots start in the top left corner), shown as 键名 at 紧凑 though (`TableKeyboard.atHeight`, the setting kept); at 键盘高度 紧凑 (`KeyboardHeightLevels.isCompact`, read as the keys
 are made by `keyboardCompact()`) the symbol never under the letter, the shortcuts drawn as anywhere, smaller, and the keys' text 0.9 (`KeyTextScale`, the smaller of it and floating's, times a resized floating keyboard's `resize`; 大千's symbols 0.9 again, its layout's `compact-text-scale`, cut off on a 360 dp phone otherwise). The service
 makes the keys anew only when a height change crosses into or out of 紧凑 (`compactBuilt`; a keyboard style's change
-only where it changes the style built, `screenBuilt`/`styleBuilt`, `keyboardStyleListener`, `ViewRebuild.STYLE`); the theme page's preview does the same in `recalculateSize`. A key's glyph (label, icon) and its marks (shortcut icons and texts, a letter's symbol; a text of one grapheme cluster (`clusterEnds`: ❤️ with its VS16, a flag, a ZWJ emoji, a letter and its combining marks) is drawn in the symbol's look and class, left out with the symbols, its text's look the first step down, `Content.marks`, `SceneBuilder.roomless`) keep apart only where their ink meets, worked out by the scene engine as it builds a key's content (`lib/keyboard-scene` `rules/KeyMarkYield`, run from `engine/Content`; 060-render-p2 S4e): one size for each class of glyph across a keyboard, no mark moved to another corner, a text that does not fit as the app gives it (two characters and 「…」) drawn a step down on that key alone, at its class's size (one at an edge's middle stepped down too until it fits between the corner marks on its edge, `Content.MIDDLE_GAP_DP`, 1 dp, from each, the corner marks not moved for it: review 061-small S6), its key then asking nothing of the mark classes (`MarkContent.Text.ladder`: its first character and 「…」, then `Icons.SHORT_TEXT`, a two-line icon drawn as the shortcut icons are, its ink the two lines (`Icons.SHORT_TEXT_INK`), not its square: a text is here; `SceneBuilder.roomless`, `Member.shortened`; 0.6.0-beta2: the owner's 「现在怎么样了」 on j), a mark that cannot fit at its least size left out (a mark wider than its key's face counts as not fitting: a long first the user set, a 0.5 backup's 「5%葡萄糖注射液100ml」, drawn over the next keys till R24; `KeyMarkYield.cornersIn`, `LongMarksStayOnTheirKeyTest`; a built-in one before one the user set, `MarkSettings.user` / `KeyMarkYield.Mark.user`; then the most expendable first: a function key's down shortcut, a shortcut; a symbol last); a mark is kept from the glyph by the gap less half a px (`FIT_SLACK`, L62/L65/L72: as L77's half px, too little to see), everywhere, so none jumps where it stops fitting. `KeyMarksEverywhereUatTest` measures every key of every keyboard (standard, 紧凑, floating, one-handed, landscape; every pair of places the settings allow) for nothing drawn over anything else and prints what was left out; the sweep leaves out no corner symbol (it prints "left out (0)"; 060-pending-decisions S4e recorded 22 corner symbols with 紧凑, one-handed and the symbol at 左下, 右下 or 底部 before `FIT_SLACK` and later changes); at nominal height 大千 with 下滑 at 底部 leaves out preset shortcut icons (`KeyMarksScreenshotTest` zhuyin_full_TopRight_Bottom). The icon 8 dp at 紧凑. `KeyCaps`' caps are scenes and yield as every scene key does (below, S6). 注音 keyboards name their keys `zyfull/<QWERTY letter>` and
+only where it changes the style built, `screenBuilt`/`styleBuilt`, `keyboardStyleListener`, `ViewRebuild.STYLE`); the theme page's preview does the same in `recalculateSize`. A key's glyph (label, icon) and its marks (shortcut icons and texts, a letter's symbol; a text of one grapheme cluster (`clusterEnds`: ❤️ with its VS16, a flag, a ZWJ emoji, a letter and its combining marks) is drawn in the symbol's look and class, left out with the symbols, its text's look the first step down, `Content.marks`, `SceneBuilder.roomless`) keep apart only where their ink meets (an app icon's ink is its paths' bounds, not its square: `Icons.INK`, each drawable's, held to it by the app's `SceneIconsTest.eachIconsInkIsItsDrawablesPaths`; one the theme draws its own of, its whole square, `Content.themed`; so the number pad's ⌫, 18 of its 24 units down, draws 清除 at 顶部 and 恢复 at 底部 over and under it at 矮), worked out by the scene engine as it builds a key's content (`lib/keyboard-scene` `rules/KeyMarkYield`, run from `engine/Content`; 060-render-p2 S4e): one size for each class of glyph across a keyboard, no mark moved to another corner, a glyph that may move (an icon or a name, not a main character) stepping only straight away from the marks kept when all are on that side of it, never past them (`KeyMarkYield.clearOf`: the number pad's ⌫ at 矮 was shoved 17 dp aside between 清除 at 顶部 and 恢复 at 底部), a text that does not fit as the app gives it (two characters and 「…」) drawn a step down on that key alone, at its class's size (one at an edge's middle stepped down too until it fits between the corner marks on its edge, `Content.MIDDLE_GAP_DP`, 1 dp, from each, the corner marks not moved for it: review 061-small S6), its key then asking nothing of the mark classes (`MarkContent.Text.ladder`: its first character and 「…」, then `Icons.SHORT_TEXT`, a two-line icon drawn as the shortcut icons are, its ink the two lines, not its square: a text is here; `SceneBuilder.roomless`, `Member.shortened`; 0.6.0-beta2: the owner's 「现在怎么样了」 on j), a mark that cannot fit at its least size left out (one let go for a set way's mark that the glyph then leaves out comes back where it meets nothing kept, `KeyMarkYield.letBack`, else neither was drawn: a's 全选 drawn as text over its @ on the floating keyboard; on the board and again after a theme moves the glyph, `KeyMarkYield.again`; also one the glyph left out first where it met both, the user's going last; a built-in mark let go for another built-in one stays out, so a keyboard with none of the user's is drawn as it was: `BuiltInMarksAsBeforeTest` holds every board, form and pair of places to hashes recorded before 070-swipe-text, re-recorded with the snapshots; a mark wider than its key's face counts as not fitting: a long first the user set, a 0.5 backup's 「5%葡萄糖注射液100ml」, drawn over the next keys till R24; `KeyMarkYield.cornersIn`, `LongMarksStayOnTheirKeyTest`; a built-in one before one the user set, `MarkSettings.user` / `KeyMarkYield.Mark.user`; then the most expendable first: a function key's down shortcut, a shortcut; a symbol last); a mark is kept from the glyph by the gap less half a px (`FIT_SLACK`, L62/L65/L72: as L77's half px, too little to see), everywhere, so none jumps where it stops fitting. `KeyMarksEverywhereUatTest` measures every key of every keyboard (standard, 紧凑, floating, one-handed, landscape; every pair of places the settings allow) for nothing drawn over anything else and prints what was left out; the sweep leaves out no corner symbol (it prints "left out (0)", asserted; with every command's way drawn as its name, `commandsDrawnAsTextOverNothing*`, a symbol may give way to a name, a set way's mark: at most 206 upright, as measured, none turned, and no name squeezed under 0.65; 060-pending-decisions S4e recorded 22 corner symbols with 紧凑, one-handed and the symbol at 左下, 右下 or 底部 before `FIT_SLACK` and later changes); at nominal height 大千 with 下滑 at 底部 leaves out some preset shortcut icons (`KeyMarksScreenshotTest` zhuyin_full_TopRight_Bottom). The icon 8 dp at 紧凑. `KeyCaps`' caps are scenes and yield as every scene key does (below, S6). 注音 keyboards name their keys `zyfull/<QWERTY letter>` and
 `zy9/1`…`zy9/11`, the groups by their place (`ZhuyinShortcutNames`; the tones and 注音九键's slot none, as 九键's 1). What each punctuation key types (。 or . by the punctuation mode) is the host's (`HostCore.startPunctuationKeys`), kept from the last run in `filesDir/punctuation-start-keys` (`PunctuationStartKeys`, written by the host as it changes, read on a thread of its own at the service's `onCreate`) so the keys show it before the host is up (060-render-p2 S7a); `PunctuationComponent.known` says whether it is known. None kept (a first install, the host not up yet): `KeyboardWindow` holds a punctuation key's tap back (not typed, its bubble not shown) and buzzes once. A long press's keys (`PopupKeyboardUi`, `PopupMenuUi`) are one small size whatever the
 key (`lib/keyboard-scene` `engine/Popups`: `KEY_MIN_WIDTH_DP`, `KEY_HEIGHT_DP`, `LIFT_DP`; as wide as the key pressed, 九键's 7 filled the screen; over a key across rows' top row, `KeyNode.head`, not its whole height: `KeyHandle.previewBounds`),
 floating above it, the bubble gone; the finger picks by how far it moved since they opened, not
@@ -410,11 +448,18 @@ side is 600 dp or more (`Screen.shortSideDp`, the display's own, not the window'
 The theme's landscape `height` is such a level (the user's Q8). `KeyboardHeightCap` keeps the app 120 dp of the room
 over the docked keyboard (its bar, an embedded code row, the bottom padding and a docked handle counted), the keys
 giving way, but never under 36 dp a row of the layout's own rows (`KeyboardWindow.rowUnits`: 注音's five), which wins
-over the 120 (the user's Q2). The room is `InputView`'s own height less the bar it keeps under the keyboard once laid
-out, and before that (the first frame of a turn, the settings' previews) `ImeRoom.available` of the display's height,
+over the 120 (the user's Q2). The room is `InputView`'s own height less the bar it keeps under the keyboard, from the exact height it is measured to
+(`DockedRoom.roomChangedBy`, in `InputView.onMeasure`, so a new view's first frame is its last: a full-screen app hides the
+status bar the guess leaves out, and keys grown a frame after the window showed covered a field the app placed by the
+keyboard's first height, Bilibili's 弹幕 bar), and before any (the settings' previews) `ImeRoom.available` of the display's height,
 its status bar and the input method's navigation bar (`navbarFrameHeight`: 48 dp under gestures), which errs to the
-app's side; `DockedRoom` (a layout that changed the view's height, `onApplyWindowInsets`) works the keys out again
-after the layout (`post`) where the room moved by more than a dp. The display's numbers are asked of the window manager once a configuration
+app's side. From API 30 two rules lift that guess: with gestures a bar the window manager measures counts as shown,
+whatever config_showNavigationBar says (the emulator's false), and is the frame's height, not apps' thinner strip
+(`KeyboardArea.guessOf`); and the way held now, the guess is never under the bar `maximumWindowMetrics` measures at
+the bottom (`KeyboardArea.navBelow`: a display landscape at rest keeps it there turned). A large screen's taskbar then
+guesses 8 dp over what the input method keeps (apps' 56 dp against its 48), left so: it errs to the app's side and the
+height cap is far from binding there. `DockedRoom` works the keys out again where the room moved by more than a dp: in the measure, or after a layout
+that changed the view's height or `onApplyWindowInsets` (`post`). The display's numbers are asked of the window manager once a configuration
 (`KeyboardArea.display`). Floating takes no room of the app's and keeps 0.6.0's size (`KeyboardArea.floatingBase`, the
 percent of the screen either way held) till the user resizes it (`KeyboardArea.floatingSize`).
 
@@ -506,7 +551,12 @@ the pressed colour over the whole cell, 3.0's candidate colours and font (LookTh
 font and weight as the theme's `candidate` style, its font `<font name="candidate">`; a font's name is read
 as the keys' are, `SceneFonts`: `candidate`, `key`, else the system's till a theme's own fonts are, T8a), the padding of 候选字号
 (`KawaiiBarComponent.candidatePaddingDp`), the divider's 1 dp line, the panel the bar's colour over flat
-keys; a look that made no theme the same of its colours (`SceneBar.plain`). A candidate's shape is a
+keys; a look that made no theme the same of its colours (`SceneBar.plain`). But for the first's block (首选加底色,
+`ThemePrefs.candidateFirstBlock`, off by default, as is `BarLook.of`'s `block`, so the web maker's preview has none): where neither `candidate:first` nor `candidate` sets `fill`, `BarLook.blocked`
+gives it `accentKey` at 28%, or, under 1.2:1 against what is behind the bar (a translucent or transparent bar over
+the keyboard's fill), the candidates' text colour at 14%, each lighter (×0.8, ×0.6) till `:first`'s words on it keep 3:1 or, where they were under that on the bar, no worse than there, and the block still 1.2:1; none where no tint does both; on square, uninset candidates its own 8 dp corners and
+5 dp × 1 dp inset (`CandidateLook.radius`/`inset`), else the candidates' shape. The switch is the block's alone: a
+theme's own first fill is drawn either way. A candidate's shape is a
 `LayerDrawable` inset, not an `InsetDrawable`, whose inset a view takes as its padding. Corners not all the same
 (`radius="12 0 0 0"`) are clamped differently: the engine (`Faces.radii`, the sample bar and the web's preview) keeps each
 to half the box's shorter side, while `GradientDrawable` (Skia's round rect) keeps them as written unless two on one side add
@@ -514,14 +564,20 @@ up to more than it, then scales all down together; so a corner over half the hei
 than in the preview (060-render-p3 T6a review L3, kept: the same where every corner fits, as every built-in theme's do). `gap` widens
 the horizontal bar's room between two (the line in its middle, `FlexboxVerticalDecoration`); the bar's one row is laid out
 by `CandidateRowLayoutManager` (as many as fit, then the leftover shared: FlexboxLayoutManager's first line to the pixel,
-without its lines or caches, the most of a key's layout while typing; 060-perf-cands), the expanded window is a grid (8 columns in landscape, 6 in portrait); a
+without its lines or caches, the most of a key's layout while typing; 060-perf-cands; a candidate but the first (the bar's first place, and the one space commits) wider than
+`CandidateItemUi.BAR_SHARE` (half) of the bar (`barWidth`, measured with its readings; the label and comment drawn in the same view counted in it) shows its start and …, at a
+character's edge (`BreakIterator`, an emoji of several code points whole), never fewer than `BAR_LEAST` (5) nor for one character alone; its whole text
+(and comment) read out and picked, measured anew as the bar's width changes (one-handed, floating: `resized`), so a sentence of the
+user's dictionary offered second keeps the rest on the bar), the expanded window is a grid (8 columns in landscape, 6 in portrait); a
 transparent divider draws nothing but keeps its room. `label-style` (number: 1 2 3 of the whole list,
 the expanded grid's numbers going on from the bar's; dot: •; none, the default) stands before the
 words, a space after it; the hardware keyboard's window, whose default is fcitx's own label, shows
 fcitx's label for number; a screen reader reads the candidate without the theme's number or dot (the
-text's content description). `:first` is the list's first in the bar (scrolled, it is still the list's
-first, out of sight), the page's first in the hardware keyboard's window (each page's), and never in the
-expanded grid (its cells go on past the bar's). `gap` is the horizontal bar's alone; `padding` the bar's
+text's content description). `:first` is the one space commits (`HostEvent.Candidates.lead`): in the bar
+the list's first while typing (scrolled, still it, out of sight), the space pick with 空格上屏联想词 (drawn only after `HostEvent.Candidates.leadIn`, the 0.3 s a space is still a space:
+`HorizontalCandidateComponent` posts it), none on plain predictions; in the hardware keyboard's window the cursor's (`HostEvent.Paged.cursorIndex`, already
+drawn `:selected`); in the expanded grid only past the bar's cells (`PagingCandidateViewAdapter.lead`), so never
+while the bar shows it. `gap` is the horizontal bar's alone; `padding` the bar's
 alone (the expanded grid and the hardware keyboard's window keep their own); the
 hardware keyboard's window has no pressed colour.
 One BarLook is worked out for a bar and handed to its holders (`HorizontalCandidateViewAdapter.bar`,
@@ -561,7 +617,8 @@ Floating (the style 悬浮, the status area's 悬浮键盘; the input view is ma
 it): `keyboardView` is `KeyboardArea.floatingSize(s).widthDp` wide (by default `FloatingKeyboard.widthDp`, 70% of the
 screen, 300–420 dp, its boards as much shorter, 85% at least), with `FloatingHandle` at the bottom (24 dp: the resize
 button, a short bar and the dock button, an arrow down to a bar (`floating-dock`), no diagonal;
-`ThemePrefs.floatingHandle` puts it on top, the view made anew). The dock button is 56×24 dp, a
+`ThemePrefs.floatingHandle` puts it on top, the view made anew; a drag starts past the touch slop, and on top its 6 dp
+against the bar start no drag or hold (its buttons there still work), so a swipe on the bar a little high moves nothing). The dock button is 56×24 dp, a
 smaller touch target than 48 dp, traded for a thin handle (review R11). The view is clipped to rounded corners
 with a shadow (`FloatingCorners`; users asked for both). Frame and handle are the theme's `frame` and
 `handle` (060-render-p3 T7a: radius, border, shadow; fill, grip colour, dock icon colour, grip
@@ -745,7 +802,10 @@ and an equal `Env` return the last scene, which the view then neither records no
 again. `composing` reaches the `Input` only with a table, while pinyin or 双拼 is typed (分词 in Shift's place;
 qwerty.xml asks it of nothing else), and on
 注音九键, its slot's typing (`ZhuyinKeyboard.typing`: the engine's, or a group or symbol just sent to pinyin, not a
-tone; `showTyping` calls `invalidateScene()`; zhuyin-nine.xml's `r4c4` variant), so
+tone; `showTyping` calls `invalidateScene()`; zhuyin-nine.xml's `r4c4` variant), and on `StrokeKeyboard` (stroke.xml, 笔画's
+only keyboard, the nine keys' frame: `EngineState.syllables` `im == STROKE && composing`; its `any` and `split` keys' variants,
+`*` and `、` idle, 通配 and 分词 typing; `action:stroke-h`…`stroke-clear` are `Keyboard.STROKE_KEYS`, not 笔画筛选's
+`Keyboard.STROKES`), so
 English's first key and its committed word make no scene (pinyin's typing makes one on its first key and its end,
 kept after: `SceneBoard`'s last four); in a field with an action, Return's label
 changing with the composing (Done to Enter) still does. `AndroidTextMeasurer` keeps the last 512
@@ -1131,7 +1191,10 @@ no repeat; TalkBack's double tap does nothing either): 展开候选's page key t
 
 The small boards and cells (S6). Three more families: `emoji-search` (表情搜索's letters, its 返回 key
 `emoji-search:off` labelled `{back}`, ⌫ `sym:BackSpace` repeating), `expanded-side` (展开候选's column: `page-up`
-and `page-down`, `action:page-up|page-down`, then ⌫ and Return with its Emoji menu) and `number-row` (the
+and `page-down`, `action:page-up|page-down`, then ⌫ and Return with its Emoji menu; ⌫ first, above the
+pages, under the flag `backspace-top`, which `GridExpandedCandidateWindow` sets from the keyboard it opens over,
+`KeyboardWindow.backspaceOnTop()` → `Scene.backspaceOnTop`: that keyboard's ⌫ in its top row, as 九键's, 注音九键's,
+笔画's and the number pad's; only this family is checked with the flag on, elsewhere it is warned of; min-app 0.7.0 either way) and `number-row` (the
 password field's bar row, ten digits `sym:0`…`sym:9`, `face="none" margin="false"`); each the keyboard's
 `drawKeysWithScene(<id>)` over its `BaseKeyboard`. A keyboard's `sceneTable` is a `SceneKeyDef.Table`: its
 `action:` names, and `repeat(press, node)`, a key's repeat as the keyboard has it (表情搜索's ⌫ tells a hold
@@ -1320,7 +1383,12 @@ four) and `englishKeyboard` (`EnglishKeyboard`: `Full`, `NineKeys`, key `english
 following pinyin's); each is in `recreateInputViewPrefs`. The router's IM stays `engine-pinyin` on
 every pinyin keyboard. The ⋯ panel's 「键盘」 entry is `KeyboardPicker` (`show(anchor)`): the current
 input method's `choices`, the one in use ticked; a pick sets that input method's pref, so the view is
-rebuilt at once. No entry where there is no choice (a table with no usable layout of the user's). The settings pages
+rebuilt at once. No entry where there is no choice (a table with no usable layout of the user's; 双拼 under 乱序17).
+乱序17 (`ImKeyboards.ownKeyboard(scheme)`) has no choice: `choices` is empty, `layoutOf` is `Layout.SHUANGPIN17`
+whatever is stored, `fallback` null so nothing is written and the keyboard chosen before comes back with another
+scheme; `KeyboardWindow.nameOf` makes it `TextKeyboard(board = "luan17")`, the scene layout `luan17.xml` (keys
+sending the full keyboard's letters, its keys named `luan17/h` with their own key lists and swipes, D's list `+ D ð U`; `RenamedKeys.luan17` copies the user's `full/*` ones over once at start, after `migrateKeyLists`, never over a `luan17/*` set, marking `#copied\tluan17` in both texts, a line 0.6.x skips, written on a new install too; theme styles by board `luan17`; a pack may carry its own `luan17.xml` as for 注音 (`PackLayouts.replaces`, an old one's `full/*` names read as `luan17/*` by `PackLayouts.aliased`; `judge` asks it for the letters the app's has, its 17),
+no user layout stands for it: `ThemeLayoutSwitch.boardOf` null), no glide; the settings row hides where nothing is offered. The settings pages
 show a section 「九键」 (`InputMethodSettings.NINE_KEYS`: 连按, 按键字母, one pref each, shared by
 pinyin's and English's nine keys; English's 九键英文打法 first in it; 双拼 has no such section, its
 letters the scheme's and no multi-tap; every nine key's symbols are on 按键字符和快捷键's 九键 tab) while 九键 is chosen, hidden and shown at once as 键盘 changes
@@ -1398,10 +1466,10 @@ said so), a delete puts each panel using it back on the app's. A restore takes n
 what a field of it types (`lacks pad=…`, `CustomLayoutFiles.restorable`): as it is read no pad's scene is built again.
 
 Their key names (061-custom-layout §9, §19.4, L6). 按键字符和快捷键 adds a card per layout of the user's an input method draws (letters, nine or grouped; one with no key of a character's name none)
-(`ImKeyboards.inUse`: the slots' `shown(…).custom`, drawn ones, each once) before 功能键: ime-core's
+(`ImKeyboards.inUse`: the slots' `shown(…).custom`, drawn ones, each once) before 功能键, and 乱序17's built-in board the same way while 双拼 is enabled with its scheme (`ImKeyboards.ownKeyboard`, the host's cached enabled list, none known yet counting as on, the tabs made anew once the host is up; its `luan17/*` keys are no other tab's), and 笔画's (`stroke.xml`) while 笔画 is in that list (none known yet: no tab till the host is up, unlike 乱序17's, whose scheme is chosen already: a guess here would flash a tab for an input method most never add; its 3×3 named `stroke/1`…`stroke/9` by the nine key it sits on, `<popup from="nine"/>` so its defaults are the nine keys' of the user's 按键字母, `StrokeKeyboard.onAction` committing a popup's letter or digit through `GroupedKeyboard.resolve`, never as a stroke; its right column's 0 `stroke/0`, no popup so its defaults are the nine keys' 0's (none), but a character-form key where `fn/zero` is a function key (its up preset 长按首选, a list the user gives it adds a corner), yet no typing key, as `fn/zero` (`SwipeSlots.typesAChar`: a slide off it or a swipe to an empty way types nothing), sent as `action:stroke-zero`, `Keyboard.STROKE_ZERO`, which ends the input as ，does (`StrokeSession.ended`: each part's first candidate in, then 0), never a digit, which picks the tenth candidate while composing; `RenamedKeys.stroke` copies `t9/1`…`t9/9` once as luan17's does, marking `#copied\tstroke`, and `RenamedKeys.strokeZero` `fn/zero` under a mark of its own, `#copied\tstroke0`, as 0.7.0's test builds have the first from before the 0): ime-core's
 `KeyShortcutPages.of` makes its page from the layout (every named key and own-named variant whatever its `when=`, no
 `fn/` names, each once; a built-in name its built-in tab's label, unless a group key's letters differ, an own name the
-layout's literal or binding argument), form `layout:<id>`, titled the layout's name; `KeyShortcutPages.sharedWith`
+layout's literal or binding argument, a literal's first line), form `layout:<id>`, titled the layout's name; `KeyShortcutPages.sharedWith`
 names the first other tab with the name, whose caps there carry 共用 and whose editor says 和「18 键」共用, its list
 started and defaulted on the app's board of the name (`KeyCaps.defaultBoard`). Such a tab draws and resolves on the
 layout itself (`SceneLayouts.board`: built-in, else `custom(id, stamp)` where drawn), sized by its base. A key of one of
@@ -1564,6 +1632,48 @@ the default), the engine's matrix kernel and the pinning read, and the settings 
   thread is left off the process's cpuset after a sentence. Under Robolectric (`Build.FINGERPRINT` `robolectric`)
   the profile is `ThisDevice.TEST_FACTS`'s, MEDIUM, never the build machine's `/sys`.
 
+## The guide and the version intros (`ui/setup/`, `ui/guide/`, ime-core `guide/`)
+
+What a user sees: docs/getting-started.md 「第一次打开」, 「从旧版本换过来」. What is decided lives in ime-core `guide/`
+(`GuideState`, `GuidePolicy`, `GuideFeature`, `ImPicks`, `GuidePackPage`); the app reads prefs and the engine, passes values in, and shows what comes back.
+
+- **New install or upgrade** is judged once, in `FcitxApplication.judgeGuide` after the retired prefs are dropped, and only
+  while `intro_seen` is absent: data from before (`first_run` stored false, `files/engine`, a pack in the device-protected `files/packs`)
+  means an upgrade (`intro_seen=""`, the newest intros due), none a new install (`guide_pending=true`, `intro_seen` the newest:
+  the guide's feature pages stand in for them). Direct boot reads and writes nothing; the unlocked start judges.
+- **Four keys** in the default prefs: `guide_pending`, `guide_step` (the page left on), `intro_seen`, `intro_never`. They go
+  with a whole backup (`UserDataManager` exports every prefs file): restoring a 0.7.0 backup brings back what was seen, a
+  0.6.x one has none, so the restart judges it an upgrade. A learning-only restore touches no prefs.
+- **Entry**, set once by `MainActivity`: `LAUNCHER` (the guide, else the intros due), `PACK_GATE` (the keyboard's
+  「需要导入文字包」: the guide's pack page even after a back this process), `KEYBOARD_ROUTE` (a page opened from the keyboard,
+  or a dictionary to import's question: nothing pops; a file not opened is the launcher's). It is decided at an opening and at
+  a return after the user left the app (`onUserLeaveHint` not from a page `MainActivity` opened, followed by a stop; a rotation
+  keeps what was due), never back from a picker, a permission's dialog or the system's settings opened from a page (ime-core
+  `GuideOpening` holds when, told the activity's lifecycle). The intros wait for the engine's read of the input methods in use without a
+  limit while the home page stays resumed; a page opened, a pause or a leave meanwhile drops it (not seen) until the next return.
+  `Timber.i` lines `guide: …` say which: the read dropped and why, the decision, and a none for a skip this process. A back on the first page sets `SetupActivity.skipped` for the process: no
+  guide and no intro again in it (an intro left on its system steps is not seen), the next process decides again.
+- **Pages** are ids: `welcome`, `enable`, `select`, `pack`, `ims`, and `f:<id>` for a feature page. `IntroPages.PAGES` registers each
+  feature page (title, body, alt text, image, and the `GuideFeature` a user must have for it); `GUIDE` lists the guide's, `INTROS`
+  each version's, old to new. From 关于 a version opens every page with its stand-ins (`IntroPages.whole`), as each user may
+  have seen theirs. A page once released is not edited: a later version adds its own. Which pages a user gets is
+  `GuideFeature.availableTo` against the input methods ticked (the guide) or enabled (the intros); at most `GuidePolicy.CAP` show.
+- **No version parsing**: the order of `INTROS` is the order; `intro_seen` holds the last version seen, one this build does
+  not list (a downgrade, a newer backup) counts as all seen. A test build that showed 0.7.0's intros keeps the release from showing them again.
+- **One look for every page**: left-aligned, 24 dp in, every heading the same row (`guide_heading.xml`: the app's icon at
+  36 dp beside the title), the welcome and the system steps from the top, a feature page's under its picture. The text-pack page says the pack in use once: its status line, the import
+  results without the one that only repeats it, and the 「不导入的话…」 note only while the pack is not usable (ime-core `GuidePackPage`).
+  Each listed input method has its own line (`ImPicksFragment.DESCRIPTIONS`).
+- **The input method page** reads the engine each time it is entered (a restore or the system's settings may have changed
+  the list); picks not touched follow, touched ones are kept in the `SavedStateHandle`. 下一步 writes only what changed
+  (`ImPicks.after`), after `HostConfigDir` says the config is writable; nothing ticked writes nothing. 下一步 waits while the
+  list is read and the bar while it is written. A write the engine has not answered in 10 s is said not saved but is finished
+  when it answers (subtypes, the keyboard), and the next 下一步 waits for that one instead of writing again, then writes what was picked since; no read is started while it lands. What is then the
+  user's is the list as the engine kept it. Read again with a keyboard layout of the user's come or gone, the keyboard choices
+  are built anew. A guide resumed on a feature page lands on it once the list is read.
+- **Images**: `uat/tools/intro_shots.py` makes `intro_<id>.webp` in `drawable-nodpi` and `drawable-night-nodpi` from an
+  emulator (720 px wide, WebP 80), committed; `IntroPagesTest` holds each at 60 KB at most and a version at three pages, and refuses a `--placeholder` picture (marked in its XMP).
+
 ## Settings
 
 Two stores, deliberately:
@@ -1572,8 +1682,9 @@ Two stores, deliberately:
    `data/prefs`: a `ManagedPreferenceCategory` (`AppPrefs.Keyboard`, `Candidates`, `Clipboard`,
    `Symbols`, `Advanced`; `ThemePrefs`) declares each preference with its UI in one line
    (`switch`, `int`, `enumList`, `twinInt`, `levels`). A page is a `ManagedPreferenceFragment` over
-   a category, or one section of it (`createUi(group, section)`: 按键 and 声音与振动 are two
-   sections of `Keyboard`). These are what the keyboard reads.
+   a category, or some sections of it (`createUi(group, section)`: of `Keyboard`, 按键 draws three, 语音输入 two,
+   声音与振动 one; each page's `build` draws only those, as search reads it, the rows a page adds in its fragment).
+   These are what the keyboard reads.
 2. **fcitx config** of the input methods: `conf/androidengine.conf`, its options in ime-core's
    `EngineOptions` (the former addon's table), read by the engine (`EngineSettings`). The pages for the app's own input
    methods are built by `InputMethodSettings` from a list of `Item`s (`Toggle`, `Choice`, `Flags`,
@@ -1594,10 +1705,23 @@ Two stores, deliberately:
 Rules for settings, all decided:
 
 - **Few settings.** The home page is one flat list without headers, each row a title and a line of
-  what is in it (`MainFragment.HOME`: 输入法 / 通用输入 / 词库与短语 / 外观 / 按键 / 声音与振动 /
-  剪贴板与表情 / 实体键盘 / 备份与恢复 / 界面语言), each page's toolbar title is its row's; each
+  what is in it (`MainFragment.HOME`: 输入法 / 通用输入 / 词库与短语 / 外观 / 按键 / 语音输入 / 声音与振动 /
+  剪贴板与表情 / 实体键盘 / 备份与恢复 / 资源包, then 界面语言), each page's toolbar title is its row's (语音输入's line,
+  on purpose, says why voice cannot run while it cannot: search keeps its fixed `home_voice_summary`); each
   input method's page has only its own options under a first row to 通用输入; fcitx's global
   options and addon list are not shown. Before adding a setting, ask whether a good default would do.
+- **语音输入** (`VoiceSettingsFragment`). Whether voice runs is ime-core's `VoiceAvailability.of(PackStore.status(VOICE),
+  VoiceFeature.lastFunLoads)`: no pack, one to update, damaged, for a newer app, or the enhanced pack whose runtime does
+  not load; `funLoads` not read yet (null) counts as loading, so a page is never greyed then lit. While it cannot run,
+  a card on top says why (its button 导入语音包 for no pack, else 去资源包) and the four settings are greyed, the two rows
+  that go elsewhere (语音包, 怎么开始说话) not; an import going on (`PackImports.running`, any pack's) changes only the
+  card's words where voice cannot run, the greying by the status alone. The page and the home row follow
+  `PackStore.state` while started and read again on resume; the runtime is read on IO (`VoiceFeature.funLoads`) once
+  a process, as it does not change in one, and kept for the next page; an import redraws the page as it starts and ends,
+  not at each percent. 怎么开始说话 says `VoiceStart.of(hold, micOnBar)` (ime-core) and opens 按键 with
+  长按空格 pointed at (`SearchHighlight.point` on the new entry before its fragment is made). A search's flash of a
+  disabled row, which draws no pressed state, lays `SearchHighlight`'s VEIL over it for the flash, lifted
+  at once if the row's view is recycled meanwhile.
 - **One concept, one setting.** Do not split what the user sees as one thing into two knobs (the
   long-press character is the swipe character is the corner label).
 - **Levels over numbers.** Sizes, delays, vibration and volume are shown as a few named levels
@@ -1658,7 +1782,8 @@ Rules for settings, all decided:
   parent's or group's name is no other name. Ranking (ime-core `SettingsSearch`, NFKC and
   `lowercase(Locale.ROOT)` on both sides): the title is the query; it starts with it, or another name
   is it; the title has every word; other names have every word; the rest (summary, path); among equals
-  the shorter title, then the index's order; a `demoted` entry a tier lower. `SearchHighlight` keeps
+  the shorter title, then the index's order, entries of one title and tier kept together where the first of them
+  stands, a page first among them (搜「语音」: 语音输入 the page ahead of the 语音输入 value and command, 语音写法 not moved); a `demoted` entry a tier lower. `SearchHighlight` keeps
   the id whole in its three slots; a preference page reads `pref:` ids, leaves `view:` ones to the page drawn
   by hand around it (外观's tabs: a built-in theme's card is on the first), and lets any other go.
   `SettingsIndexTest` holds each id unique, every `SearchKeywords` id indexed in the three languages and
@@ -1798,7 +1923,7 @@ colour (not set, the keyboard's at `PanelLooks.MASK_ALPHA`), its frosted glass (
 box blurs of the radius, as the picture's, on the keys taken 2 to 8 times smaller, under 4 px a little more; 0, none, the keys plain
 under the colour; not set, the glass of before), the microphone's bubble and bars (the accent colour at
 `MIC_ALPHA`, and whole). The glass is one picture of the keys taken once on every API: RenderEffect is API 31's
-and blurs a view's own drawing, not what is under it. The ink written over the letters is the
+and blurs a view's own drawing, not what is under it. The bars (`VoiceWaveView`) step on the vsync about 30 times a second and are drawn only when one moves half a pixel (quiet, they are dots that do not change): where the GPU has no partial updates each frame redraws the keyboard's whole window, at 60 a second more RenderThread CPU than the recognizer's. The ink written over the letters is the
 style of 0.6.0's handwriting pad (`handwriting/pad`'s `ink-color`, `ink-width` 1–8 dp; `ScenePanels`, the board itself
 gone, its other rules and layout warned of as doing nothing): its colour where it stands out from the letter keys
 3:1 (`HandwritingMode.inkColor`), else the keys' text; 3.5 dp unset. `grid` / `grid-color` are warned of as doing nothing.
@@ -2084,7 +2209,7 @@ or with old logs but neither the record nor a backup, is refused before anything
 (`exception_user_data_too_old`); one from before the renaming is not, having none of the engine's
 learning.
 The users' text files in `UserDataManager.FOLLOWED` (custom phrases, `commonwords.txt`,
-`rarechars.txt`, the quick phrases) follow the backup: one the backup lacks is deleted from the
+`rarechars.txt`, `voice/writing.txt`, the quick phrases) follow the backup: one the backup lacks is deleted from the
 phone, so a backup from before 0.6.1 (or made before 生僻字屏蔽 was ever turned on) leaves it off. A punctuation
 table is still backed up but none is restored: after the copy `PunctuationMaps.dropEdited` deletes it (this app's
 backups and upstream's alike), since 0.6.1 has no page to edit it and uses the built-in table.
@@ -2130,7 +2255,7 @@ the tap's presses, what is typed as it is said) are in ime-core's `input/voice/`
 posts (`voice = true`, `commitOverEngine`) put it in, and hands it over once the talk is over
 (`VoiceSession` → `voiceTalkBegan`/`voiceTalkEnded`) and the last of it in: `HostApi.voiceSaid` with the
 text before the cursor read then (review R6) and `hinted` (`voiceAskHintShown`: the engine stops looking
-for the hint, review S7), where it asks: the switch on (`AppPrefs.internal.voiceAskRemember`, 用户词库页顶)
+for the hint, review S7), where it asks: the switch on (`AppPrefs.internal.voiceAskRemember`, 语音输入's 写出来的字, last)
 and the field not sensitive (`fieldPolicy.sensitive`: a password, no personalized learning); elsewhere
 `voiceEditsEnd` alone, voice's text never handed over (review S6). A talk beginning leaves the window of
 the last as it is, so one that puts nothing in (not heard, no permission, a failure) stops nothing; what
@@ -2145,7 +2270,7 @@ resets it and ends the engine's window.
 
 ### Voice: the start
 
-- 正在听 only once the microphone is really on: `VoiceOnset` (ime-core) reports the first sample not zero,
+- 正在听 only once the microphone is really on: `VoiceOnset` (ime-core) reports the first sample not zero (a non-finite one counts as zero),
   `VoiceListener.Events.ready` → `VoiceSession.Ui.ready`; before it both overlays say 准备中…. Why:
   the press-to-first-sample trace (dev/design/voice-start-latency.md) showed 正在听 lit hundreds of ms before
   anything was recorded, and the user chose to show it rather than record before the press (no pre-roll: the
@@ -2157,14 +2282,14 @@ resets it and ends the engine's window.
 - The microphone is read from the moment it opens, never waiting on the models: what it reads goes into an
   unbounded channel in order, and the recognizer's coroutine (`Dispatchers.Default.limitedParallelism(1)`)
   takes it once `VoiceEngine.acquire` is done. The recognizer's load holds `VoiceEngine.lock`; the models stay
-  `KEEP_MS` (2 min) after the last listener lets go.
+  `KEEP_MS` (2 min; `FUN_KEEP_MS`, 1 min, for the enhanced pack's ~700 MB) after the last listener lets go.
 - The record's buffer is 2 s, the least the HAL takes as a last try.
 - Debug line the UAT parses: `voice ready: fromStartMs=` (start() to the first sample not zero).
 
 ### Voice: streaming, the segments and the polish
 
 - One `OnlineRecognizer` (sherpa-onnx's streaming zipformer transducer, chunk 1920 ms, modified beam search 16,
-  n-best) decodes as the audio comes; no VAD cuts the segments (silero only says whether a short Latin segment was speech, **Quiet** below). Its endpoint rules (2.4 s of silence before
+  n-best) decodes as the audio comes; no VAD cuts the segments (silero only says whether a segment was speech, **Quiet** below). Its endpoint rules (2.4 s of silence before
   anything, 1.2 s after something (set in `VoiceEngine.config()`; the Kotlin API's default is 1.4 s), 20 s at most) close a segment: `VoiceEngine.choose` picks its text among the
   n-best (`VoiceChoice`, the pinyin engine's model), and the stream is reset. The user's blocked words are in the
   search graph (`createStream(hotwords, blocked)`), not searched again. A hotword begun but not finished where a
@@ -2233,7 +2358,11 @@ resets it and ends the engine's window.
   carries `settled`, the end of the part that cannot change: of the closed segments only (`VoiceChoice` may still
   choose the open one otherwise), of the tagger's frozen labels only (`VoicePolishStream.frozenPrefix`), and cut
   just after a pause or end mark followed by something said (`VoiceLive.settledEnd`), so neither the tagger's
-  marks nor `VoiceText.clean`'s joins straddle the cut. `VoiceTalk` (ime-core) types what newly settled (cleaned on
+  marks nor `VoiceText.clean`'s joins straddle the cut. A Fun block's head closed with its end held for a seam
+  (`FunTalk.Out.closed(text, held = true)`, `VoiceLive.closed(raw, held)`) is followed by what is said next, not by
+  the next segment's own mark: its last mark settles once the first character said after it shows and, with the
+  polish, is frozen and kept (a deleted 「嗯」 there leaves it open till the segment closes); a held tail closed as a
+  noise ends that. `VoiceTalk` (ime-core) types what newly settled (cleaned on
   its own) and composes the rest; were what was typed rewritten after all, only the part after the common prefix is
   typed at the end. The raw text instead (the polish failed: mid-talk, `Heard.fallback`, or at the end,
   `Listening.finish`'s `raw`), what was typed is found in it as a subsequence, its marks skipped and a character of
@@ -2248,8 +2377,28 @@ resets it and ends the engine's window.
   sound alone between two marks (「嗯，」「哦。」) can go where the whole cleaned at once keeps it: accepted. Held,
   nothing is typed before the lift (`asItGoes = false`).
 - The end mark: `VoiceEnd` (ime-core) by the field (`EditorTraits.sends`, `isMultiLine`, `isShortMessage`, a chat
-  app's multi-line field) and 语音句末句号 (`keyboard.voiceEndMark`): a one-line field takes no end mark, a chat no
+  app's multi-line field) and 句末句号 (`keyboard.voiceEndMark`, 语音输入): a one-line field takes no end mark, a chat no
   「。」, anything else as said. Applied at the commit only; the composing text shows it as said.
+- 语音写法 (`VoiceWriting`, ime-core; `dev/design/070-doubao-voice/voice-custom-writing.md`): after `VoiceText.clean`, before
+  the end mark, over all `VoiceTalk` gives out (each part typed, the composing tail, `rest`, the card's `shown`), never
+  over the heard text it keeps, which the raw text is matched against when the polish fails. 单位写成符号
+  (`keyboard.voiceUnitSymbols`, off) writes the preset's units (毫克 mg … 摄氏度 ℃; no 度, 秒 or 百分之) right after a
+  number in digits (a 万 or 亿 between allowed), not before a digit (「1米8」) nor in 克拉, 克隆, 克服, 升级, 升高, 升至, 升到,
+  米饭, 米粒; the user's 「说法 → 写法」 (at most 500, said 1–16 letters or digits, written 1–32, each optionally after a number
+  only; one on a preset unit's said and after a number keeps the preset's exceptions) over a preset of the same said. The
+  longest said applying at a place goes, left to right once; a said written as itself is not counted a rewrite. Text
+  already in the field before a part (typed, or left there by the app: `VoiceTalk.kept`, mid-word maybe) is looked at,
+  never written nor matched across (`write(text, before)`): 「吃了50」 left, 「毫克」 is written after it; 「发微」 left,
+  「信」 is not 微信; the card cuts where it was left as well. A setting, not
+  a habit: on with 不用我的输入习惯 too. The page (`VoiceWritingFragment`, 语音输入's row in 写出来的字, after 句末句号) alone writes `voice/writing.txt` (`VoiceWritingManager`: `# youmo-voice-writing 1`, `said<Tab>written[<Tab>数字后]`
+  a line, `數字後` read too, the header found under comments; lines that do not read are skipped and written back after the
+  rules as they were, said once a process on the keyboard with their count (`voice_writing_unread`) and on the page; a
+  later version's read as none, the page not opened (a toast), never written; a file that cannot be read is none this
+  talk, said once). The keyboard rereads it at a talk's start when its time or length changed or the page saved since
+  (a count of saves: two in the file time's grain, of one length, look the same). A backup from before 0.7.0 has none,
+  so its restore deletes the phone's (said in the restore's confirmation and docs/settings.md).
+  `ime-eval voice-post --writing units[,<file>]|<file>` counts the places written anew: over the basic pack's F2-2500 output
+  (1,542 stretches, 2026-11-27) 单位写成符号 wrote 16 places in 14 of them, none wrong; off, the texts are the same as before.
 - The recognizer runs on 3 threads (one fewer than the cores on a phone of 3 or fewer): a 1.92 s chunk took 350 ms on 1, 226 on 2, 181 on 3, 189 on 4 on a Snapdragon 845
   (voice-eval `bench/stream_bench`, 2026-11-14), 3 leaving a big core to the UI. On the OnePlus 6T (2026-11-11, clip microphone, lifted at
   the speech's end) the lift to the text took 1.1–1.7 s warm on 3 threads (1.2–1.8 s on 2), and over 40 aishell sentences on 3 threads
@@ -2264,9 +2413,109 @@ resets it and ends the engine's window.
 - Debug line at the recognizer's end: `voice segments: speechStart=` (the first token's frame, from the opening)
   `segments=` (closed with something in them), for the UAT's lift offset (VO-23/24).
 
+### Voice: the enhanced pack (Fun-ASR-Nano)
+
+With the `fun` voice pack, `VoiceEngine.Models.Fun` holds one `FunAsr` (3 threads, on the fastest cores by
+`cpuinfo_max_freq` through `FunCores.pick`; both weights repacked), let go on `TRIM_MEMORY_RUNNING_LOW` or `_RUNNING_CRITICAL`, or from
+`TRIM_MEMORY_BACKGROUND` up (`VoiceEngine.trimLetsGo`; `onLowMemory` too), when no talk holds it. `VoiceListener.funAsr` runs a talk as ime-core's `FunTalk`: the capture thread sends each window with silero's odds
+(a second instance of the APK's silero v6.3, `VoiceEngine.takeOddsVad`, on the high-passed copy (`VoiceRead`, **Quiet**), through ime-core's `VoiceOdds`: each window with the 64
+samples before it, zeros before the first, `VoiceOddsInput`, as silero's own wrapper feeds v5 and v6.3 alike and noise-eval's `Silero5`
+measured the thresholds with; `Vad.compute` passes the model only what it is given (sherpa's detector, the base voice's, scores
+its own contiguous 576 samples, the 64 extra after the window); given the window alone, v5's odds on speech fell from 0.98
+to 0.86 clean and from 0.92 to 0.41 at −40 dB, and 9 of 30 soft talks opened no block; without an instance, or once it
+fails, all is speech; `FunCutter` cuts at `FunConfig.threshold` 0.35 (`VoiceQuiet.THRESHOLD`), the base VAD's threshold too, and once a window
+reached it down to `holdThreshold` 0.2 (0.15 under it), both while a segment waits for its 0.25 s and while it is open (sherpa's
+detector holds only an open one and starts its wait over under the threshold): on v5 at 0.3, soft speech in a room wavered under 0.3 and opened
+no segment (one clip at one window phase: seven windows at 0.37, the eighth 0.29); noise held in the band after speech
+keeps a segment from pausing, its text then ending at the 8 s part cut (the noise sets have 0.8–4 % of windows there, and
+their blocks ended at most 0.6 s later than without the hold); soft speech at about 0 dB SNR whose odds reach the threshold at no
+window still opens nothing (VO-75, a known limit: no fallback to recognizing such a talk whole, the user's decision); it
+ends a segment `padMs` (0.3 s) into its 0.6 s pause and begins one `leadMs` (0.5 s) early: the odds fall before a soft last syllable has, and
+without the pad after, 30 talks with a soft tail lost 12 characters, 6 with it; on v6.3 a soft first syllable is under the
+threshold too, and at 0.3 s early a block late in VO-75's 「我们走吧」 read 「你们走吧」 (2 of 8 window phases offline, 2 of 3
+talks on the emulator; 0.4, 0.5 and 0.7 s none; below); a block's 1.2 s pause and a seam's 3 s
+are the speaker's, counted without the pads); a feeder hands them to
+`FunTalk.heard` and releases it when the audio ends; `FunTalk.work` runs on `FunEngine.thread`, one native context for
+every talk, so `close()` cancels the talk rather than leaving the thread waiting. What it tells (`Out.live`, `Out.closed`,
+written by `FunTyped`: a closing block's text with the end held for it, and what is not typed yet; `FunTalk` decides what runs when)
+goes through a channel to the decoder, where the user's words (`VoiceChoice.Talk`, the 「总是换」 ones only:
+`VoiceHomophones.alwaysOnly`) and `VoiceLive` take it as X-ASR's segments; no n-best, no rerank. The user's words are
+told to Fun instead, on whole blocks only (idle and at the release, and the end of a part alone in its block, below; not
+ticks nor other part ends): `FunTalk`'s `hotwords`,
+`VoiceHomophones.promptWords` on the block's draft (a second try's: its first try's text; a part's end's: its last tick's), up to 5 read like a stretch
+of it tones aside, `PROMPT_FUZZY`'s pairs too (speech's blurs, not the typing fuzzy setting), not written there already;
+`fa_decode_whole`'s `hotwords`, the context prompt (`lib/funasr/README.md`). Fun's marks are kept (`FunMarks.KEEP`: `VoicePolisher.stream(addMarks = false)`,
+but for a talk's end it left unmarked, which takes the tagger's stop at `finish` (ASCII `.?!` when the talk has no Han
+and ends in an ASCII letter: `englishEnd`), and a seam's 。 FunTalk took out
+(`VoiceMarks.SEAM`, below), which takes the tagger's mark there;
+written CER 13.98 against 14.34 stripped; a debug build can strip them, below). `FunBlocking` runs `VoiceBlocking.unheld` then `.fix` on each block, on
+`FunEngine.thread`: held characters come from `rareHeld` over the CJK blocks (`recognizerChars`, no tokens to read). `alike` is
+`HostApi.voiceAlike` (ime-core `EngineAssets.voiceAlike`: the dictionary's words of the same reading, tones and length, a
+held character's only among 通用规范 levels 1–2), asked once a word a talk; a word still there after `FunTalk` decodes its
+block again without it is deleted (`VoiceBlocking.deleted`).
+- Compute (fun-efficiency.md): no tick once the part's speech has paused (`FunCutter.paused`: its end comes within
+  `pauseMs`, 600 ms), so the part's end starts from the last tick in speech. Before the release, the end of a part that
+  begins its block, with no seam ahead, is decoded as the block's whole would be (`fa_decode_whole` from the block's
+  start, its last tick the draft and the hotwords' source: none on a hot phone or for a part too short to tick) and, if
+  the block then ends with that part alone (1.2 s of quiet more), is the block's whole: one call instead of a part end
+  and a whole 1.2 s later (`FunConfig.wholeAtPartEnd`; `FunTiming.wholesAtPartEnd`, counted in `partEnds`). Its text
+  read as a user's word the call was not given (`promptWords` of it), or speech back within the block's pause, and the
+  block is decoded whole as before; a blocked phrase in it, and the block's second try without it comes at once. Neither
+  calibration line learns from its time: drafted by a tick or not at all, it decodes longer than the whole line's.
+- The runtime not loading (an x86_64 build has no `libfunasr-jni`): the import refuses the pack (`DeviceEngineSupport`,
+  `Reason.RUNTIME`, not CPU), and a pack already there says 增强语音不可用 at the microphone (`Failure.FunUnavailable`,
+  `loadFailure`), not the models' message.
+
+- Seams (fun-test1-issues.md §6.5): a block whose next may begin within `FunConfig.seamPauseMs` (3 s) closes typing up to
+  its last clause (`VoiceLive.settledEnd`) and holds the rest; the next block is decoded with it (`fa_decode_seam`: the
+  audio from the held block's start, what is typed of it the forced prefix, hotwords and banned phrases as a whole
+  block's, the cap a tick's less the prefix) when that fits where the block alone would (before the next tick, on the
+  block's first try only, as a tick cuts the longer run short the likelier; at the release, a chosen block upgraded
+  newest first with what `FunRelease.plan` left, `FunRelease.seams`), not past `seamMaxMs` (40 s) from that start.
+  Otherwise the block is decoded alone and joined to the held end with its 。 replaced by `VoiceMarks.SEAM` (U+2063),
+  but between two ASCII letters or digits, which the 。 alone keeps apart (100。200); a blocked phrase the join makes is
+  cleaned. `VoicePolishTags.read` takes SEAM as a Fun mark and `markAfter` writes the tagger's label there (after a
+  closing quote Fun wrote before it, too); it is never typed nor read as text (the polish's `rest`, `VoiceRerank.bare`,
+  `VoiceChoice.Talk.kept`'s stretches), and with no polish it is Fun's 。 again (`restored`: `VoiceLive.raw`,
+  `VoiceText.clean`). A held block's typed text is never redone; the next prefix after a seam goes back to the held
+  block's start (chains), after a join only the block's own typed text; a join past `seamMaxMs` from the chain's start
+  types the held end and starts the chain at its own start. `FunTiming` counts seams and downgrades, the talk's last
+  block apart (`seamsMid`, `seamsLast`, `seamDownsMid`, `seamDownsLast`, `seamMs`); a seam is neither learnt from nor
+  judged for heat (its prefix is read, not written: cheaper a second than the whole-block line, where reading as fast
+  would break a streak of slow samples).
+- With Fun, the words of `VoiceHomophones` a stretch has as they are (`writtenIn`: Fun wrote them from the prompt) go to
+  the polish's kept words as those put in do (`VoiceChoice.Talk`'s `told`), so no number rule writes 萧十一郎 萧11郎.
+  `promptWords` reads each word's toneless syllables once and only the words whose first is at a place.
+- ADPF (fun-adpf.md): where the phone has PerformanceHintManager (API 31) and gives sessions, `FunHints` (one per
+  `Models.Fun`, closed with it) tells it each call's pace as `FunTalk` says it (`FunRecognizer.pace`): a live tick in a
+  draft session, its target `tickTargetShare` (0.4) less part ends' share of its interval (`FunInterval.tickTargetMs`,
+  never under the tick at full speed), so a tick slowed to it keeps ticks and part ends within `duty`; part ends, wholes,
+  seams and all after the release in a fast session (target 100 ms, each call late); a call not told (a hot tier's)
+  closes both, made again for the next told. Both sessions over `fa_threads` (the recognizer thread and the pool's two), moved by
+  `setThreads` (34) or made again when the recognizer thread changes; API 35's `setPreferPowerEfficiency` on the draft
+  session before a tick, off before any other call, never again after a tick late with it. No session, or any call
+  throwing: nothing told till the model is let go. A tick told and within a target that gave room (over 1.05× the line)
+  is neither learnt from nor slow, nor breaks a run of slow calls (`FunCalibration.tick`'s `pacedMs`): its speed is the
+  one asked for. At a target no wider than the line (a slow phone's, the interval stretched) it is learnt as any. No setting; below API 31 nothing changes.
+- Tier: `VoiceHeat` reads the thermal status (listener), the headroom (API 30, polled every 10 s) and battery saver into
+  `FunHeat.tier`, then `FunTalk.heat`, which only lowers it for the talk.
+- Speed: `FunTalk.calibrationAfter` is kept per device fingerprint and pack version (`VoiceFunCalibration`,
+  device-protected prefs) and passed to the next talk. 语音输入's 语音包 row estimates from it: an 8 s part's tick
+  within 1 s is 说话时就出字.
+- Notices (`Events.notice`, each once a talk): HOT and BEHIND are status lines; STOPPED (60 s behind) also stops the
+  microphone as an audio-focus loss does (`Ui.interrupted`), what was said still recognized and typed.
+- Give-up: the session's 15 s timer asks `Listening.overdue()` (FunTalk.overdue: 15 s from the last final text) every
+  second until it gives up, then waits 15 s more at most; X-ASR's talks have none and end at the first 15 s.
+- Timing: `voice timing:` is `FunTiming.line()` (its last fields ADPF's: `adpfTicks`, `adpfFast` the calls told and
+  done, `tickTargetMs` the longest target, `ticksLate` those past it, `tickMaxMs` the longest tick) plus the app's numbers (first shown, stop to said, thermal status,
+  headroom, battery saver), logged in debug builds and with 详细记录日志 on (`CoreLog.verbose`), numbers only.
+- Debug switches (VoiceClipProvider, debug builds): `hot on|off` (each talk part by part), `slow <k>` (`SlowedRecognizer`),
+  `marks keep|strip` (Fun's marks stripped and the polisher's added, to compare), `adpf on|off` (FunHints told nothing).
+- Licences: `VoiceFeature.credits` names the installed engine's models (both without a pack) and every voice library in the APK.
+
 ### Voice: other apps' playback paused
 
-- 语音输入时暂停播放 (`keyboard.voicePausePlayback`, on): music playing was heard as speech (GitHub #7). `VoiceSession.begin`
+- 说话时暂停播放 (`keyboard.voicePausePlayback`, on, 语音输入): music playing was heard as speech (GitHub #7). `VoiceSession.begin`
   hands `VoiceListener` the AudioManager, or null with the switch off; `VoiceFocus` takes `AUDIOFOCUS_GAIN_TRANSIENT`
   (`USAGE_ASSISTANT`, speech) in `VoiceOpening`'s `start`, just before `startRecording`, and gives it back in its `stop`
   (the tail recorded, a read error) and in `close()` (cancelled, dropped, the field left, a read blocked in the HAL):
@@ -2318,21 +2567,133 @@ resets it and ends the engine's window.
   It is tailquiet's `Gain2` sample for sample (`VoiceGainTest`'s golden sample, ≤ 1e-5; its generator, with Gain2 copied in, is
   `lib/ime-core/src/test/resources/voice/gain_golden.py`, and each parameter changed alone changes it). Debug
   builds log one line of numbers at the close (`voice capture:` liftFrame, stopAt, read, envPeak,
-  peakGainDb: the gain where env peaked) for the UAT (uat/12 VO-23/24/25), with `voice segments:` above.
+  peakGainDb: the gain where env peaked, vadWindows: the windows silero ran on, 0 if it failed to load) for
+  the UAT (uat/12 VO-09/23/24/25/73), with `voice segments:` above (segments typed, and `dropped`: those
+  with text the quiet took for the room's). Every build, verbose or not, logs one `voice talk:` line at every talk's end, numbers only: how it ended
+  (`end=`: done, closed, cancelled or failed, so a talk slid away or cut short is in the log too), the engine,
+  base's segments kept and dropped or Fun's windows at the threshold (`oddsSpeech`; the cutter's hold under it counts none), blocks, wholes and part
+  ends; envPeak, peakGainDb and vadWindows as above; `VoiceQuiet.summary` (windows, with sound, voiced, the floor, the
+  3rd loudest, the segments judged and each one's last `VoiceQuiet.Why`: voiced, soft, blind kept; unvoiced, latin,
+  no_level dropped); and whether anything was typed. A tester's log tells a VAD that heard nothing from a gate that
+  dropped what it heard.
 - **Quiet**: `VoiceQuiet` (ime-core) decides per recognizer segment whether it is typed (and shown).
   `VoiceSegments` (ime-core) cuts the talk into those segments and asks it; `VoiceRecognition` is
   its seam to the recognizer (sherpa-onnx in VoiceListener, a script in VoiceSegmentsTest); the one
   `VoiceQuiet`, fed by the capture thread, is handed in.
   The gain lifts a quiet room 20 dB and the recognizer reads the lifted floor (a fan, traffic, plain
   zeroes) as a short English phrase, 「I'm sorry.」 in 118 of 126 such results measured (a OnePlus 6T at
-  −66 dBFS typed 「I'm sory」, 2026-11-06; an emulator's silent microphone 「H」「I'm」). A segment with a
-  Chinese character, or of more than 12 letters, is typed as before; a short Latin one only if its
-  windows are loud (3rd loudest −50 dBFS or louder, or 8 dB over the talk's 10th-percentile floor;
-  raw windows before the gain; all-zero ones, ones under −100 dBFS (digital silence: the UAT clip
-  microphone's sparse ±1 between clips is −111, and would put the floor 50 dB under the room) and the
-  first 3 with sound left out) **and** silero VAD
-  (threshold 0.2, on the gained samples, its flag read each window; its segments unused) heard speech
-  in them. No VAD (its model failing to load): everything is typed (`VoiceOpening`). The VAD is
+  −66 dBFS typed 「I'm sory」, 2026-11-06; an emulator's silent microphone 「H」「I'm」), and a louder
+  noise as anything (「哈哈」「现在」). A segment is typed if silero VAD heard speech in one of its
+  windows at least (v6.3 in the APK, `vad/silero_vad_v6.3.onnx`, threshold 0.35, on the gained samples high-passed, below, its
+  flag `isSpeechDetected` read each window: 0.16 s of speech, 6 windows, before it says so (`VoiceQuiet.MIN_SPEECH_S`;
+  sherpa's 0.25 left a crisp 「好」「对」 of 0.15 to 0.3 s unvoiced, below); its segments unused);
+  a short Latin one (12 letters or fewer, no Chinese) only if its windows are loud as well (3rd
+  loudest −50 dBFS or louder, or 8 dB over the talk's 10th-percentile floor; raw windows before the
+  gain; all-zero ones, ones under −100 dBFS (digital silence: the UAT clip microphone's sparse ±1
+  between clips is −111, and would put the floor 50 dB under the room) and the first 3 with sound
+  left out). A segment silero heard no speech in is typed only if soft: not a short Latin phrase, and
+  its 3rd loudest window under −50 dBFS (`LOUD`). Neither v5 nor v6.3 hears speech that soft over a room
+  (VO-32's clips, 5 dB over a −62 room, after the talk's first silence: v5 had no window at 0.1 to 0.3; v4 at
+  0.2 heard 61 of 79), and the noises it read as Chinese were −38 dBFS and louder (noise-eval's
+  noiseonly, VoiceQuietTest's `noise-26`). No VAD (its model failing to load, or a window it failed on
+  in the segment): everything is typed (`VoiceOpening`). The enhanced pack's blocks and live text are asked the same
+  (`FunTalk`), each block on its own span (the live text too, so a noise's block open beside a voiced one
+  never shows), on this first instance's flags, not the cuts' odds. Both give silero contiguous 576 samples a window, not
+  the same ones: the flag comes from sherpa's own buffering (`acceptWaveform`, the 64 after the 512, one window behind),
+  the cuts' odds from `VoiceOdds` (the 64 before); and the flag needs 6 windows at the threshold where the cutter needs 8 to begin (0.256 s): a block with
+  no voiced window is one begun at the release with less, or one whose onset the cutter held under it, which the flag
+  never calls voiced (FunTalkTest makes one of noise); the per-block gate drops it.
+
+  The VAD for any text (0.7.0; before, silero v4 at 0.2 and the rule for short Latin only) was measured
+  by `dev/design/070-doubao-voice/noise-eval/scripts/xasr_quiet.py` (the app's X-ASR, its endpoints and
+  segment spans, the rule in Python): 28 talks of pure noise typed 7 (5 「I'm sorry.」, 「哈哈」, 「现在」)
+  and now 0; on 150 sentences clean, 30/40 dB softer, in tap water, pink and car noise down to 0 dB no
+  sentence was lost and CER stayed or fell (clean 6.31 → 6.12%), with the soft exemption or without; VO-32's
+  four clips after 0, 1 and 3 s of silence lost 5 of 12 without it, 0 with it. The same rule on v4 lost whole
+  sentences (14 at tap water 0 dB with threshold 0.5), so it was measured with v5 (v6.3 measured below). v5 at 0.2, 0.3 and 0.5
+  measured the same there. Min speech (the same script, its detector with sherpa's 5 s rule: past 5 s of
+  speech the threshold is 0.9 and the silence 0.1 s): 0.25, 0.16 and 0.1 s measured the same on all of
+  the above (0.064 s typed noise in the clean set's pauses: 6.12 → 6.31%); the noises' longest run at 0.3
+  was 2 windows. A one-character answer (「好」「对」「行」「是」「嗯好」, macOS `say`, 9 voices at 200 and 320
+  words a minute; Common Voice's 九 六 零), at −30/−40/−45 dBFS over white −66 or pink −62: of the 558
+  the recognizer wrote, 0.25 s typed 309 (at 320 words a minute 81 of 270), 0.16 and 0.1 s 552 (the 6
+  others a 六 written 「Yeah.」, a short Latin phrase dropped at any), 0.2 s 390, 0.18 s 480. VoiceQuietTest's
+  `hao-crisp` and `shi-crisp` are two of them. The cost is in short noises, not steady ones: voice-eval's
+  `sets/noise` (159 FSD50K clips, at their level and at −30 and −40 dBFS, 477 talks, 328 with text) typed
+  38 at 0.25 s, 41 at 0.2, 48 at 0.18, 59 at 0.16 (sneeze 15, throat 14, breathing 14, cough 6, door-knock
+  3; 21 of them a short Latin phrase) and 68 at 0.1; 0.6.3, typing all Chinese, at least 74. 0.16 s is the
+  most of these that keeps the 552 (0.13 s measured as 0.16: both 6 windows). `quiet_eval.py` runs the set;
+  On v5, VoiceQuietTest's `cough-fsd` was dropped at any, `sneeze-fsd` typed at 0.1 s and dropped at 0.16 (v6.3: below). The enhanced voice's cutter (0.256 s at 0.3) began a block on 396 of the
+  558 (v4 at 0.5, before 0.7.0: 378); the rest only at a release while they still sound.
+
+  Both silero instances get a copy of the gained window through ime-core's `VoiceRead` and `VoiceHighPass` (2nd-order
+  Butterworth at 150 Hz, scipy's `butter`/`sosfilt` coefficient for coefficient, its state kept across a talk's reads,
+  one per opening, no allocation for a whole window; `VoiceRead` makes a non-finite sample 0 before the gain, the filter and `VoiceQuiet` read it; `VoiceOnset`, which reads the window first, takes one as 0 too); the recognizer, `VoiceQuiet`'s
+  levels, the onset and the level meter keep the capture as it is. A car's cabin (DEMAND TCAR, most of its energy under
+  50 Hz; `VOICE_RECOGNITION` is raw) 20–25 dB over the speech held v5's odds under 0.3 although both recognizers wrote
+  the words: the base voice dropped them as unvoiced and loud, the enhanced one cut no block. The levels stay raw on
+  purpose: the rumble is what the recognizer hears too, and loud with no voiced window is still the noise rule's case
+  (the eval below measured it so). Measured with `noise-eval`'s replicas (`sets_run.py`, 60 sentences a set; the flags
+  from sherpa's own detector as the app reads them, 576 contiguous samples a window, the cuts from `VoiceOdds`'s
+  context odds; CER % / sentences with nothing typed; noise: talks typed, of 28 noiseonly + 318 FSD50K at their level
+  and 30 dB down + 16 rooms = 362), on v5 at 0.3:
+
+  | set | base, no filter | base, 150 Hz | enhanced, no filter | enhanced, 150 Hz | enhanced, whole talk |
+  |---|---|---|---|---|---|
+  | clean | 4.12 / 0 | 4.12 / 0 | 3.78 / 0 | 3.78 / 0 | 3.89 / 0 |
+  | soft, 40 dB down | 3.89 / 0 | 3.89 / 0 | 3.21 / 0 | 3.44 / 0 | 3.89 / 0 |
+  | tap water 0 dB | 20.05 / 1 | 18.10 / 0 | 15.69 / 1 | 14.32 / 0 | 13.97 / 0 |
+  | pink 0 dB | 14.78 / 0 | 14.78 / 0 | 8.71 / 0 | 9.62 / 0 | 9.62 / 0 |
+  | car, speech band −15 dB | 4.93 / 0 | 4.93 / 0 | 3.55 / 0 | 3.32 / 0 | 3.67 / 0 |
+  | TCAR −20 dB | 6.64 / 1 | 5.27 / 0 | 13.75 / 1 | 5.38 / 0 | 4.58 / 0 |
+  | TCAR −25 dB | 37.34 / 22 | 7.79 / 0 | 52.35 / 23 | 9.74 / 0 | 6.19 / 0 |
+  | noise typed (362) | 18 | 18 | 31 | 30 | 285 |
+
+  0.6.3 (v4, its rule for short Latin only) typed TCAR −25 dB at 7.79 / 0 and 64 noises. 100 Hz lost one (base TCAR
+  −25 dB 9.16 / 1 against 7.79 / 0, an earlier replica that took the context odds for the flags). It is near silero's
+  edge: one sentence at 30 offsets of the cabin, filtered, was voiced at all 30 at −25 dB, at 14 at −30 dB (v6.3 the
+  same), at none at −35 dB.
+
+  The model is silero's own v6.3 (`silero_vad.onnx` of the v6.3 tag, MIT; v5's inputs, outputs, state and 64-sample
+  context, IR 8 / opset 16), at 0.35, its hold 0.2. With the high-pass, over the same replica's wider sets (12 speech
+  sets of 60, the 10 noisy ones' CER averaged; noise as above):
+
+  | set | base, v5 0.3 | base, v6.3 0.35 | enhanced, v5 0.3 | enhanced, v6.3 0.35 |
+  |---|---|---|---|---|
+  | clean | 4.12 / 0 | 4.12 / 0 | 3.78 / 0 | 3.78 / 0 |
+  | soft, 40 dB down | 3.89 / 0 | 3.89 / 0 | 3.44 / 0 | 3.44 / 0 |
+  | tap water 5 / 0 dB | 11.68 / 18.10 | 11.68 / 18.10 | 8.13 / 13.86 | 8.25 / 12.94 |
+  | pink 5 / 0 dB | 8.02 / 14.78 | 8.02 / 14.78 | 6.53 / 10.31 | 6.64 / 9.16 |
+  | café 5 / 0 dB | 9.16 / 18.44 | 9.16 / 18.44 | 6.87 / 16.27 | 8.36 / 12.83 |
+  | street 0 dB, far field | 7.10 / 9.16 | 7.10 / 9.16 | 5.96 / 6.64 | 5.84 / 4.93 |
+  | car −15 dB, TCAR −25 dB | 4.93 / 7.79 | 4.93 / 7.79 | 3.21 / 9.62 | 3.67 / 9.28 |
+  | noisy sets' CER | 10.92 | 10.92 | 8.74 | 8.19 |
+  | sentences lost | 0 | 0 | 0 | 0 |
+  | noise typed (362) | 18 | 12 | 30 | 26 |
+
+  The base voice lost 6 leaks and gained none; the enhanced one 13 and 9 (noiseonly's 「好家伙。」「好。」「对对对。」
+  among them). 0.4 lost a TCAR sentence for either voice, under 0.35 more noise was typed. VoiceQuietTest's goldens on
+  v6.3: `sneeze-fsd` is dropped again, `cough-fsd` (「咳咳咳咳咳咳，」, over white −66 dBFS) typed (9 voiced windows at its window phase, 1 of 8; at −60 dBFS 4 of 8; none at
+  0.4; VO-09's `noise-throat`, the same throat between digital silence, none at any),
+  `zouba-q44-room` unvoiced and kept for being soft. `cut_golden.py` keeps the cuts' odds of `car-speech` and
+  `car-only` for FunCutterTest.
+
+  The enhanced voice's lead (`FunConfig.leadMs`, how early a segment begins), on v6.3 at 0.35 with the high-pass, the same
+  replica (each block's text by fa-replay; the base voice has no lead):
+
+  | set | 0.3 s | 0.4 s | 0.5 s | 0.7 s |
+  |---|---|---|---|---|
+  | clean / soft | 3.78 / 3.44 | 3.44 / 3.67 | 3.55 / 3.44 | 3.32 / 3.44 |
+  | noisy sets' CER | 8.19 | 8.64 | 8.29 | 8.50 |
+  | sentences lost | 0 | 0 | 0 | 0 |
+  | noise typed (362) | 26 | 24 | 21 | 20 |
+  | VO-75's 「我们走吧」 wrong, of 8 phases | 2 | 0 | 0 | 0 |
+
+  0.5 s: of the 10 noisy sets' sentences that changed against 0.3 s, 55 were better and 48 worse (a set moved by
+  −0.6 to +0.5); 0.4 and 0.7 s moved sets by up to 1.8 and 1 point. A block is 0.2 s longer, its whole that much more to
+  recognize; a seam's pause counts the lead and the pad, not the block's gap.
+  The rows below are 0.6's, on v4 at 0.2.
+  The VAD is
   taken after `startRecording()` (the record's 2 s buffer holds the first words meanwhile), a spare
   made beside the models' load and kept from opening to opening (`VoiceSpare`), let go with them;
   debug builds log its time per window (`voice capture:` vadMeanUs, vadMostUs).
@@ -2409,6 +2770,35 @@ resets it and ends the engine's window.
   A number's character, Chinese (`NUMBER_CHARS`) or an ASCII digit, is never deleted (replaced it may
   be: 2个 as 两个); the tagger's vocabulary has the digits 1–8 alone, so a hotword's 0 and 9
   (「iPhone10」) read as <unk> (`VoicePolishTest.aHotwordsDigitsAreNeverDeleted`).
+  A deleted run of Chinese said within the 20 characters before it (`REPEAT_BACK`; the window's lead reaches that far),
+  with a character that is not a sound between (`SOUNDS`), is kept, whether or not that copy was deleted too (keeping
+  only after a kept one dropped 就是, 然后 said again the references keep: blk12 written CER 13.92 → 13.98). Not when
+  beside a copy of itself, nor inside two copies side by side of up to 6 characters that reach past the run (a doubled
+  word, 妈妈, is no stutter), nor a sound alone: 「可能有两三种可能吧」「喜欢不喜欢」「我妈妈……看妈妈」 kept,
+  「可能可能」「平平台」「我们嗯我们去」 cut. A whole sentence said again is kept too: a deleted run whose sentence, from
+  one end to the next, is a copy of the sentence beside it (「发微信给我。发微信给我。」, VO-72: the v4 tagger takes only the
+  second 信, the older one all of it); the talk's start and end count as ends, and a deleted run over an end is judged a
+  sentence at a time (「好的。好的。好的。」 keeps all three). The ends
+  are Fun's 。？！, the .?! it writes after English, and a block's pause (`VoiceMarks.SEAM`), its marks read apart from
+  the text, and with either pack the segments' ends (Fun's blocks; the voice pack's endpoints: 1.2 s of silence, or a
+  segment grown too long), which `VoiceLive` passes to `VoicePolishStream.update`/`finish` and keeps over a restart.
+  The voice pack's recognizer writes no marks, and Fun often writes none after a block it reads as going on (said
+  three times 2.5 s apart, its second and third 「发微信给我」 came with no stop: by the marks alone the two read as one
+  stutter and both went). While a copy is still being said its end is not known yet, so while what follows the last end begins
+  the sentence before it again, neither is frozen (nor typed): the labels wait for the copy's end, or for the first
+  character that parts from it (a longer sentence that starts alike is held that long too). A stop on the live text's
+  last character does not count as that end, since Fun writes one on every tick and it may yet go; a segment's or
+  block's close does, and labels are judged again then, with no new text needed. Only sentences of up to 31
+  characters (`SENTENCE_LONGEST`, under half the window) are told apart so; a longer one is judged by the stutter
+  rules as before: two copies of it hardly fit one window (64 characters) and what froze while it was said stays,
+  so the end alone could not keep it whole (a copy deleted as it is said can lose its start there, before and now).
+  A word again across a cut's stop (「东。东西」, the cut's overlap) or
+  said again after a pause with more following (「我们」, a pause, 「我们去吧」) is not whole and still goes; only a
+  segment said again whole, alone, stays, a stutter so too: on X-ASR's 2,687 stretches (F2-1000) the one text it
+  changed is such, 「还有一些」 said again as segments of its own kept whole each time where the reference has it once
+  (written CER 13.67% both); on Fun's blk12 and long sets (2,584) it changed none.
+  The guard as a whole (`ime-eval voice-post --source tagged --guard off|on`,
+  F2-1000): Fun's blk12 (KEEP) CER 9.19 → 8.77%, written 14.30 → 13.92%; X-ASR CER 9.46 → 8.91%, written 14.15 → 13.67%.
   `apply` stays voice-eval's tags.py to the letter (`guard = false` for its goldens).
 
 ## Strings and languages

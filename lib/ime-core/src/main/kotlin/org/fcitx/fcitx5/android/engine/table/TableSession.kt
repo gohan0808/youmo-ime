@@ -22,6 +22,7 @@ import org.fcitx.fcitx5.android.engine.learn.HabitRanker
 import org.fcitx.fcitx5.android.engine.learn.Habits
 import org.fcitx.fcitx5.android.engine.learn.KeyedRows
 import org.fcitx.fcitx5.android.engine.learn.LearnRecord.Commit
+import org.fcitx.fcitx5.android.engine.learn.Row
 import org.fcitx.fcitx5.android.engine.learn.Word
 import org.fcitx.fcitx5.android.engine.learn.control.BlockScope
 import org.fcitx.fcitx5.android.engine.learn.control.Why
@@ -34,8 +35,8 @@ import java.util.Calendar
 /**
  * A table input method (五笔, 仓颉 ...), ranked as libime does: codes up to [TableOptions.noSortInputLength] first
  * in table order, then the others shorter first; at equal length the table's own before outside words ([shared],
- * [saved]). A text shows once, at its shortest code. A code the table alone gives one entry takes no outside word,
- * so one who types it blind keeps it.
+ * [saved]). A text shows once, at its shortest code. A code the table alone gives one entry takes only the user's
+ * own words and those it remembered: an import or a dictionary never stops it committing itself.
  *
  * With [TableOptions.autoSelect] a lone whole-code candidate commits itself, and a key past the longest code or
  * leading nowhere commits the first shown (顶字) or goes to the app; a code with no candidate (空码) is dropped. A
@@ -224,7 +225,7 @@ class TableSession(
             val h = habits
             val commit = if (h.learns) {
                 val pick = KeyedRows.Pick(word.code, word.text, 'B', first)
-                h.record(KeyedRows.of(language?.kind.orEmpty(), listOf(pick), listOf(Word(simplify(word.text), "")), predictions.wordBefore()), flags = predictions.learnFlags)
+                h.record(KeyedRows.of(language?.kind.orEmpty(), listOf(pick), listOf(Word(simplify(word.text), "")), predictions.wordBefore()))
             } else {
                 null
             }
@@ -306,10 +307,12 @@ class TableSession(
             if (options.spacePicksPrediction && offering() && offeredTexts() != was) predictionsAt = at
         }
 
-        // the bar draws as first what a space takes, none after a space just took one or a self-commit; the first 0.3 s are drawn too, a space then still a space
+        // the bar draws as first what a space takes, none after a space just took one or a self-commit; in the first 0.3 s a space is still a space, so the mark waits
         fun marked(s: Snapshot): Snapshot {
             val shown = options.spacePicksPrediction && input.isEmpty() && predictions.offered.isNotEmpty()
-            return if (shown) s.copy(spacePicks = if (takes()) selfEmoji.size else -1, spaceMarks = true) else s
+            if (!shown) return s
+            val takes = takes()
+            return s.copy(spacePicks = if (takes) selfEmoji.size else -1, spaceMarks = true, spacePicksIn = if (takes) maxOf(0L, predictionsAt + SPACE_PICK_AFTER_MS - now()) else 0L)
         }
     }
 
@@ -415,11 +418,6 @@ class TableSession(
 
     override val rereads get() = !lookingUp || lookUp!!.rereads
 
-    override fun fieldFlags(flags: Int) {
-        predictions.learnFlags = flags
-        lookUp?.fieldFlags(flags)
-    }
-
     override fun offers(index: Int): Set<Offer> = when {
         // a phrase is the settings', deletable here learning or not, as pinyin's
         !offering() && !lookingUp && ranking[index]?.phrase != null -> OfferRules.offers(learning, forgets = { false }, phrase = true)
@@ -467,7 +465,7 @@ class TableSession(
     private fun startsLookUp(c: Char) = (c == options.pinyinKey || modeLooksUp(c)) && lookUp != null
 
     private fun startLookUp(c: Char, commit: String): Snapshot {
-        val context = Action.Context(predictions.before, predictions.cleared, predictions.learnFlags)
+        val context = Action.Context(predictions.before, cleared = predictions.cleared, host = true)
         return if (modeLooksUp(c)) lookUp!!.start(context, commit, first = c) else lookUp!!.start(context, commit, key = c)
     }
 
@@ -737,8 +735,12 @@ class TableSession(
         val commit = if (h.learns) {
             val pick = KeyedRows.Pick(typed, item.text, if (item.text == first) 'A' else 'B', first, own = item.text == own)
             val picks = if (wild) emptyList() else listOf(pick)
-            val word = Word(language?.simplify?.invoke(item.text) ?: item.text, "")
-            h.record(KeyedRows.of(language?.kind.orEmpty(), picks, listOf(word), predictions.wordBefore()), flags = predictions.learnFlags)
+            // an import put in twice is the user's own wherever it was typed: its reading (pinyin's pending one, if
+            // imported at several) forms the word, never counted
+            val imported = if (item.inTable) null else language?.user?.importedEntryOf(item.text, h.pendingReading(item.text))
+            val word = if (imported != null) Word(item.text, imported.spelled()) else Word(language?.simplify?.invoke(item.text) ?: item.text, "")
+            val origin = if (imported != null) Row.IMPORTED else Row.DICTIONARY
+            h.record(KeyedRows.of(language?.kind.orEmpty(), picks, listOf(word), predictions.wordBefore(), origin))
         } else null
         // typed again with the same keys, its own row is the correction (形码看键)
         wrote(item.text, entry, commit)
@@ -771,7 +773,7 @@ class TableSession(
         ranking = if (input.isEmpty()) Ranking.NONE else rank(input.toString())
     }
 
-    /** [code]'s candidates ranked lazily: outside words after the table's own of equal length (none where a lone entry commits itself), blocked ones out, the pin first. */
+    /** [code]'s candidates ranked lazily: outside words after the table's own of equal length (only the user's own where a lone entry would commit itself), blocked ones out, the pin first. */
     private fun rank(code: String): Ranking {
         val coded = table.match(code, options.matchingKey)
         val spelt = table.matchPinyin(code, prefix = pinyinPrefix(code))
@@ -783,10 +785,11 @@ class TableSession(
         val held = language?.held
         val hidden: (String) -> Boolean = if (held == null) blockedHere::contains else { t -> t in blockedHere || held(t) }
         // the table's remembered words under the code as typed, a lone code's too: the user tapped to have them there.
-        // They alone join a lone code (no longer the only one, it commits nothing itself): pinyin's words and phrases stay out
+        // With the user's own they alone join a lone code (no longer the only one, it commits nothing itself): imports,
+        // dictionaries and phrases stay out
         val savedHere = saved.saved(code).filterNot { hidden(it.second) }.map { (c, text) -> Item(c, text) }
         val alone = spelt.isEmpty() && alone(coded, hidden)
-        val others = if (alone) emptyList() else shared.words(code).filterNot { (c, text) -> saved.isSaved(c, text) }.map { (c, text) -> Item(c, text) }
+        val others = (if (alone) shared.mine(code) else shared.words(code)).filterNot { (c, text) -> saved.isSaved(c, text) }.map { (c, text) -> Item(c, text) }
         val noSort = minOf(code.length, options.noSortInputLength)
         val found = Found(savedHere, entries, coded.size, others)
         val keys = LongArray(found.size) { at ->
@@ -806,6 +809,7 @@ class TableSession(
         // unsorted, every merged word under a longer code would be read at each key; all presets sort
         val order = tail.order.prefix(if (options.sortByCodeLength) maxOf(reach, tail.order.indexOfFirst { !found.spelt(it) } + 1) else Int.MAX_VALUE)
         ownFirst(order, found::spelt)
+        val (toRank, ranks) = if (alone || code.length <= noSort) order to reach else withPulled(here, order, reach, tail, found, hidden)
         val pinned = habits.pinned(here)?.text
         val blocked = { item: Item -> hidden(item.text) || (!item.inTable && shared.blocked(item.text)) }
         // a self-committing code is typed blind: no phrase stops it, nor under a wildcard
@@ -813,14 +817,29 @@ class TableSession(
         // the table's own first before reranking: picked over another shown first is a use of it
         val own = (order.asSequence() + tail.order.from(order.size)).map(tail::item).firstOrNull { !blocked(it) }?.text.orEmpty()
         val made = { placed: IntArray ->
-            val shown = TableHabitOrder.pinnedFirst(byHabit(code, placed, reach, { found.item(it) == null && !found.spelt(it) }) { found.text(it, table) }, pinned) {
+            val shown = TableHabitOrder.pinnedFirst(byHabit(code, placed, ranks, { found.item(it) == null && !found.spelt(it) }) { found.text(it, table) }, pinned) {
                 found.text(it, table)
             }
-            val read = tail.read(shown, pinned)
+            val read = tail.read(shown, pinned, next = order.size)
             Ranking(blocked, emojiOf, phrasesOf, own, custom) { if (read.hasNext()) tail.item(read.next()) else null }
         }
-        if (reach == 0) return made(order)
-        return weighed(code, order, reach, { k -> kind(code, found, order[k]) }, hidden, made)
+        if (ranks == 0) return made(toRank)
+        return weighed(code, toRank, ranks, { k -> kind(code, found, toRank[k]) }, hidden, made)
+    }
+
+    /** [order] and how many of it to rank: 调频 on, the longer-code candidates picked under [here] (at their first place) right after its [reach] whole-code ones; pinyin's spelt ones never. */
+    private fun withPulled(here: Code, order: IntArray, reach: Int, tail: Longer, found: Found, hidden: (String) -> Boolean): Pair<IntArray, Int> {
+        if (!options.orderByUse || !habits.learns || wild()) return order to reach
+        val used = habits.used(here)
+        if (used.isEmpty()) return order to reach
+        // with no whole-code one the first shown not spelt is ranked too: the one a single pick does not pass, as a
+        // code's first. Without one nothing is pulled before what is shown
+        val kept = if (reach > 0) reach else order.indexOfFirst { !found.spelt(it) } + 1
+        if (kept == 0) return order to reach
+        val whole = (0 until kept).mapTo(HashSet()) { found.text(order[it], table) }
+        val pulled = used.asSequence().map { it.text }.distinct().filter { it !in whole && !hidden(it) }.mapNotNull(tail::find).toList()
+        if (pulled.isEmpty()) return order to reach
+        return Pair(order.copyOfRange(0, kept) + pulled.toIntArray() + order.copyOfRange(kept, order.size), kept + pulled.size)
     }
 
     /** Whether [coded] is one text, not [hidden], whose code commits itself (a row twice is one text); decided at the second text. */
@@ -855,11 +874,14 @@ class TableSession(
 
         fun item(at: Int): Item = found.item(at) ?: entryItem(found.entry(at))
 
-        /** The positions to show: [shown], then the rest of the order; one [pinned] past [shown] put first, its later place skipped. */
-        fun read(shown: IntArray, pinned: String?): Iterator<Int> {
+        /** The positions to show: [shown], then the order from [next]; one [pinned] past [shown] put first, its later place skipped. */
+        fun read(shown: IntArray, pinned: String?, next: Int): Iterator<Int> {
             val front = pinned?.takeIf { p -> shown.none { found.text(it, table) == p } }?.let { p -> order.first({ found.text(it, table) == p }, word(p)) }
-            return (listOfNotNull(front).asSequence() + shown.asSequence() + order.from(shown.size)).iterator()
+            return (listOfNotNull(front).asSequence() + shown.asSequence() + order.from(next)).iterator()
         }
+
+        /** [text]'s first place among the candidates but pinyin's spelt ones, a merged word's made for it; null where none. */
+        fun find(text: String): Int? = order.first({ found.text(it, table) == text && !found.spelt(it) }, word(text))
 
         private fun word(text: String): Item? = table.encode(text)?.takeIf { it.length > code.length && it.startsWith(code) && !saved.isSaved(it, text) }
             ?.let { c -> shared.words(c).firstOrNull { it == c to text } }?.let { (c, t) -> Item(c, t) }

@@ -181,12 +181,14 @@ class EnginesImKeyboardsTest : EnginesFixture() {
     }
 
     @Test
+    @Uat("QU-28")
     fun theNewCodesStandForTheirInternalOnes() {
         assertEquals('6', Keyboard.keyedChar(Keyboard.pinyinNineKey('6')))
         assertEquals(NineKeyLetters.G18.key('n'), Keyboard.keyedChar(pinyin18("n")[0]))
         assertEquals(NineKeyLetters.G14.key('n'), Keyboard.keyedChar(shuangpin14("n")[0]))
         assertNull(Keyboard.keyedChar('n'.code))
         assertEquals('6', Keyboard.typedLetter(Keyboard.pinyinNineKey('6')))
+        assertEquals('0', Keyboard.typedLetter(Keyboard.STROKE_ZERO))
         assertEquals(NineKeyLetters.G18.letters(NineKeyLetters.G18.key('n')).first(), Keyboard.typedLetter(pinyin18("n")[0]))
         assertEquals(NineKeyLetters.G14.letters(NineKeyLetters.G14.key('n')).first(), Keyboard.typedLetter(shuangpin14("n")[0]))
     }

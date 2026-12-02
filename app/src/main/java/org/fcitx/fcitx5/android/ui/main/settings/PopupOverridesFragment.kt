@@ -44,6 +44,7 @@ import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.fragment.findNavController
@@ -54,6 +55,8 @@ import com.google.android.material.R as MaterialR
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.snackbar.Snackbar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.EngineState
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -63,6 +66,7 @@ import org.fcitx.fcitx5.android.input.keyboard.ImKeyboards
 import org.fcitx.fcitx5.android.input.keyboard.KeyDrawing
 import org.fcitx.fcitx5.android.input.keyboard.KeyMarkPosition
 import org.fcitx.fcitx5.android.input.keyboard.KeyShortcutLooks
+import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.canvas.SceneLayouts
 import org.fcitx.fcitx5.android.input.keys.ItemMark
 import org.fcitx.fcitx5.android.input.keys.KeyEdit
@@ -79,6 +83,7 @@ import org.fcitx.fcitx5.android.input.shortcut.KeyShortcuts
 import org.fcitx.fcitx5.android.input.shortcut.SwipeOrientation
 import org.fcitx.fcitx5.android.input.shortcut.SwipeSlot
 import org.fcitx.fcitx5.android.input.shortcut.SwipeSlots
+import org.fcitx.fcitx5.android.input.theme.KeyNames
 import org.fcitx.fcitx5.android.scene.keys.DefaultList
 import org.fcitx.fcitx5.android.scene.keys.KeyDefaults
 import org.fcitx.fcitx5.android.scene.keys.KeyId
@@ -86,6 +91,9 @@ import org.fcitx.fcitx5.android.scene.keys.ScrollDefaults
 import org.fcitx.fcitx5.android.scene.keys.ScrollItem
 import org.fcitx.fcitx5.android.ui.cards.CardColumns
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
+import org.fcitx.fcitx5.android.ui.main.settings.BoardPlaces.Companion.centredRow
+import org.fcitx.fcitx5.android.ui.main.settings.BoardPlaces.Companion.placedRow
+import org.fcitx.fcitx5.android.ui.main.settings.BoardPlaces.Companion.placedRows
 import org.fcitx.fcitx5.android.ui.main.settings.cards.AccordionLayout
 import org.fcitx.fcitx5.android.ui.main.settings.cards.CardGrid
 import org.fcitx.fcitx5.android.ui.main.settings.cards.ChoiceCard
@@ -98,6 +106,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.search.SearchHighlight
 import org.fcitx.fcitx5.android.ui.main.settings.search.SearchablePage
 import org.fcitx.fcitx5.android.utils.onPositiveButtonClick
 import org.fcitx.fcitx5.android.utils.styledColor
+import kotlin.math.roundToInt
 import splitties.dimensions.dp
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.horizontalLayout
@@ -149,6 +158,15 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
 
     private var layoutTabs: List<KeyShortcutPages.Page>? = null
 
+    @VisibleForTesting
+    internal val boardPlaces = BoardPlaces()
+
+    // a restored tab not there yet (笔画's while fcitx starts): taken once a rebuild has it, unless another is picked first
+    private var restoredForm: String? = null
+
+    // whether the tabs were made from what fcitx told is on: a restored tab missing then is gone, not late
+    private var tabsKnown = false
+
     private var selecting = false
     private val selected = LinkedHashSet<String>()
 
@@ -156,8 +174,9 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         // null where not yet migrated (an old backup imported, migrated at the next start)
         val swipes: String, val lists: String?,
         val up: Boolean, val down: Boolean, val upAt: KeyMarkPosition, val downAt: KeyMarkPosition,
-        // only a step that reset them holds the scroll lists: an edit of one takes no undo step
+        // only a step that reset them holds the scroll lists and the pet's gestures: an edit of one takes no undo step
         val scroll: String? = null,
+        val pet: String? = null,
     )
 
     internal data class Step(val before: Snapshot, val after: Snapshot)
@@ -169,31 +188,37 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
 
     private fun scrollCard() = ScrollListsCard(punctuationKeys, { if (isAdded && view != null) rebuild() }) { it.owned() }
 
+    private fun petCard() = PetActionsCard({ if (isAdded && view != null) rebuild() }) { it.owned() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState ?: return
         val form = savedInstanceState.getString(STATE_PAGE)
-        page = choices.firstOrNull { it.form == form } ?: page
+        // made first: making the tabs is what sets tabsKnown
+        val made = choices
+        page = made.firstOrNull { it.form == form } ?: page.also { if (!tabsKnown) restoredForm = form }
         selecting = savedInstanceState.getBoolean(STATE_SELECTING)
         savedInstanceState.getStringArrayList(STATE_SELECTED)?.let(selected::addAll)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString(STATE_PAGE, page.form)
+        outState.putString(STATE_PAGE, restoredForm ?: page.form)
         outState.putBoolean(STATE_SELECTING, selecting)
         outState.putStringArrayList(STATE_SELECTED, ArrayList(selected))
     }
 
-    private fun snapshot(scroll: Boolean = false) = with(prefs) {
+    /** [cards]: the keyless cards' too ([Snapshot.scroll], [Snapshot.pet]), as a reset of everything takes them. */
+    private fun snapshot(cards: Boolean = false) = with(prefs) {
         Snapshot(
             internal.keySwipes.getValue(), storedKeyLists(),
             keyboard.swipeUp.getValue(), keyboard.swipeDown.getValue(), keyboard.swipeUpPosition.getValue(), keyboard.swipeDownPosition.getValue(),
-            internal.scrollLists.getValue().takeIf { scroll },
+            internal.scrollLists.getValue().takeIf { cards },
+            internal.petActions.getValue().takeIf { cards },
         )
     }
 
-    private fun snapshotAs(s: Snapshot) = snapshot(scroll = s.scroll != null)
+    private fun snapshotAs(s: Snapshot) = snapshot(cards = s.scroll != null)
 
     private fun restore(s: Snapshot) = with(prefs) {
         internal.keySwipes.setValue(s.swipes)
@@ -203,12 +228,13 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         keyboard.swipeUpPosition.setValue(s.upAt)
         keyboard.swipeDownPosition.setValue(s.downAt)
         s.scroll?.let(internal.scrollLists::setValue)
+        s.pet?.let(internal.petActions::setValue)
     }
 
-    private fun change(scroll: Boolean = false, block: () -> Unit) {
-        val before = snapshot(scroll)
+    private fun change(cards: Boolean = false, block: () -> Unit) {
+        val before = snapshot(cards)
         block()
-        val after = snapshot(scroll)
+        val after = snapshot(cards)
         if (after != before) {
             undo = Step(before, after)
             view?.let { v -> Snackbar.make(v, R.string.swipe_changed, Snackbar.LENGTH_LONG).setAction(R.string.undo) { undoLast() }.show() }
@@ -225,15 +251,43 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         if (isAdded && view != null) rebuild() else AppPrefs.getInstance().syncToDeviceEncryptedStorage()
     }
 
-    private val pages get() = KeyShortcutPages.all(layoutTabs ?: layoutPages().also { layoutTabs = it })
+    private val pages get() = KeyShortcutPages.all(
+        layoutTabs ?: layoutPages().let { (tabs, known) ->
+            tabsKnown = known
+            if (!known) retabWhenUp()
+            tabs.also { layoutTabs = it }
+        }
+    )
 
-    // the scroll lists' card always just before the function keys'
-    private val choices get() = pages.let { it.dropLast(1) + ScrollListsCard.PAGE + it.last() }
+    private val choices get() = placed(pages)
 
-    private fun layoutPages(): List<KeyShortcutPages.Page> {
-        val ctx = context ?: return emptyList()
-        return ImKeyboards.inUse(prefs.keyboard.imKeyboards(), EngineState.shuangpinScheme).mapNotNull { c ->
-            SceneLayouts.board(ctx, c.id)?.let { KeyShortcutPages.of(c.id, c.name, it.layout, it.fragments) }?.takeIf { it.rows.isNotEmpty() }
+    // the tabs, and whether fcitx has told what is on (else 乱序17's tab is a guess, 笔画's none)
+    private fun layoutPages(): Pair<List<KeyShortcutPages.Page>, Boolean> {
+        val ctx = context ?: return emptyList<KeyShortcutPages.Page>() to true
+        val scheme = EngineState.shuangpinScheme
+        // 乱序17's board is the app's but its keys its own (luan17/h): a tab while 双拼 is on with it; none known yet (fcitx starting) is no 双拼 off
+        val own = ImKeyboards.ownKeyboard(scheme)
+        val on = viewModel.fcitx.runImmediately { enabledImeCached }.map { it.uniqueName }
+        val luan17 = (TextKeyboard.LUAN17 to getString(R.string.shuangpin_luan17))
+            .takeIf { own && (on.isEmpty() || InputMethodCatalog.SHUANGPIN in on) }
+        // 笔画's keys are its own too (stroke/1), a tab only while it is added
+        val stroke = (KeyNames.STROKE to getString(R.string.im_stroke)).takeIf { InputMethodCatalog.STROKE in on }
+        val tabs = (listOfNotNull(luan17, stroke) + ImKeyboards.inUse(prefs.keyboard.imKeyboards(), scheme).map { it.id to it.name }).mapNotNull { (id, name) ->
+            SceneLayouts.board(ctx, id)?.let { KeyShortcutPages.of(id, name, it.layout, it.fragments) }?.takeIf { it.rows.isNotEmpty() }
+        }
+        return tabs to on.isNotEmpty()
+    }
+
+    // once per view: a host up with nothing on would otherwise rebuild for ever
+    private var retabAsked = false
+
+    private fun retabWhenUp() {
+        if (retabAsked || view == null) return
+        retabAsked = true
+        // dispatched, not immediate: the pages are read inside rebuild
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
+            viewModel.fcitx.runOnReady { }
+            rebuild()
         }
     }
 
@@ -258,7 +312,7 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
                     isEnabled = back
                 }.setOnMenuItemClickListener { undoLast(); true }
                 menu.add(R.string.reset_all).apply {
-                    isEnabled = !listsNewer && lists.lists.isNotEmpty() || ScrollListsCard.edited() > 0
+                    isEnabled = !listsNewer && lists.lists.isNotEmpty() || KEYLESS.any { it.edited() > 0 }
                 }.setOnMenuItemClickListener { confirmResetAll(); true }
             }
 
@@ -268,8 +322,8 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
     }
 
     override fun reveal(id: String, found: (View) -> Unit) {
-        val form = if (id.startsWith(ScrollListsCard.ROW)) ScrollListsCard.FORM else id.removePrefix(BOARD)
-        if (form != id) choices.firstOrNull { it.form == form }?.takeIf { it !== page }?.let { page = it; rebuild() }
+        val form = KEYLESS.firstOrNull { id.startsWith(it.row) }?.page?.form ?: id.removePrefix(BOARD)
+        if (form != id) choices.firstOrNull { it.form == form }?.takeIf { it !== page }?.let { page = it; restoredForm = null; rebuild() }
         view?.findViewWithTag<View>(id)?.let(found)
     }
 
@@ -278,7 +332,8 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         // another page changed what the step would put back: undoing would silently undo that too
         if (undo?.after?.let { it != snapshotAs(it) } == true) undo = null
         layoutTabs = null
-        page = choices.firstOrNull { it.form == page.form } ?: KeyShortcutPages.Full
+        page = listOfNotNull(restoredForm, page.form).firstNotNullOfOrNull { f -> choices.firstOrNull { it.form == f } } ?: KeyShortcutPages.Full
+        if (tabsKnown) restoredForm = null
         val stored = slots
         val user = lists
         wide.apply {
@@ -288,7 +343,7 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         }
         content.apply {
             removeAllViews()
-            add(if (page === ScrollListsCard.PAGE) scrollCard().view(ctx) else keyCard(ctx, stored, user), lParams(matchParent))
+            add(keyless(page)?.view(this@PopupOverridesFragment, ctx) ?: keyCard(ctx, stored, user), lParams(matchParent))
             add(if (selecting) selectionBar(ctx) else actionBar(ctx), lParams(matchParent) { topMargin = ctx.dp(8) })
         }
         activity?.invalidateMenu()
@@ -436,17 +491,21 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         // the badges hang over the cards' corners, past their cells
         val grid = CardGrid(ctx, columns, CollectionInfoCompat.SELECTION_MODE_SINGLE).apply { clipChildren = false }
         choices.forEachIndexed { i, p ->
-            val glyph = KeyboardGlyphView(ctx, if (p === ScrollListsCard.PAGE) List(ScrollListsCard.GLYPH_ROWS) { 1 } else p.rows.map { it.size }, bars = p.form == KeyShortcuts.FUNCTION)
+            val keyless = keyless(p)
+            val rows = keyless?.let { k -> List(k.glyphRows) { 1 } } ?: p.rows.map { it.size }
+            val bars = p.form == KeyShortcuts.FUNCTION
+            val placed = if (keyless != null || bars) null else placedRows(p, boardPlaces.of(ctx, boardOf(p), p.names.first())).rows
+            val glyph = KeyboardGlyphView(ctx, rows, bars = bars, places = placed)
             val card = ChoiceCard(ctx, names[i], glyph).apply {
                 cell.tag = BOARD + p.form
                 this.nameSp = nameSp
                 nameLines = lines
                 selected = p.form == page.form
-                if (p === ScrollListsCard.PAGE) ScrollListsCard.badge(this) else edited = KeyShortcutPages.edited(p, stored, user)
-                onPick = { page = p; rebuild() }
+                if (keyless != null) keyless.badge(this) else edited = KeyShortcutPages.edited(p, stored, user)
+                onPick = { page = p; restoredForm = null; rebuild() }
             }
             // 多选 picks keys, and this card has none
-            if (selecting && p !== ScrollListsCard.PAGE) strip(card, names[i], slotKeys(p))
+            if (selecting && keyless == null) strip(card, names[i], slotKeys(p))
             grid.addView(card.cell)
         }
         return grid
@@ -484,19 +543,30 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
     // an unnamed function key shows its raw name, not a crash
     private fun functionLabel(name: String) = FunctionLabels[name]?.let(::getString) ?: name
 
-    /** By the key's width on the board, so mixed widths line up as the keyboard's columns. */
-    private fun cellWeights(ctx: Context, page: KeyShortcutPages.Page): (String) -> Float {
-        val widths = KeyCaps.widths(ctx, boardOf(page), page.names.first())
-        return { name -> (widths[KeyId.of(name).name] ?: widths.values.minOrNull() ?: 1.0).toFloat() }
-    }
-
+    /** Each key in its place on the board, a column the row lacks (笔画's fifth) a gap; a row that can't be placed centred by width. */
     private fun slotPage(ctx: Context, box: LinearLayout, page: KeyShortcutPages.Page, stored: SwipeSlots, user: KeyLists) {
-        val weight = cellWeights(ctx, page)
-        page.rows.forEach { row ->
+        val places = boardPlaces.of(ctx, boardOf(page), page.names.first())
+        val placed = placedRows(page, places)
+        val minWidth = page.rows.flatten().mapNotNull { places[KeyId.of(it.name).name] }.minOfOrNull { it.endInclusive - it.start } ?: 1.0
+        fun width(name: String) = (places[KeyId.of(name).name]?.let { it.endInclusive - it.start } ?: minWidth).toFloat()
+        // a centred row in the placed rows' units, never wider than the card
+        val centredSum = maxOf(placed.span, page.rows.maxOf { r -> r.sumOf { width(it.name).toDouble() } }).toFloat()
+        fun slot(key: KeyShortcutPages.Key): View {
+            // the gap inside each slot, so a row's slots add up to the board's columns; as wide a part of a wide key,
+            // so every cap keeps its key's shape (注音九键's faces one height)
+            val inset = (ctx.dp(2) * width(key.name) / minWidth).roundToInt()
+            return FrameLayout(ctx).apply {
+                setPaddingRelative(inset, 0, inset, 0)
+                add(keyView(ctx, page, key, stored, user), lParams(matchParent, matchParent))
+            }
+        }
+        page.rows.forEachIndexed { r, row ->
+            val at = placed.rows[r]
             with(box) { add(ctx.horizontalLayout {
+                // the board's columns read left to right in any language
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
                 gravity = if (page.leftAligned) Gravity.START else Gravity.CENTER_HORIZONTAL
-                row.forEach { key -> add(keyView(ctx, page, key, stored, user), keyParams(ctx, weight = weight(key.name))) }
-                weightSum = page.rows.maxOf { r -> r.sumOf { weight(it.name).toDouble() } }.toFloat()
+                if (at != null) placedRow(ctx, row, at, ::slot) else centredRow(ctx, row, centredSum, ::width, ::slot)
             }, lParams(matchParent) { topMargin = ctx.dp(6) }) }
         }
     }
@@ -614,6 +684,8 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
 
     override fun onDestroyView() {
         fates.releaseView()
+        retabAsked = false
+        boardPlaces.clear()
         mainHandler.removeCallbacksAndMessages(null)
         dialogs.forEach(AlertDialog::dismiss)
         dialogs.clear()
@@ -677,11 +749,6 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
     private fun startsStroke(slotKey: String): Boolean =
         listOf(KeyShortcutPages.Full, KeyShortcutPages.Nine, KeyShortcutPages.Grouped14, KeyShortcutPages.Grouped18).any { slotKey in it.names }
 
-    private fun LinearLayout.keyParams(ctx: Context, weight: Float) = lParams(0, ctx.dp(KeyHeight)) {
-        this.weight = weight
-        marginStart = ctx.dp(2)
-        marginEnd = ctx.dp(2)
-    }
 
     private fun longPressViews(
         ctx: Context,
@@ -778,7 +845,12 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
                     else -> R.string.reset_all_long_press_message
                 },
             )
-            .setPositiveButton(android.R.string.ok) { _, _ -> change(scroll = true) { lists = KeyLists.Empty; ScrollListsCard.resetAll() } }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                change(cards = true) {
+                    lists = lists.cleared()
+                    KEYLESS.forEach { it.resetAll() }
+                }
+            }
             .setNegativeButton(android.R.string.cancel, null)
             .owned()
     }
@@ -787,6 +859,29 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         // kept past the page: the user leaves to try the keys and comes back to undo
         private var undo: Step? = null
 
+        private object Scroll : KeylessCard(ScrollListsCard.PAGE, ScrollListsCard.ROW, R.string.scroll_lists, ScrollListsCard.GLYPH_ROWS) {
+            override fun badge(card: ChoiceCard) = ScrollListsCard.badge(card)
+            override fun entries(ctx: Context) = ScrollListsCard.entries(ctx)
+            override fun edited() = ScrollListsCard.edited()
+            override fun resetAll() = ScrollListsCard.resetAll()
+            override fun view(f: PopupOverridesFragment, ctx: Context) = f.scrollCard().view(ctx)
+        }
+
+        private object Pet : KeylessCard(PetActionsCard.PAGE, PetActionsCard.ROW, R.string.pet_actions, PetActionsCard.GLYPH_ROWS) {
+            override fun badge(card: ChoiceCard) = PetActionsCard.badge(card)
+            override fun entries(ctx: Context) = PetActionsCard.entries(ctx)
+            override fun edited() = PetActionsCard.edited()
+            override fun resetAll() = PetActionsCard.resetAll()
+            override fun view(f: PopupOverridesFragment, ctx: Context) = f.petCard().view(ctx)
+        }
+
+        private val KEYLESS = listOf(Scroll, Pet)
+
+        // the scroll lists' card always just before the function keys', the pet's last
+        private fun placed(pages: List<KeyShortcutPages.Page>) = pages.dropLast(1) + Scroll.page + pages.last() + Pet.page
+
+        private fun keyless(page: KeyShortcutPages.Page): KeylessCard? = KEYLESS.firstOrNull { it.page === page }
+
         // ↶ and ⋮'s 全部恢复默认 have no View
         private const val BOARD = "view:keys/board/"
         private const val PRESETS = "view:keys/presets"
@@ -794,7 +889,10 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         private const val MULTI = "view:keys/multi"
 
         override fun searchEntries(context: Context): List<PageEntry> =
-            (KeyShortcutPages.all.dropLast(1) + ScrollListsCard.PAGE + KeyShortcutPages.Function).map { PageEntry(context.getString(pageTitle(it)), BOARD + it.form) } + ScrollListsCard.entries(context) + listOf(
+            placed(KeyShortcutPages.all).map { PageEntry(context.getString(pageTitle(it)), BOARD + it.form) } +
+                // its tab only while it is added: the result says so where it is not
+                PageEntry(context.getString(R.string.im_stroke), BOARD + KeyShortcutPages.LAYOUT + KeyNames.STROKE, im = InputMethodCatalog.STROKE) +
+                KEYLESS.flatMap { it.entries(context) } + listOf(
                 PageEntry(context.getString(R.string.swipe_presets), PRESETS),
                 PageEntry(context.getString(R.string.swipe_flip_all), FLIP),
                 PageEntry(context.getString(R.string.swipe_multi_select), MULTI),
@@ -828,12 +926,12 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
             KeyShortcutPreset.ZHUYIN_FULL -> R.string.shortcut_page_zyfull
             KeyShortcutPreset.NUMBER -> R.string.shortcut_page_number
             KeyShortcuts.FUNCTION -> R.string.shortcut_page_function
-            ScrollListsCard.FORM -> R.string.scroll_lists
-            else -> error("no title for the shortcut page ${page.form}")
+            else -> KEYLESS.firstOrNull { it.page.form == page.form }?.title ?: error("no title for the shortcut page ${page.form}")
         }
 
         internal const val KEY_CARD_PAD_DP = 12
         private const val FUNCTION_MIN_DP = 64
+
         private val FUNCTION_COLUMNS = listOf(4, 3)
 
         private const val OPAQUE = 255
@@ -852,6 +950,15 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
             "retype" to R.string.fn_key_retype, "zero" to R.string.fn_key_zero, "separator" to R.string.fn_key_separator,
         )
     }
+}
+
+/** A card of no keys: its own view, glyph, badge and search rows, no 多选; each new one a row of the fragment's KEYLESS. */
+private abstract class KeylessCard(val page: KeyShortcutPages.Page, val row: String, @StringRes val title: Int, val glyphRows: Int) {
+    abstract fun badge(card: ChoiceCard)
+    abstract fun entries(ctx: Context): List<PageEntry>
+    abstract fun edited(): Int
+    abstract fun resetAll()
+    abstract fun view(f: PopupOverridesFragment, ctx: Context): View
 }
 
 /** 按键字符和快捷键's 滑动列 card, a row a category, and each one's editor; [changed] redraws the page. */

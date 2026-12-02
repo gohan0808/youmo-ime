@@ -72,11 +72,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
 
     companion object : EssentialWindow.Key {
         /**
-         * Quick input types letters, which the zhuyin keyboards send none of (a symbol's own code); null
-         * where [keyboard] types them itself.
+         * Quick input types letters, which the zhuyin and stroke keyboards send none of (a symbol's own code) and
+         * 乱序17's but 17 of; null where [keyboard] types them itself.
          */
         fun quickInputStandIn(keyboard: String): String? = when (keyboard) {
-            ZhuyinKeyboard.NameNine, ZhuyinKeyboard.NameFull -> TextKeyboard.Name
+            ZhuyinKeyboard.NameNine, ZhuyinKeyboard.NameFull, StrokeKeyboard.Name, TextKeyboard.NameLuan17 -> TextKeyboard.Name
             else -> null
         }
 
@@ -124,6 +124,10 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private var currentKeyboardName = ""
 
     fun filtersStrokes(): Boolean = keyboards[currentKeyboardName]?.strokesDrawn == true
+
+    fun backspaceOnTop(): Boolean = keyboards[currentKeyboardName]?.backspaceOnTop == true
+
+    fun writes(): Boolean = keyboards[currentKeyboardName]?.writes == true
     private var lastSymbolType: String by AppPrefs.getInstance().internal.lastSymbolLayout
 
     private val service by manager.inputMethodService()
@@ -279,6 +283,9 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private fun stripHidden() = syllablesOwned(stripOwned, KawaiiBarComponent.showsStrip(spaceKeys.current?.uniqueName))
 
     val lettersShown get() = KeyboardNames.base(currentKeyboardName) == TextKeyboard.Name
+
+    // not letters (split and one-handed place it as the nine keys), yet its characters typed one by one are offered as a word
+    val wordKeysShown get() = lettersShown || KeyboardNames.base(currentKeyboardName) == StrokeKeyboard.Name
 
     var onLayoutShown: (() -> Unit)? = null
 
@@ -502,6 +509,7 @@ internal fun keyboardMakers(contextOf: () -> Context, themeOf: () -> Theme): Map
     }
     return mapOf(
         TextKeyboard.Name to { c: String? -> TextKeyboard(contextOf(), themeOf(), c) },
+        TextKeyboard.NameLuan17 to { _: String? -> TextKeyboard(contextOf(), themeOf(), board = TextKeyboard.LUAN17) },
         T9Keyboard.Name to { c: String? -> nineKeys(english = false, c) },
         T9Keyboard.EnglishName to { c: String? -> nineKeys(english = true, c) },
         GroupedKeyboard.Name14 to { c: String? -> GroupedKeyboard(contextOf(), themeOf(), ownGroups = true, custom = c) },
@@ -515,6 +523,7 @@ internal fun keyboardMakers(contextOf: () -> Context, themeOf: () -> Theme): Map
         T9Keyboard.ShuangpinPlainName to { c: String? -> T9Keyboard(contextOf(), themeOf(), shuangpin = true, semicolon = false, custom = c) },
         ZhuyinKeyboard.NameNine to { _: String? -> ZhuyinKeyboard(contextOf(), themeOf(), nine = true) },
         ZhuyinKeyboard.NameFull to { _: String? -> ZhuyinKeyboard(contextOf(), themeOf(), nine = false) },
+        StrokeKeyboard.Name to { _: String? -> StrokeKeyboard(contextOf(), themeOf()) },
         *NumberPad.entries.map { pad -> pad.layout to { c: String? -> NumberKeyboard(contextOf(), themeOf(), pad, c) } }.toTypedArray(),
     )
 }
@@ -534,9 +543,11 @@ internal fun nameOf(layout: ImKeyboards.Layout, scheme: ShuangpinScheme = Shuang
     ImKeyboards.Layout.SHUANGPIN18 -> if (scheme.types(';')) GroupedKeyboard.Name18 else GroupedKeyboard.Name18Plain
     ImKeyboards.Layout.SHUANGPIN14 -> GroupedKeyboard.NameShuangpin14
     ImKeyboards.Layout.SHUANGPIN_NINE -> if (scheme.types(';')) T9Keyboard.ShuangpinName else T9Keyboard.ShuangpinPlainName
+    ImKeyboards.Layout.SHUANGPIN17 -> TextKeyboard.NameLuan17
     ImKeyboards.Layout.ZHUYIN_NINE -> ZhuyinKeyboard.NameNine
     ImKeyboards.Layout.ZHUYIN_FULL -> ZhuyinKeyboard.NameFull
     ImKeyboards.Layout.ENGLISH_NINE -> T9Keyboard.EnglishName
+    ImKeyboards.Layout.STROKE -> StrokeKeyboard.Name
 }
 
 /**

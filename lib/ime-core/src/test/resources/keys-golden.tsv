@@ -333,6 +333,106 @@ fn/lang	shuangpin-18-ms	default	-	-	-	-
 fn/lang	shuangpin-18-ms	zh	-	-	-	-
 fn/return	shuangpin-18-ms	default	-	-	-	-
 fn/return	shuangpin-18-ms	zh	-	-	-	-
+luan17/h	shuangpin-luan17	default	| / H	/	s:/	-
+luan17/h	shuangpin-luan17	zh	| / H	/	s:/	-
+luan17/h	shuangpin-luan17	shift	| / H	/	s:/	-
+luan17/h	shuangpin-luan17	roots	| / H	/	s:/	-
+luan17/s	shuangpin-luan17	default	| * S ß ś š ş	*	s:*	-
+luan17/s	shuangpin-luan17	zh	| * S ß ś š ş	*	s:*	-
+luan17/s	shuangpin-luan17	shift	| * S ß ś š ş	*	s:*	-
+luan17/s	shuangpin-luan17	roots	| * S ß ś š ş	*	s:*	-
+luan17/z	shuangpin-luan17	default	| ' Z ` ž ź ż	'	s:'	i:undo
+luan17/z	shuangpin-luan17	zh	| ‘ Z ` ž ź ż	‘	s:‘	i:undo
+luan17/z	shuangpin-luan17	shift	| ' Z ` ž ź ż	'	s:'	i:undo
+luan17/z	shuangpin-luan17	roots	| ' Z ` ž ź ż	'	s:'	i:undo
+luan17/b	shuangpin-luan17	default	| ! B ¡	!	s:!	-
+luan17/b	shuangpin-luan17	zh	| ！ B ¡	！	s:！	-
+luan17/b	shuangpin-luan17	shift	| ! B ¡	!	s:!	-
+luan17/b	shuangpin-luan17	roots	| ! B ¡	!	s:!	-
+luan17/x	shuangpin-luan17	default	| : X ×	:	s::	i:content-cut
+luan17/x	shuangpin-luan17	zh	| ： X ×	：	s:：	i:content-cut
+luan17/x	shuangpin-luan17	shift	| : X ×	:	s::	i:content-cut
+luan17/x	shuangpin-luan17	roots	| : X ×	:	s::	i:content-cut
+luan17/m	shuangpin-luan17	default	| \ M	\	s:\	-
+luan17/m	shuangpin-luan17	zh	| 、 M	、	s:、	-
+luan17/m	shuangpin-luan17	shift	| \ M	\	s:\	-
+luan17/m	shuangpin-luan17	roots	| \ M	\	s:\	-
+luan17/l	shuangpin-luan17	default	| ) L ] } ł ;	)	s:)	-
+luan17/l	shuangpin-luan17	zh	| ） L 】 } ł ；	）	s:）	-
+luan17/l	shuangpin-luan17	shift	| ) L ] } ł ;	)	s:)	-
+luan17/l	shuangpin-luan17	roots	| ) L ] } ł ;	)	s:)	-
+luan17/d	shuangpin-luan17	default	| + D ð U	+	s:+	-
+luan17/d	shuangpin-luan17	zh	| + D ð U	+	s:+	-
+luan17/d	shuangpin-luan17	shift	| + D ð U	+	s:+	-
+luan17/d	shuangpin-luan17	roots	| + D ð U	+	s:+	-
+luan17/y	shuangpin-luan17	default	| 6 Y ÿ ұ ү ӯ ў	6	s:6	i:redo
+luan17/y	shuangpin-luan17	zh	| 6 Y ÿ ұ ү ӯ ў	6	s:6	i:redo
+luan17/y	shuangpin-luan17	shift	| 6 Y ÿ ұ ү ӯ ў	6	s:6	i:redo
+luan17/y	shuangpin-luan17	roots	| 6 Y ÿ ұ ү ӯ ў	6	s:6	i:redo
+luan17/w	shuangpin-luan17	default	| 2 W	2	s:2	-
+luan17/w	shuangpin-luan17	zh	| 2 W	2	s:2	-
+luan17/w	shuangpin-luan17	shift	| 2 W	2	s:2	-
+luan17/w	shuangpin-luan17	roots	| 2 W	2	s:2	-
+luan17/j	shuangpin-luan17	default	| # J	#	s:#	-
+luan17/j	shuangpin-luan17	zh	| # J	#	s:#	-
+luan17/j	shuangpin-luan17	shift	| # J	#	s:#	-
+luan17/j	shuangpin-luan17	roots	| # J	#	s:#	-
+luan17/n	shuangpin-luan17	default	| ~ N ñ ń	~	s:~	-
+luan17/n	shuangpin-luan17	zh	| ～ N ñ ń	～	s:～	-
+luan17/n	shuangpin-luan17	shift	| ~ N ñ ń	~	s:~	-
+luan17/n	shuangpin-luan17	roots	| ~ N ñ ń	~	s:~	-
+luan17/c	shuangpin-luan17	default	| " C ç ć č	"	s:"	i:content-copy
+luan17/c	shuangpin-luan17	zh	| “ C ç ć č	“	s:“	i:content-copy
+luan17/c	shuangpin-luan17	shift	| " C ç ć č	"	s:"	i:content-copy
+luan17/c	shuangpin-luan17	roots	| " C ç ć č	"	s:"	i:content-copy
+luan17/q	shuangpin-luan17	default	| 1 Q	1	s:1	-
+luan17/q	shuangpin-luan17	zh	| 1 Q	1	s:1	-
+luan17/q	shuangpin-luan17	shift	| 1 Q	1	s:1	-
+luan17/q	shuangpin-luan17	roots	| 1 Q	1	s:1	-
+luan17/g	shuangpin-luan17	default	| = G ğ	=	s:=	-
+luan17/g	shuangpin-luan17	zh	| = G ğ	=	s:=	-
+luan17/g	shuangpin-luan17	shift	| = G ğ	=	s:=	-
+luan17/g	shuangpin-luan17	roots	| = G ğ	=	s:=	-
+luan17/f	shuangpin-luan17	default	| - F	-	s:-	-
+luan17/f	shuangpin-luan17	zh	| - F	-	s:-	-
+luan17/f	shuangpin-luan17	shift	| - F	-	s:-	-
+luan17/f	shuangpin-luan17	roots	| - F	-	s:-	-
+luan17/t	shuangpin-luan17	default	| 5 T	5	s:5	-
+luan17/t	shuangpin-luan17	zh	| 5 T	5	s:5	-
+luan17/t	shuangpin-luan17	shift	| 5 T	5	s:5	-
+luan17/t	shuangpin-luan17	roots	| 5 T	5	s:5	-
+fn/backspace	shuangpin-luan17	default	-	-	i:delete-sweep	i:restore
+fn/backspace	shuangpin-luan17	zh	-	-	i:delete-sweep	i:restore
+fn/backspace	shuangpin-luan17	shift	-	-	i:delete-sweep	i:restore
+fn/backspace	shuangpin-luan17	roots	-	-	i:delete-sweep	i:restore
+fn/symbols	shuangpin-luan17	default	-	-	-	-
+fn/symbols	shuangpin-luan17	zh	-	-	-	-
+fn/symbols	shuangpin-luan17	shift	-	-	-	-
+fn/symbols	shuangpin-luan17	roots	-	-	-	-
+fn/numbers	shuangpin-luan17	default	-	-	-	-
+fn/numbers	shuangpin-luan17	zh	-	-	-	-
+fn/numbers	shuangpin-luan17	shift	-	-	-	-
+fn/numbers	shuangpin-luan17	roots	-	-	-	-
+fn/comma	shuangpin-luan17	default	| . ? ! : ; " ' ( ) ~	.	-	-
+fn/comma	shuangpin-luan17	zh	| 。 ？ ！ ： ； “ ‘ （ ） ～	。	-	-
+fn/comma	shuangpin-luan17	shift	| . ? ! : ; " ' ( ) ~	.	-	-
+fn/comma	shuangpin-luan17	roots	| . ? ! : ; " ' ( ) ~	.	-	-
+fn/space	shuangpin-luan17	default	-	-	i:cursor-move	-
+fn/space	shuangpin-luan17	zh	-	-	i:cursor-move	-
+fn/space	shuangpin-luan17	shift	-	-	i:cursor-move	-
+fn/space	shuangpin-luan17	roots	-	-	i:cursor-move	-
+fn/period	shuangpin-luan17	default	| , ? ! : ; _ % $ ^ &	,	-	-
+fn/period	shuangpin-luan17	zh	| ， ？ ！ ： ； —— % $ …… &	，	-	-
+fn/period	shuangpin-luan17	shift	| , ? ! : ; _ % $ ^ &	,	-	-
+fn/period	shuangpin-luan17	roots	| , ? ! : ; _ % $ ^ &	,	-	-
+fn/lang	shuangpin-luan17	default	-	-	-	-
+fn/lang	shuangpin-luan17	zh	-	-	-	-
+fn/lang	shuangpin-luan17	shift	-	-	-	-
+fn/lang	shuangpin-luan17	roots	-	-	-	-
+fn/return	shuangpin-luan17	default	-	-	-	-
+fn/return	shuangpin-luan17	zh	-	-	-	-
+fn/return	shuangpin-luan17	shift	-	-	-	-
+fn/return	shuangpin-luan17	roots	-	-	-	-
 zyfull/1	zhuyin-full	default	-	-	-	-
 zyfull/1	zhuyin-full	zh	-	-	-	-
 zyfull/2	zhuyin-full	default	-	-	-	-
@@ -511,6 +611,40 @@ num/0	number	default	-	-	-	-
 num/0	number	zh	-	-	-	-
 fn/return	number	default	-	-	-	-
 fn/return	number	zh	-	-	-	-
+stroke/1	stroke	default	1# | ^ : ; ~ . - @ \ "	1#	s:1	-
+stroke/1	stroke	zh	1# | …… ： ； ～ 。 - @ 、 “	1#	s:1	-
+stroke/2	stroke	default	A B C 2# a b c | @ ! "	2#	s:2	i:content-copy
+stroke/2	stroke	zh	A B C 2# a b c | @ ！ “	2#	s:2	i:content-copy
+stroke/3	stroke	default	D E F 3# d e f | + -	3#	s:3	-
+stroke/3	stroke	zh	D E F 3# d e f | + -	3#	s:3	-
+fn/backspace	stroke	default	-	-	i:delete-sweep	i:restore
+fn/backspace	stroke	zh	-	-	i:delete-sweep	i:restore
+stroke/4	stroke	default	G H I 4# g h i | = /	4#	s:4	-
+stroke/4	stroke	zh	G H I 4# g h i | = /	4#	s:4	-
+stroke/5	stroke	default	J K L 5# j k l | # ( )	5#	s:5	-
+stroke/5	stroke	zh	J K L 5# j k l | # （ ）	5#	s:5	-
+stroke/6	stroke	default	M N O 6# m n o | \ ~	6#	s:6	-
+stroke/6	stroke	zh	M N O 6# m n o | 、 ～	6#	s:6	-
+fn/retype	stroke	default	-	-	-	-
+fn/retype	stroke	zh	-	-	-	-
+stroke/7	stroke	default	P Q R S 7# p q r s | *	7#	s:7	-
+stroke/7	stroke	zh	P Q R S 7# p q r s | *	7#	s:7	-
+stroke/8	stroke	default	T U V 8# t u v | ?	8#	s:8	i:content-paste
+stroke/8	stroke	zh	T U V 8# t u v | ？	8#	s:8	i:content-paste
+stroke/9	stroke	default	W X Y Z 9# w x y z | : '	9#	s:9	i:undo
+stroke/9	stroke	zh	W X Y Z 9# w x y z | ： ‘	9#	s:9	i:undo
+stroke/0	stroke	default	-	-	-	-
+stroke/0	stroke	zh	-	-	-	-
+fn/symbols	stroke	default	-	-	-	-
+fn/symbols	stroke	zh	-	-	-	-
+fn/numbers	stroke	default	-	-	-	-
+fn/numbers	stroke	zh	-	-	-	-
+fn/space	stroke	default	-	-	i:cursor-move	-
+fn/space	stroke	zh	-	-	i:cursor-move	-
+fn/lang	stroke	default	-	-	-	-
+fn/lang	stroke	zh	-	-	-	-
+fn/return	stroke	default	-	-	-	-
+fn/return	stroke	zh	-	-	-	-
 fn/numbers	symbols	default	-	-	-	-
 fn/numbers	symbols	zh	-	-	-	-
 fn/space	symbols	default	-	-	i:cursor-move	-

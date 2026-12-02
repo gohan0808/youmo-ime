@@ -56,6 +56,7 @@ object LayoutTexts {
         "held-letters" to R.string.layout_finding_held_letters,
         "held-popups" to R.string.layout_finding_held_popups,
         "gap-look" to R.string.layout_finding_gap_look,
+        "backspace-top" to R.string.layout_finding_backspace_top,
         "pad-lacks" to R.string.layout_finding_pad_lacks,
         "pad-letters" to R.string.layout_finding_pad_letters,
         "bottom-left" to R.string.layout_finding_bottom_left,
@@ -135,9 +136,11 @@ object LayoutTexts {
         "qwerty" -> ctx.getString(R.string.shortcut_page_full)
         "k14" -> ctx.getString(R.string.shortcut_page_g14)
         "k18" -> ctx.getString(R.string.shortcut_page_g18)
+        "luan17" -> ctx.getString(R.string.shuangpin_luan17)
         "nine" -> ctx.getString(R.string.shortcut_page_nine)
         "zhuyin" -> ctx.getString(R.string.shortcut_page_zyfull)
         "zhuyin-nine" -> ctx.getString(R.string.shortcut_page_zy9)
+        "stroke" -> ctx.getString(R.string.im_stroke)
         "number" -> ctx.getString(R.string.layout_section_number)
         "symbols" -> ctx.getString(R.string.layout_section_symbols)
         "emoji" -> ctx.getString(R.string.layout_board_emoji)

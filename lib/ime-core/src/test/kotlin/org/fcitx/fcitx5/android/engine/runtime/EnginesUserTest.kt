@@ -6,7 +6,6 @@ package org.fcitx.fcitx5.android.engine.runtime
 
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.assertRows
-import org.fcitx.fcitx5.android.engine.learn.LearnRecord.Commit
 import org.fcitx.fcitx5.android.engine.learn.control.LearningOp
 import org.fcitx.fcitx5.android.engine.learn.control.LearningResult
 import org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters
@@ -168,35 +167,14 @@ class EnginesUserTest : EnginesFixture() {
         }
     }
 
+    // an English made after another keyboard's context: the text there is unknown, so its first word starts no sentence
     @Test
-    fun englishOffersNoNextWordInASearchField() {
+    fun englishMadeAfterAnotherKeyboardsContextStartsNoSentence() {
         Engines(::load, MemoryFiles(), warmUps = inPlace).use { engines ->
-            fun afterThe(flags: Int): List<String> {
-                engines.onEvent(InputMethodCatalog.ENGLISH, EngineEvent.RESET, 0)
-                engines.context(InputMethodCatalog.ENGLISH, "", learnFlags = flags)
-                engines.type(InputMethodCatalog.ENGLISH, "the")
-                return engines.onEvent(InputMethodCatalog.ENGLISH, EngineEvent.CHAR, ' '.code).candidates
-            }
-            repeat(3) {
-                afterThe(0)
-                engines.type(InputMethodCatalog.ENGLISH, "youmo")
-                engines.onEvent(InputMethodCatalog.ENGLISH, EngineEvent.CHAR, ' '.code)
-            }
-            assertTrue("youmo" in afterThe(0))
-            assertEquals(emptyList<String>(), afterThe(Commit.NO_PREDICT))
-        }
-    }
-
-    // a word after the text there is no sentence's start, and no next word shown
-    @Test
-    fun englishMadeAfterASearchFieldsContextTakesItsFlagsAlone() {
-        Engines(::load, null, warmUps = inPlace).use { engines ->
             engines.onEvent(InputMethodCatalog.PINYIN, EngineEvent.RESET, 0)
-            engines.context(InputMethodCatalog.PINYIN, "abc ", learnFlags = Commit.NO_PREDICT)
+            engines.context(InputMethodCatalog.PINYIN, "abc ")
             engines.type(InputMethodCatalog.ENGLISH, "the")
-            val space = engines.onEvent(InputMethodCatalog.ENGLISH, EngineEvent.CHAR, ' '.code)
-            assertEquals("the ", space.commit)
-            assertEquals(emptyList<String>(), space.candidates)
+            assertEquals("the ", engines.onEvent(InputMethodCatalog.ENGLISH, EngineEvent.CHAR, ' '.code).commit)
         }
     }
 }

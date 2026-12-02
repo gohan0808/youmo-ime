@@ -19,6 +19,8 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyboardStyle
 import org.fcitx.fcitx5.android.input.voice.VoiceFeature
 import org.fcitx.fcitx5.android.input.voice.VoicePolishStream
 import org.fcitx.fcitx5.android.input.voice.VoicePolishTags
+import org.fcitx.fcitx5.android.input.voice.VoiceWriting
+import org.fcitx.fcitx5.android.input.voice.funasr.FunNotice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -512,5 +514,41 @@ class VoiceTapUatTest : VoiceTapUat() {
         assertEquals("你好", text())
         assertFalse(talking)
         assertEquals(1, voice.closes)
+    }
+
+    // the tapped card as the held one: 加载中 till the models are in; a notice stays over a later 正在听
+    @Test
+    @Uat("VO-65")
+    fun theTappedCardSaysLoadingTillTheModelsAreInAndKeepsANotice() {
+        voice.warm = false
+        allowMicrophone()
+        h.start()
+        tapMic()
+        voice.loading()
+        voice.on()
+        h.advance(16)
+        assertTrue(shown().toString(), string(R.string.voice_hold_loading) in shown())
+        assertFalse(shown().toString(), string(R.string.voice_hold_listening) in shown())
+        voice.loaded()
+        h.advance(16)
+        assertTrue(shown().toString(), string(R.string.voice_hold_listening) in shown())
+        voice.notice(FunNotice.HOT)
+        voice.silent()
+        h.advance(16)
+        assertTrue(shown().toString(), string(R.string.voice_fun_hot) in shown())
+    }
+
+    // 语音写法's rules as the listener hands them over with the models, read off the main thread there
+    @Test
+    @Uat("VO-72")
+    fun whatIsSaidIsWrittenByTheRulesTheListenerHandedOver() {
+        allowMicrophone()
+        h.start()
+        tapMic()
+        h.advance(16)
+        voice.events.loaded(VoiceWriting(false, listOf(VoiceWriting.Rule("微信", "WeChat"))))
+        voice.said += "发微信"
+        tapMic()
+        assertEquals("发WeChat", text())
     }
 }

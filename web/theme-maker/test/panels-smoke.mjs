@@ -292,6 +292,20 @@ async function main() {
     const help = await js(`document.getElementById('help-panel').open ? [...document.querySelectorAll('#help-panel a')].map((a) => a.href).join(' ') : ''`);
     check(/docs\/theme-maker\.md/.test(help) && /docs\/theme-format\.md/.test(help), 'help: open with its links: ' + help);
     await js(`document.getElementById('help-panel').close()`);
+    // 打开 .layout… filters by no type: a video picked there is refused by its size, only its start read
+    await js(`(() => {
+      document.getElementById('toast').textContent = '';
+      window.__readMost = 0; const r = window.__arrayBuffer = Blob.prototype.arrayBuffer;
+      Blob.prototype.arrayBuffer = function () { window.__readMost = Math.max(window.__readMost, this.size); return r.call(this); };
+      const inp = document.getElementById('layout-input');
+      inp.click = function () { const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array((64 << 20) + 1)], 'video.mp4')); this.files = dt.files; this.onchange(); };
+      const s = document.getElementById('env-board'); s.value = '@open'; s.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    let bigLayout = '';
+    for (let i = 0; i < 100 && !(bigLayout = await js(`document.getElementById('toast').textContent`)); i++) await wait(100);
+    const readMost = await js(`(() => { Blob.prototype.arrayBuffer = window.__arrayBuffer; return window.__readMost; })()`);
+    const layoutMax = await js(`globalThis['youmo-engine'].YoumoEngine.layoutFormat().limits.bytes`);
+    check(bigLayout === '打不开这个布局：文件 ' + ((64 << 20) + 1) + ' 字节，布局最大 64 KB' && readMost === layoutMax + 1, '打开 .layout… a video: refused by its size, not read whole: ' + bigLayout + ' ' + readMost);
     const k17 = readFileSync(new URL('../examples/layouts/k17.layout', import.meta.url), 'utf8');
     await js(`(() => {
       for (const id of ['env-bar', 'env-show', 'env-sheet']) { const s = document.getElementById(id); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -415,6 +429,49 @@ async function main() {
     check(/^打不开这个文件：/.test(theme.said) && !/皮肤/.test(theme.said), 'a broken .theme: the theme\'s own words: ' + theme.said);
     const cang = await drop('lotus.cskin', skins['lotus.cskin']);
     check(cang.said === '打不开这个文件：仓输入法的皮肤 暂不支持导入', '.cskin: ' + cang.said);
+
+    // 文件 › 打开文件… filters by no type (Android greys out a .theme otherwise): the file is checked once picked
+    const pickOpen = async (name, bytesExpr) => {
+      await js(`document.getElementById('toast').textContent = ''`);
+      await js(`(() => {
+        const input = document.getElementById('open-input');
+        const f = new File([${bytesExpr}], ${JSON.stringify(name)});
+        input.click = () => { const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.onchange(); };
+      })()`);
+      await js(`document.querySelector('#file-menu [data-act=open]').click()`);
+      let said = '';
+      for (let i = 0; i < 300 && !(said = await js(`document.getElementById('toast').textContent`)); i++) await wait(100);
+      await wait(300);
+      return said;
+    };
+    const filtered = await js(`[...document.querySelectorAll('input[type=file]')].filter((i) => i.hasAttribute('accept')).map((i) => i.id).join()`);
+    check(filtered === 'image-input', 'only the picture picker filters by type: ' + filtered);
+    const exported = await pickOpen('微信输入法_.theme', 'window.__blob');
+    check(/^带自定义布局：qwerty/.test(exported) && /<theme /.test(await source()), 'a .theme picked through 打开文件…: opened: ' + exported);
+    const photo = await pickOpen('photo.png', 'new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])');
+    check(photo === '打不开这个文件：这不是主题文件（.theme 或 theme.xml）', 'a picture picked through 打开文件…: refused in words: ' + photo);
+    // a file past what can be opened is refused by its size, never read
+    await js(`(() => { window.__reads = 0; const r = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = function () { window.__reads++; return r.call(this); }; })()`);
+    const video = await pickOpen('video.mp4', 'new Uint8Array((64 << 20) + 1)');
+    check(video === '打不开这个文件：文件太大或文件太多，超过了 App 的限制' && await js(`window.__reads`) === 0, 'a video picked through 打开文件…: refused unread: ' + video + ' ' + await js(`window.__reads`));
+    const pickAny = async (tab, button, name, bytesExpr) => {
+      await js(`document.getElementById('toast').textContent = ''`);
+      await js(`document.querySelector('#tabs [data-tab=${tab}]').click()`);
+      await wait(300);
+      await js(`(() => {
+        const input = document.getElementById('any-input');
+        const f = new File([${bytesExpr}], ${JSON.stringify(name)});
+        input.click = () => { const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.onchange(); };
+        [...document.querySelectorAll('#edit .tab:not([hidden]) button')].find((b) => b.textContent === ${JSON.stringify(button)}).click();
+      })()`);
+      let said = '';
+      for (let i = 0; i < 50 && !(said = await js(`document.getElementById('toast').textContent`)); i++) await wait(100);
+      return said;
+    };
+    const font = await pickAny('text', '上传字体…', 'big.ttf', 'new Uint8Array(' + ((32 << 20) + 1) + ')');
+    check(font === 'big.ttf 用不了：文件太大，超过了 App 的限制' && await js(`window.__reads`) === 0, '上传字体… a file past a theme file\'s bytes: refused unread: ' + font);
+    const sound = await pickAny('sounds', '选文件…', 'photo.png', 'new Uint8Array([0x89, 0x50, 0x4e, 0x47])');
+    check(sound === 'photo.png 用不了：只能用 .ogg、.wav 或 .mp3' && await js(`window.__reads`) === 0, '按键音 选文件… a picture: refused by its name, unread: ' + sound);
 
     // a draft restored through the page's own selects: a select id wrong threw inside the restore, and the page offered
     // to drop the draft instead

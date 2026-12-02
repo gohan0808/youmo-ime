@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.engine.runtime
 
+import org.fcitx.fcitx5.android.assertRows
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.data.DataFormatException
 import org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters
@@ -56,7 +57,7 @@ class EnginesWarmUpTest : EnginesFixture() {
         assertEquals(
             listOf(
                 listOf(WarmUp.PINYIN_WORDS, WarmUp.LATIN_KEYS, WarmUp.CHAR_SYLLABLES, WarmUp.EMOJI),
-                listOf(WarmUp.PINYIN_WORDS, WarmUp.LATIN_KEYS, WarmUp.CHAR_SYLLABLES, WarmUp.CHAIZI, WarmUp.CHAR_READINGS),
+                listOf(WarmUp.PINYIN_WORDS, WarmUp.LATIN_KEYS, WarmUp.CHAR_SYLLABLES, WarmUp.CHAIZI, WarmUp.CHAIZI_KEYS, WarmUp.CHAR_READINGS),
             ),
             handed(),
         )
@@ -83,6 +84,113 @@ class EnginesWarmUpTest : EnginesFixture() {
         assertFalse(WarmUp.LATIN_KEYS in handed().single())
     }
 
+    /** 拆字's tables of every grouped keyboard the input method types, before the first U: the nine keys by the user's letters; 乱序17 none. */
+    @Test
+    fun chaizisKeyedTablesAreBuiltForTheKeyboardsAFieldMayType() {
+        val own = listOf("abcd", "efgh", "ijkl", "mnop", "qrst", "uvwx", "yz")
+        val nine = NineKeyLetters.of(listOf("abc", "def", "ghi", "jkl", "mno", "pqrs", "tuvz", "wxy"))
+        val engines = Engines(::load, null, warmUps = warmUps).apply { settings = EngineSettings(nineKeys = nine, ownKeys = own) }
+        engines.context(InputMethodCatalog.PINYIN, "")
+        assertTrue(WarmUp.CHAIZI_KEYS in handed().single())
+        later.forEach { it.run() }
+        val assets = engines.assets
+        for (keys in listOf(nine, NineKeyLetters.G14, NineKeyLetters.G18, checkNotNull(NineKeyLetters.ownOf(own)))) assertTrue(keys.tag(), assets.keyedPartsBuilt(keys, null))
+        assertFalse(assets.keyedPartsBuilt(NineKeyLetters.STANDARD, null))
+        // the nine keys' Latin words by the user's letters too, in a full pinyin field
+        assertTrue(assets.latinWords.keyTrieBuilt(nine))
+        later.clear()
+        val sp = Engines(::load, null, warmUps = warmUps)
+        sp.context(InputMethodCatalog.SHUANGPIN, "")
+        later.forEach { it.run() }
+        val scheme = sp.settings.scheme
+        for (keys in listOf(NineKeyLetters.G18, NineKeyLetters.G14, NineKeyLetters.NINE_SP)) assertTrue(keys.tag(), sp.assets.keyedPartsBuilt(keys, scheme))
+        later.clear()
+        val luan = Engines(::load, null, warmUps = warmUps).apply { settings = EngineSettings(shuangpin = EngineSettings.LUAN17) }
+        luan.context(InputMethodCatalog.SHUANGPIN, "")
+        assertFalse(WarmUp.CHAIZI_KEYS in handed().single())
+        // off: none
+        later.clear()
+        val off = Engines(::load, null, warmUps = warmUps).apply { settings = EngineSettings(chaizi = false) }
+        off.context(InputMethodCatalog.PINYIN, "")
+        assertFalse(WarmUp.CHAIZI_KEYS in handed().single())
+    }
+
+    /** A table other schemes' pushed out is built again as the next field starts, not at the first U: it leaves the queue as its warm-up ends, not once seen built. */
+    @Test
+    fun aChaiziTableIsHandedAgainOnceItsWarmUpHasEndedHoweverItEnded() {
+        fun runAll() {
+            later.forEach { it.run() }
+            later.clear()
+        }
+        // the next full pinyin field start, with the default table not built
+        fun pinyinHandsItAgain(engines: Engines) {
+            assertFalse(engines.assets.keyedPartsBuilt(NineKeyLetters.STANDARD, null))
+            engines.settings = EngineSettings()
+            engines.context(InputMethodCatalog.PINYIN, "")
+            assertTrue(handed().toString(), handed().singleOrNull().orEmpty().contains(WarmUp.CHAIZI_KEYS))
+            runAll()
+            assertTrue(engines.assets.keyedPartsBuilt(NineKeyLetters.STANDARD, null))
+        }
+        assertRows(
+            "two schemes' tables pushed it out, each warm-up run before the next field start; one walk of the weights a warm-up" to {
+                later.clear()
+                val engines = Engines(::load, null, warmUps = warmUps)
+                engines.context(InputMethodCatalog.PINYIN, "")
+                runAll()
+                assertEquals(1, engines.assets.weightWalks.get())
+                // three tables each: nine past the eight kept
+                for (scheme in listOf(EngineSettings.ZIRANMA, EngineSettings.XIAOHE)) {
+                    engines.settings = EngineSettings(shuangpin = scheme)
+                    engines.context(InputMethodCatalog.SHUANGPIN, "")
+                    runAll()
+                }
+                pinyinHandsItAgain(engines)
+            },
+            "two schemes' warm-ups queued behind it pushed it out before pinyin's next field start" to {
+                later.clear()
+                val engines = Engines(::load, null, warmUps = warmUps)
+                engines.context(InputMethodCatalog.PINYIN, "")
+                for (scheme in listOf(EngineSettings.ZIRANMA, EngineSettings.XIAOHE)) {
+                    engines.settings = EngineSettings(shuangpin = scheme)
+                    engines.context(InputMethodCatalog.SHUANGPIN, "")
+                }
+                runAll()
+                pinyinHandsItAgain(engines)
+            },
+            "a step before it threw, so it never ran" to {
+                later.clear()
+                var fail = true
+                val engines = Engines({ path ->
+                    if (fail && path == InputMethodCatalog.PINYIN_DATA) {
+                        fail = false
+                        throw IOException(path)
+                    }
+                    load(path)
+                }, null, warmUps = warmUps)
+                engines.context(InputMethodCatalog.PINYIN, "")
+                runAll()
+                assertFalse(fail)
+                pinyinHandsItAgain(engines)
+            },
+        )
+    }
+
+    /** 双拼's 18, 14 and nine keys' tries found before the first key. */
+    @Test
+    fun shuangpinWarmsUpItsGroupedKeysLatinWords() {
+        val engines = Engines(::load, null, warmUps = warmUps)
+        engines.context(InputMethodCatalog.SHUANGPIN, "")
+        assertTrue(WarmUp.LATIN_KEYS in handed().single())
+        later.forEach { it.run() }
+        val latin = engines.assets.latinWords
+        for (keys in listOf(NineKeyLetters.G14, NineKeyLetters.G18, NineKeyLetters.NINE_SP)) assertTrue(keys.tag(), latin.keyTrieBuilt(keys))
+        // 乱序17's own keyboard types letters, never a keyed one's keys: none
+        later.clear()
+        val luan = Engines(::load, null, warmUps = warmUps).apply { settings = EngineSettings(shuangpin = EngineSettings.LUAN17) }
+        luan.context(InputMethodCatalog.SHUANGPIN, "")
+        assertFalse(WarmUp.LATIN_KEYS in handed().single())
+    }
+
     /** One who types only English neither waits for pinyin's data nor holds its word index; a table reads by them. */
     @Test
     fun aFieldStartedInEnglishReadsNoPinyinATableDoes() {
@@ -93,8 +201,10 @@ class EnginesWarmUpTest : EnginesFixture() {
         // a table ranks and learns by pinyin's words too (TableLanguage)
         engines.context(InputMethodCatalog.WUBI, "")
         assertEquals(1, later.size)
+        // 双拼 adds its keys' Latin words, which a table has not
         engines.context(InputMethodCatalog.SHUANGPIN, "")
-        assertEquals(1, later.size)
+        assertEquals(2, later.size)
+        assertTrue(WarmUp.LATIN_KEYS in handed().last())
     }
 
     /** What the settings turned off is not shown, so not read either. */

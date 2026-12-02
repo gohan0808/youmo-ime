@@ -25,7 +25,7 @@
   const KEY_LABEL = { backspace: '删除', enter: '回车', lang: '地球键' };
   const BOARD_LABEL = { Number: '数字键盘', Symbol: '符号面板' };
   const APP_BOARD_LABEL = {
-    qwerty: '全键盘', k14: '14 键', k18: '18 键', nine: '九键', zhuyin: '注音全键盘', 'zhuyin-nine': '注音九键', number: '数字键盘', symbols: '符号面板',
+    qwerty: '全键盘', k14: '14 键', k18: '18 键', nine: '九键', zhuyin: '注音全键盘', 'zhuyin-nine': '注音九键', stroke: '笔画', number: '数字键盘', symbols: '符号面板',
     emoji: '表情', emoticon: '颜文字', 'emoji-search': '表情搜索', 'expanded-side': '展开候选', 'number-row': '数字行',
   };
 
@@ -43,8 +43,8 @@
     enter: '没有回车：换不了行，也按不了发送、搜索',
     back: '没有返回键：回字母键盘要收起键盘再点输入框；数字输入框里一直是这块',
     'panel-back': '没有返回键：回字母键盘要收起键盘再点输入框',
-    lang: '没有地球键：换输入法要把空格键长按行为设成切换输入法',
-    'lang-no-space': '没有地球键：换输入法要把空格键长按行为设成切换输入法；也没有空格，空格长按也用不了',
+    lang: '没有地球键：换输入法要把长按空格设成切换输入法',
+    'lang-no-space': '没有地球键：换输入法要把长按空格设成切换输入法；也没有空格，空格长按也用不了',
     space: '没有空格键：打不出空格',
     shift: '没有 Shift：打不出大写',
     'nine-side': '没有九键左列的位置：左列不显示',
@@ -94,6 +94,7 @@
     'held-letters': ([key, board]) => key + ' 是' + boardName(board) + '的键，长按跟它走，不按这里写的字母；要用这些字母，给它起个自己的键名',
     'held-popups': ([board]) => '这里写的 popups= 不起作用，跟' + boardName(board) + '一样',
     'gap-look': () => '空位（gap）的 look=、class= 不起作用',
+    'backspace-top': () => 'backspace-top 只在展开候选右边那一列成立，这块键盘上一直不成立',
     // the full pad is every number field's, not one kind of field
     'pad-lacks': ([pad, keys]) => (pad === 'full'
       ? '数字键盘缺 ' + keys + '：数字框里打不出来（比如金额的负号、小数点）'

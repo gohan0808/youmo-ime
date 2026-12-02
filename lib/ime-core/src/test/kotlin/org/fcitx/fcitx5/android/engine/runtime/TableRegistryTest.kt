@@ -5,9 +5,12 @@
 package org.fcitx.fcitx5.android.engine.runtime
 
 import org.fcitx.fcitx5.android.Uat
+import org.fcitx.fcitx5.android.assertRows
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog.WUBI
+import org.fcitx.fcitx5.android.engine.data.CodeTable
 import org.fcitx.fcitx5.android.engine.learn.LearnLog
+import org.fcitx.fcitx5.android.engine.learn.LearnRecord
 import org.fcitx.fcitx5.android.engine.learn.control.LearningMenu
 import org.fcitx.fcitx5.android.engine.learn.control.LearningMenu.Row
 import org.fcitx.fcitx5.android.engine.learn.control.LearningOp
@@ -16,12 +19,18 @@ import org.fcitx.fcitx5.android.engine.platform.MemoryFiles
 import org.fcitx.fcitx5.android.engine.platform.UserFiles
 import org.fcitx.fcitx5.android.engine.platform.jvm.JvmFile
 import org.fcitx.fcitx5.android.engine.platform.jvm.JvmFiles
+import org.fcitx.fcitx5.android.engine.session.Action
 import org.fcitx.fcitx5.android.engine.session.Offer
 import org.fcitx.fcitx5.android.engine.table.TableOptions
+import org.fcitx.fcitx5.android.engine.table.TableSession
+import org.fcitx.fcitx5.android.engine.table.learning
+import org.fcitx.fcitx5.android.engine.table.type
 import org.fcitx.fcitx5.android.engine.user.DictionaryCompiler
 import org.fcitx.fcitx5.android.engine.user.DictionaryFile
+import org.fcitx.fcitx5.android.engine.user.WordLists
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -74,17 +83,153 @@ class TableRegistryTest : EnginesFixture() {
         assertTrue(shared.blocked("ao"))
     }
 
-    // 一二's vava is 七上八下's alone, which commits itself; 你好's wqvb the table has nothing under
+    private val cutShortTable = CodeTable.Builder().header("键码", "abcdefghijklmnopqrstuvwxy").header("码长", "4").rule("e2", "p11+p12+p21+p22")
+        .entry("wqiy", "你").entry("jjjj", "日").entry("wqj", "体").entry("vava", "七上八下").entry("vaaa", "一").entry("vaba", "二")
+        .build().toByteArray()
+
+    // 一二's vava is 七上八下's alone: the user's word joins it. 你日's wqjj cannot be typed, as wqj alone commits 体 first
     @Test
-    fun aWordWhoseCodeATableCommitsAloneIsToldWithThatWord() {
+    @Uat("TBL-12")
+    fun aWordAShorterLoneCodeCommitsFirstIsToldWithThatWord() {
+        wubiData = cutShortTable
         val now = Executor { it.run() }
         val assets = EngineAssets(::load, {}, null)
         val lexicon = UserLexicon(userDir = null, onError = {}, additions = { null }, assets = assets, dropSessions = {})
         val registry = TableRegistry(blobs = ::load, onError = {}, coding = now, assets = assets, lexicon = lexicon)
-        val wubi = WUBI
-        val words = listOf("一二", "你好", "一")
-        assertEquals(mapOf("一二" to "七上八下"), registry.sameCode(wubi, TableOptions.WUBI, words))
-        assertEquals(emptyMap<String, String>(), registry.sameCode(wubi, TableOptions.WUBI.copy(autoSelect = false), words))
+        val words = listOf("一二", "你日", "一")
+        assertEquals(mapOf("你日" to "体"), registry.sameCode(WUBI, TableOptions.WUBI, words))
+        assertEquals(emptyMap<String, String>(), registry.sameCode(WUBI, TableOptions.WUBI.copy(autoSelect = false), words))
+        // 体 blocked under wqj (or held back as rare): wqj shows nothing to commit, and 你日 is typed
+        assertEquals(emptyMap<String, String>(), registry.sameCode(WUBI, TableOptions.WUBI, words) { code, text -> code == "wqj" && text == "体" })
+    }
+
+    private fun toldOf(files: UserFiles) = Engines(::load, files, warmUps = inPlace).use { it.sameCodes(listOf("你日"), listOf(WUBI)) }
+
+    // through the engines, what the learning record holds: wqj then commits nothing itself, and 你日 is typed
+    @Test
+    @Uat("TBL-12")
+    fun aShorterCodeThatNoLongerCommitsItselfIsNoBar() {
+        wubiData = cutShortTable
+        assertRows(
+            "nothing learned: wqj commits 体" to { assertEquals(mapOf("你日" to listOf(WUBI to "体")), toldOf(MemoryFiles())) },
+            "体 blocked under wqj" to {
+                val files = MemoryFiles()
+                LearnLog(files.file(LearnLog.FILE)).apply {
+                    open()
+                    event { minute, _ -> LearnRecord.TableBlock(minute, WUBI, "wqj", "体", on = true) }
+                    close()
+                }
+                assertEquals(emptyMap<String, List<Pair<String, String>>>(), toldOf(files))
+            },
+            "a word remembered under wqj joins 体 there" to {
+                val files = MemoryFiles().apply { olderPhrases(this, "wqj" to "仁") }
+                assertEquals(emptyMap<String, List<Pair<String, String>>>(), toldOf(files))
+            },
+            "remembered there but blocked: 体 commits alone again" to {
+                val files = MemoryFiles().apply { olderPhrases(this, "wqj" to "仁") }
+                LearnLog(files.file(LearnLog.FILE)).apply {
+                    open()
+                    event { minute, _ -> LearnRecord.TableBlock(minute, WUBI, "wqj", "仁", on = true) }
+                    close()
+                }
+                assertEquals(mapOf("你日" to listOf(WUBI to "体")), toldOf(files))
+            },
+            "remembered there but a blocked word: 体 commits alone again" to {
+                val files = MemoryFiles().apply { olderPhrases(this, "wqj" to "仁人") }
+                val told = Engines(::load, files, warmUps = inPlace).use {
+                    assertTrue(it.blockWord("仁人", "ren ren"))
+                    it.sameCodes(listOf("你日"), listOf(WUBI))
+                }
+                assertEquals(mapOf("你日" to listOf(WUBI to "体")), told)
+            },
+        )
+    }
+
+    // a two-character word is three keys here: the user's 你日 is coded wqj, beside 体, so 你去日's wqjj is typed
+    @Test
+    @Uat("TBL-12")
+    fun aUsersWordUnderTheShorterCodeJoinsItsLoneWord() {
+        wubiData = CodeTable.Builder().header("键码", "abcdefghijklmnopqrstuvwxy").header("码长", "4")
+            .rule("e2", "p11+p12+p21").rule("e3", "p11+p21+p31+p32")
+            .entry("wqiy", "你").entry("jjjj", "日").entry("qaaa", "去").entry("wqj", "体")
+            .build().toByteArray()
+        val now = Executor { it.run() }
+        val assets = EngineAssets(::load, {}, null)
+        val lexicon = UserLexicon(userDir = null, onError = {}, additions = { null }, assets = assets, dropSessions = {})
+        val registry = TableRegistry(blobs = ::load, onError = {}, coding = now, assets = assets, lexicon = lexicon)
+        assertEquals(mapOf("你去日" to "体"), registry.sameCode(WUBI, TableOptions.WUBI, listOf("你去日")))
+        assertTrue(lexicon.addWord("你日", "ni ri"))
+        assertEquals(emptyMap<String, String>(), registry.sameCode(WUBI, TableOptions.WUBI, listOf("你去日")))
+    }
+
+    // what may join a code the table gives one entry: made and added words, not a dictionary's
+    @Test
+    fun theUsersOwnWordsAreTheMadeAndTheAddedOnes() {
+        val additions = Engines.Additions("", "d", indexes = indexDir(), dictionary = compiled(::load) { sequenceOf("你好 ni'hao 0") })
+        val now = Executor { it.run() }
+        val assets = EngineAssets(::load, {}, null)
+        val lexicon = UserLexicon(userDir = null, onError = {}, additions = { additions }, assets = assets, dropSessions = {})
+        val registry = wired(now, assets, lexicon)
+        val shared = registry.shared(registry.table(WUBI), WUBI)
+        assertEquals(listOf("wqvb" to "你好"), shared.words("wqvb"))
+        assertEquals(emptyList<Pair<String, String>>(), shared.mine("wqvb"))
+        assertTrue(lexicon.addWord("好你", "hao ni"))
+        assertEquals(listOf("vbwq" to "好你"), shared.mine("vbwq"))
+        assertEquals(emptyList<Pair<String, String>>(), shared.mine("vbw"))
+        lexicon.user().own(checkNotNull(WordLists.entry("你好", "ni hao")))
+        assertEquals(listOf("wqvb" to "你好"), shared.mine("wqvb"))
+        // habits off: none of the user's own
+        assertEquals(emptyList<Pair<String, String>>(), registry.dictionariesOnly(registry.table(WUBI), WUBI).mine("vbwq"))
+    }
+
+    @Test
+    fun aWordAddedByHandIsTheUsersOwnAtAStartBeforeTheListedAreCoded() {
+        val files = MemoryFiles()
+        val assets = EngineAssets(::load, {}, null)
+        val before = UserLexicon(userDir = files, onError = {}, additions = { null }, assets = assets, dropSessions = {})
+        assertTrue(before.addWord("好你", "hao ni"))
+        // a start: the listed are coded on a queue not yet run, yet the lone code stops at once
+        val queued = ArrayList<Runnable>()
+        val lexicon = UserLexicon(userDir = files, onError = {}, additions = { null }, assets = assets, dropSessions = {})
+        val registry = wired({ queued += it }, assets, lexicon)
+        val table = registry.table(WUBI)
+        val shared = registry.shared(table, WUBI)
+        // coded at a field's start, not on the key reaching the code
+        shared.prepare()
+        assertNotNull(table.added)
+        assertEquals(emptyList<Pair<String, String>>(), shared.words("vbwq"))
+        assertEquals(listOf("vbwq" to "好你"), shared.mine("vbwq"))
+        lexicon.unAdd("好你")
+        assertEquals(emptyList<Pair<String, String>>(), shared.mine("vbwq"))
+    }
+
+    // 好你 added by hand joins 妈's lone vbwq; deleted by a long press, put back by 撤销 or all cleared, the code follows at once
+    @Test
+    @Uat("TBL-12")
+    fun theLoneCodeFollowsTheAddedWordDeletedPutBackAndCleared() {
+        wubiData = CodeTable.Builder().header("键码", "abcdefghijklmnopqrstuvwxy").header("码长", "4").rule("e2", "p11+p12+p21+p22")
+            .entry("wqiy", "你").entry("vbg", "好").entry("vbwq", "妈")
+            .build().toByteArray()
+        val assets = EngineAssets(::load, {}, null)
+        val lexicon = UserLexicon(userDir = MemoryFiles(), onError = {}, additions = { null }, assets = assets, dropSessions = {})
+        val registry = wired(Executor { it.run() }, assets, lexicon)
+        val table = registry.table(WUBI)
+        val shared = registry.shared(table, WUBI)
+        val session = TableSession(table.dictionary, TableOptions.WUBI, shared = shared, language = learning())
+        fun committed() = session.type("vbwq").first.also { session.apply(Action.Reset) }
+        assertEquals("妈", committed())
+        assertTrue(lexicon.addWord("好你", "hao ni"))
+        assertEquals("", committed())
+        val places = lexicon.addedPlaces(lexicon.addedOf("好你"))
+        lexicon.unAdd("好你")
+        assertEquals(emptyList<Pair<String, String>>(), shared.mine("vbwq"))
+        assertEquals("妈", committed())
+        lexicon.reAdd(places)
+        assertEquals(listOf("vbwq" to "好你"), shared.mine("vbwq"))
+        assertEquals("", committed())
+        lexicon.clearLists()
+        assertEquals(emptyList<Pair<String, String>>(), shared.mine("vbwq"))
+        assertEquals("妈", committed())
     }
 
     @Test

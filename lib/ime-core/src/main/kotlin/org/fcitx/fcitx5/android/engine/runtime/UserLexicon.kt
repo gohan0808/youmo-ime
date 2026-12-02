@@ -92,6 +92,9 @@ internal class UserLexicon(
         }
     }).also { it.held = held() }
 
+    /** [user] if made already: none made here, as making it reads pinyin's data. */
+    fun madeUser(): UserModel? = userModel
+
     // 生僻字屏蔽's held words for the data and choice they were made of: kept across invalidate()s, remade only when either changes
     private var heldWords = HeldWords.NONE
     private var heldData: Any? = null
@@ -157,11 +160,16 @@ internal class UserLexicon(
     /** Hand-added words' texts in list order: never held back as coarse (listed, they have no count), ranked after the user's formed words. */
     fun addedTexts(): Set<String> = lists.addedWords.mapTo(LinkedHashSet()) { it.text }
 
+    val addedChanges: Int get() = lists.addedChanges
+
     fun addWord(text: String, pinyin: String): Boolean {
         val entry = WordLists.entry(text, pinyin) ?: return false
         add(listOf(entry))
         return true
     }
+
+    /** As [addWord], true only where [text] as [pinyin] was not added already: what an undo may take off. */
+    fun addNewWord(text: String, pinyin: String): Boolean = WordLists.entry(text, pinyin)?.let { add(listOf(it)) > 0 } == true
 
     /** How many were new. */
     private fun add(entries: List<Entry>): Int {

@@ -9,6 +9,7 @@ import androidx.annotation.StringRes
 import androidx.preference.PreferenceScreen
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.AboutFragment
+import org.fcitx.fcitx5.android.ui.main.IntroListFragment
 import org.fcitx.fcitx5.android.ui.main.DeveloperFragment
 import org.fcitx.fcitx5.android.ui.main.settings.AddressSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.CommonWordsFragment
@@ -22,12 +23,14 @@ import org.fcitx.fcitx5.android.ui.main.settings.RareCharsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.ToolbarButtonsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.UserWordsFragment
+import org.fcitx.fcitx5.android.ui.main.settings.VoiceWritingFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.BackupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ClipboardSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.HardwareKeyboardFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeysSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.PacksFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.SoundSettingsFragment
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.VoiceSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeSettingsFragment
 import org.fcitx.fcitx5.android.ui.search.SettingsSearch.Entry
@@ -104,6 +107,24 @@ object SettingsPages {
             SettingsRoute.ToolbarButtons, R.string.toolbar_buttons, ToolbarButtonsFragment, under = listOf(R.string.virtual_keyboard),
             summary = R.string.toolbar_buttons_summary,
         ),
+        // its card is no setting: not searched
+        SettingsRoute.Voice::class.java to Source.Managed(
+            SettingsRoute.Voice, R.string.voice_settings, { VoiceSettingsFragment.build(it) },
+            // added by the page itself, after build: build reads no pack
+            more = { ctx, path, into ->
+                fun row(@StringRes title: Int, key: String, under: List<String>, @StringRes summary: Int = 0) = Entry(
+                    ctx.getString(title), if (summary == 0) "" else ctx.getString(summary), under,
+                    SettingsIndex.Target(SettingsRoute.Voice, key), SearchHighlight.PREF + key,
+                )
+                into += row(R.string.voice_engine, VoiceSettingsFragment.ENGINE_KEY, path)
+                into += row(R.string.voice_how_to_talk, VoiceSettingsFragment.HOW_TO_TALK_KEY, path + ctx.getString(R.string.section_voice_talk))
+                into += row(R.string.learning_voice_ask, VoiceSettingsFragment.VOICE_ASK_KEY, path + ctx.getString(R.string.section_voice_text), R.string.learning_voice_ask_summary)
+            },
+        ),
+        SettingsRoute.VoiceWriting::class.java to Source.Hand(
+            SettingsRoute.VoiceWriting, R.string.voice_writing, VoiceWritingFragment, under = listOf(R.string.voice_settings, R.string.section_voice_text),
+            summary = R.string.voice_writing_summary,
+        ),
         SettingsRoute.SoundAndVibration::class.java to Source.Managed(SettingsRoute.SoundAndVibration, R.string.section_sound_and_vibration, { SoundSettingsFragment.build(it) }),
         SettingsRoute.Clipboard::class.java to Source.Managed(SettingsRoute.Clipboard, R.string.clipboard_and_emoji, { ClipboardSettingsFragment.build(it) }),
         // and fcitx's own, added once fcitx answers
@@ -116,6 +137,7 @@ object SettingsPages {
         SettingsRoute.Index::class.java to Source.Index,
         SettingsRoute.Developer::class.java to Source.Hand(SettingsRoute.Developer, R.string.developer, DeveloperFragment, demoted = true),
         SettingsRoute.About::class.java to Source.Hand(SettingsRoute.About, R.string.about, AboutFragment),
+        SettingsRoute.Intros::class.java to Source.Hand(SettingsRoute.Intros, R.string.version_intros, IntroListFragment, under = listOf(R.string.about)),
         SettingsRoute.License::class.java to Source.NotSearched("the libraries' licenses, a list of their names; its row is on 关于"),
         SettingsRoute.Search::class.java to Source.NotSearched("the search itself"),
     )

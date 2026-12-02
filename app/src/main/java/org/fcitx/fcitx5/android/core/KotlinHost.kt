@@ -244,6 +244,7 @@ class KotlinHost(
     override suspend fun sameCodes(texts: List<String>, ims: List<String>) = withContext(dispatcher) { bridge.engines.sameCodes(texts, ims) }
     override suspend fun pinyinOf(text: String) = withContext(dispatcher) { bridge.engines.pinyinOf(text) }
     override suspend fun pinyinsOf(texts: List<String>) = withContext(dispatcher) { bridge.engines.pinyinsOf(texts) }
+    override suspend fun charSyllables() = withContext(dispatcher) { bridge.engines.charSyllables() }
     // 繁體: the candidate as shown, converted; the engine checks it against its own
     override suspend fun candidateCard(index: Int, text: String, paged: Boolean) =
         onHost { inputMethodEntryCached.uniqueName.takeIf(EngineBridge::isEngines)?.let { bridge.engines.card(it, index, text, paged, ::shownText) } }
@@ -257,8 +258,9 @@ class KotlinHost(
     override suspend fun voicePick(homophones: VoiceHomophones, text: String, before: String, blocked: List<String>) =
         withContext(dispatcher) { bridge.engines.voicePick(homophones, text, before, blocked) }
     override suspend fun voiceStretches(texts: List<String>) = withContext(dispatcher) { bridge.engines.voiceStretches(texts) }
-    override suspend fun rareHeld(texts: Collection<String>) = withContext(dispatcher) { bridge.engines.rareHeld(texts) }
+    override suspend fun rareHeld(texts: Collection<String>, keep: Boolean) = withContext(dispatcher) { bridge.engines.rareHeld(texts, keep) }
     override suspend fun rareGrid() = withContext(dispatcher) { bridge.engines.rareGrid() }
+    override suspend fun voiceAlike(text: String) = withContext(dispatcher) { bridge.engines.voiceAlike(text) }
     override suspend fun addUserWord(text: String, pinyin: String) = withContext(dispatcher) { bridge.engines.addWord(text, pinyin) }
     override suspend fun voiceSaid(text: String, before: String?, hinted: Boolean) = withContext(dispatcher) { bridge.engines.voiceSaid(text, before, hinted) }
     override suspend fun voicePutIn(text: String) = withContext(dispatcher) { bridge.engines.voicePutIn(text) }
@@ -281,14 +283,13 @@ class KotlinHost(
         before: String,
         learning: Boolean,
         cleared: Boolean,
-        learnFlags: Int,
         started: Boolean,
         after: String?,
         selected: Boolean,
         said: Boolean,
     ) = onHost {
         if (bridge.context(
-                before, learning, inputMethodEntryCached.uniqueName, cleared = cleared, learnFlags = learnFlags,
+                before, learning, inputMethodEntryCached.uniqueName, cleared = cleared,
                 started = started, after = after, selected = selected, said = said,
             )) {
             sendVirtual(Keyboard.RECALL)

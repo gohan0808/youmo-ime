@@ -187,9 +187,14 @@ abstract class BaseKeyboard(
 
     private var keyWriting: KeyWriting? = null
 
+    /** Whether the keys take handwriting now. */
+    val writes: Boolean get() = keyWriting?.now == true
+
     private var letterArea: LetterArea? = null
 
     open val strokesDrawn: Boolean get() = false
+
+    val backspaceOnTop: Boolean get() = canvas?.shownScene?.backspaceOnTop == true
 
     fun drawsStrokes() = PageStrokeTouch.Draws.keys(keyDrawing.getValue() == KeyDrawing.StrokeFilter, inPasswordField, address != AddressKeys.NONE, imTyping, tempMode, keysIm, strokesDrawn)
 
@@ -511,11 +516,9 @@ abstract class BaseKeyboard(
                         when (event.type) {
                             GestureType.Down -> k.previewBounds?.let { onPopupAction(PopupAction.PreviewAction(k.ref, bubbleOf(k, popup), it)) }
                             GestureType.Move -> {
-                                onPopupAction(swipes.preview(k, def, event.totalY, popup, bubbleOf(k, popup)))
+                                swipes.bubble(k, def, event, popup, bubbleOf(k, popup), longPopup)
                             }
-                            GestureType.Up -> {
-                                onPopupAction(PopupAction.DismissAction(k.ref))
-                            }
+                            GestureType.Up -> swipes.bubbleLifted(k, event)
                         }
                     }
                     // never consume gesture in preview popup
@@ -816,7 +819,7 @@ abstract class BaseKeyboard(
         private set
 
     protected open fun keyState(): KeyState =
-        KeyState(punctuation = keysPunctuation, ways = swipeWays(), spots = swipeSpots(), minute = minuteOfVariables())
+        KeyState(punctuation = keysPunctuation, ways = swipeWays(), spots = swipeSpots(), minute = minuteOfVariables(), commandTexts = KeyShortcutLooks.markTexts(context))
 
     // lists filling in variables are made anew each minute; with none, one state for good
     private fun minuteOfVariables(): Long = if (resolving.resolver()?.fillsIn == true) KeyClock.now() / MINUTE_MS else 0

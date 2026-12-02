@@ -97,6 +97,7 @@ object SceneMarks {
         names: Collection<String>,
         firsts: Map<String, String?> = emptyMap(),
         now: () -> Calendar = Calendar::getInstance,
+        commandTexts: Map<KeyCommand, String> = emptyMap(),
     ): MarkSettings {
         val marks = HashMap<String, MarkContent>()
         val user = HashSet<String>()
@@ -108,7 +109,7 @@ object SceneMarks {
                 if (slots.isSet(name, up)) user += "$name:${if (up) "up" else "down"}"
                 marks["$name:${if (up) "up" else "down"}"] = when (val slot = slots.resolve(name, up)) {
                     SwipeSlot.First -> firsts[name]?.let(::symbol) ?: MarkContent.Empty
-                    else -> content(slot.shortcut) { at } ?: MarkContent.Empty
+                    else -> of(slot, commandTexts) { at } ?: MarkContent.Empty
                 }
             }
         }
@@ -140,6 +141,25 @@ object SceneMarks {
         // at most two characters as seen, the rest an ellipsis: the bubble shows it whole
         is KeyShortcut.Text -> (if (s.variables) s.typed(now()) else s.text).takeIf { it.isNotEmpty() }?.let { MarkContent.Text(KeyMarkText.of(it), KeyMarkText.shorter(it)) }
         KeyShortcut.None -> null
+    }
+
+    /**
+     * A slot's 显示为 ([SwipeSlot.label]) or a command [SwipeSlot.Command.asText]'s name in [commandTexts] (the app's
+     * language), each drawn whole as a name is; a label cut as a text slot's where that has no room, then the text's sign or
+     * the command's icon, also where the language names no such command.
+     */
+    fun of(slot: SwipeSlot, commandTexts: Map<KeyCommand, String>, now: () -> Calendar): MarkContent? {
+        if (slot is SwipeSlot.Text) slot.label?.let { return named(it, MarkContent.Text.SIGN) }
+        if (slot !is SwipeSlot.Command || !slot.asText) return content(slot.shortcut, now)
+        val icon = MarkContent.Icon(icon(slot.command))
+        // a command this language doesn't name (English's strokes) can't be ticked here, so its icon, the label kept for another
+        val name = commandTexts[slot.command]?.takeIf { it.isNotEmpty() } ?: return icon
+        return slot.label?.let { named(it, icon) } ?: MarkContent.Text(name, sign = icon)
+    }
+
+    private fun named(label: String, sign: MarkContent.Icon): MarkContent.Text {
+        val line = KeyMarkText.line(label)
+        return MarkContent.Text(line, KeyMarkText.of(line).takeIf { it != line } ?: KeyMarkText.shorter(line), sign, named = true)
     }
 
     /** SlotDefaults.icon's names; the app draws each name's drawable. */

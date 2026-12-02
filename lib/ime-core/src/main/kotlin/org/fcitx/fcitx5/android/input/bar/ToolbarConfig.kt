@@ -34,7 +34,10 @@ enum class ToolbarButton(val key: String) {
     QuickPhrase("quick_input"),
 
     /** Not in English nor a password field. */
-    Handwriting("handwriting");
+    Handwriting("handwriting"),
+
+    /** English's alone, and not where it never suggests ([WordHint.offered]). */
+    WordHint("word_hint");
 
     companion object {
         fun ofKey(key: String) = entries.firstOrNull { it.key == key }
@@ -79,6 +82,7 @@ data class ToolbarConfig(val items: List<Item>) {
         val keyboards: Boolean,
         /** Not a password field nor English (HandwritingMode.offered); else greyed in its place. */
         val handwriting: Boolean = true,
+        val wordHint: Boolean = false,
     ) {
         fun offers(button: ToolbarButton) = when (button) {
             ToolbarButton.Voice -> voice
@@ -86,6 +90,7 @@ data class ToolbarConfig(val items: List<Item>) {
             ToolbarButton.TradSimp -> tradSimp
             ToolbarButton.OneHanded -> oneHanded
             ToolbarButton.Keyboard -> keyboards
+            ToolbarButton.WordHint -> wordHint
             else -> true
         }
     }
@@ -120,13 +125,14 @@ data class ToolbarConfig(val items: List<Item>) {
         /**
          * Equal slots of about [preferredPx]: menu key first, [pinned] last, at least [MIDDLE_SLOTS] between, open or
          * shut alike so nothing moves. Toolbar buttons with no slot go to ⋯'s panel. [rowPx] 0 (not laid out): all on the toolbar.
+         * [reserved] slots of the middle are a pet's in the bar: as many and as wide, fewer for the toolbar.
          */
-        fun slots(rowPx: Int, preferredPx: Int): Slots {
+        fun slots(rowPx: Int, preferredPx: Int, reserved: Int = 0): Slots {
             if (rowPx <= 0 || preferredPx <= 0) return Slots(0, preferredPx, toolbar, emptyList())
             val count = maxOf((rowPx + preferredPx / 2) / preferredPx, 1 + MIDDLE_SLOTS + pinned.size)
             val more = toolbar.filter { it == ToolbarButton.More }
             val others = toolbar - more.toSet()
-            val room = count - 1 - pinned.size - more.size
+            val room = (count - 1 - pinned.size - more.size - reserved).coerceAtLeast(0)
             return if (others.size <= room) Slots(count, rowPx / count, toolbar, emptyList())
             else Slots(count, rowPx / count, others.take(room) + more, others.drop(room))
         }
@@ -148,7 +154,7 @@ data class ToolbarConfig(val items: List<Item>) {
                 .map { Item.Button(it, true) } +
                 listOf(
                     ToolbarButton.QuickPhrase, ToolbarButton.TradSimp, ToolbarButton.Floating, ToolbarButton.OneHanded, ToolbarButton.Habits,
-                    ToolbarButton.ClearRecent, ToolbarButton.Theme, ToolbarButton.InputMethodSettings, ToolbarButton.Keyboard,
+                    ToolbarButton.ClearRecent, ToolbarButton.Theme, ToolbarButton.InputMethodSettings, ToolbarButton.Keyboard, ToolbarButton.WordHint,
                 ).map { Item.Button(it, false) } +
                 Item.Divider +
                 listOf(ToolbarButton.Emoji, ToolbarButton.Handwriting, ToolbarButton.Voice, ToolbarButton.Hide).map { Item.Button(it, true) }

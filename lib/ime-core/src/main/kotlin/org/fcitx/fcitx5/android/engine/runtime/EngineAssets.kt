@@ -25,7 +25,11 @@ import org.fcitx.fcitx5.android.engine.lattice.TextWords
 import org.fcitx.fcitx5.android.engine.phrase.Chaizi
 import org.fcitx.fcitx5.android.engine.phrase.CharInfo
 import org.fcitx.fcitx5.android.engine.phrase.EmojiData
+import org.fcitx.fcitx5.android.engine.phrase.KeyedParts
 import org.fcitx.fcitx5.android.engine.pinyin.LatinWords
+import org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters
+import org.fcitx.fcitx5.android.engine.pinyin.SettingsMemo
+import org.fcitx.fcitx5.android.engine.pinyin.ShuangpinScheme
 import org.fcitx.fcitx5.android.engine.pinyin.Syllables
 import org.fcitx.fcitx5.android.engine.platform.Blobs
 import org.fcitx.fcitx5.android.engine.reading.ToneMark
@@ -36,6 +40,9 @@ import org.fcitx.fcitx5.android.engine.rerank.PinnedPicker
 import org.fcitx.fcitx5.android.engine.rerank.Reranker
 import org.fcitx.fcitx5.android.engine.rerank.SentenceModel
 import org.fcitx.fcitx5.android.engine.rerank.SentencePicker
+import org.fcitx.fcitx5.android.engine.stroke.StrokeIndex
+import org.fcitx.fcitx5.android.engine.stroke.StrokeKeys
+import org.fcitx.fcitx5.android.engine.stroke.StrokeWords
 import org.fcitx.fcitx5.android.engine.stroke.Strokes
 import org.fcitx.fcitx5.android.engine.user.UserModel
 import org.fcitx.fcitx5.android.engine.user.imports.WordText
@@ -46,6 +53,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * What [Engines] reads from the app's assets, each on first ask and kept: pinyin data and what its sessions
@@ -244,27 +252,28 @@ internal class EngineAssets(
             if (chars == 0 || chars > MAX_WORD_CHARS) null
             else IntArray(chars + 1) { if (it == chars) text.length else text.offsetByCodePoints(0, it) }
         }
-        val pieces = HashSet<String>()
-        for ((text, at) in offsets) {
-            if (at == null) continue
-            for (i in 0 until at.size - 1) for (j in i + 1 until at.size) pieces += text.substring(at[i], at[j])
-        }
         val dictionary = pinyinData.dictionary
         val vocabulary = pinyinData.vocabulary
-        val found = WordText.readings(dictionary, vocabulary, pieces)
+        val found = WordText.readings(dictionary, vocabulary, piecesOf(offsets, 1))
         val missed = if (strayFirst) strayPieces(offsets, found) else emptySet()
         val readings = if (missed.isEmpty()) found else found + WordText.readings(dictionary, vocabulary, missed, strayFirst = true)
         return offsets.mapValues { (text, at) -> at?.let { reading(text, it, readings) } }
     }
 
     /** The pieces of two+ characters [found] lacks from texts not read whole, for the stray-first walk; empty means no second walk. */
-    internal fun strayPieces(offsets: Map<String, IntArray?>, found: Map<String, IntArray>): Set<String> {
+    internal fun strayPieces(offsets: Map<String, IntArray?>, found: Map<String, IntArray>): Set<String> =
+        piecesOf(offsets.filterKeys { it !in found }, 2) - found.keys
+
+    /**
+     * Every piece of [least] to [MAX_PIECE_CHARS] characters of each text ([offsets] its characters' starts): no
+     * dictionary word is longer, and a sentence's every piece would be thousands of strings a line of an import.
+     */
+    internal fun piecesOf(offsets: Map<String, IntArray?>, least: Int): HashSet<String> {
         val pieces = HashSet<String>()
         for ((text, at) in offsets) {
-            if (at == null || text in found) continue
-            for (i in 0 until at.size - 2) for (j in i + 2 until at.size) pieces += text.substring(at[i], at[j])
+            if (at == null) continue
+            for (i in 0 until at.size - least) for (j in i + least..minOf(at.size - 1, i + MAX_PIECE_CHARS)) pieces += text.substring(at[i], at[j])
         }
-        pieces -= found.keys
         return pieces
     }
 
@@ -338,6 +347,41 @@ internal class EngineAssets(
         val after = VoiceRerank.bare(before).takeLast(VOICE_BEFORE)
         return homophones.pick(text, allowed, blocked) { texts -> FloatArray(texts.size) { textWords.logProb(VoiceRerank.bare(texts[it]), after) } }
     }
+
+    /**
+     * Other writings voice may type for [text]: for a word, the dictionary's words read as it is, tones too, as long;
+     * for one character, the common characters of any of its readings. Commonest first.
+     */
+    fun voiceAlike(text: String): List<String> {
+        val chars = text.codePointCount(0, text.length)
+        if (chars == 0 || chars > MAX_WORD_CHARS) return emptyList()
+        val data = pinyinData
+        val readings = if (chars == 1) {
+            data.charReadings.of(text.codePointAt(0)).map { intArrayOf(it.syllable) to byteArrayOf(it.tone.toByte()) }
+        } else {
+            val syllables = pinyinOf(text)?.split(' ')?.map(Syllables::id)?.toIntArray()
+            if (syllables == null || syllables.any { it < 0 }) return emptyList()
+            listOf(syllables to data.tones.tones(text, syllables, textWords.id(text)))
+        }
+        val out = LinkedHashSet<String>()
+        for ((syllables, tones) in readings) {
+            val node = data.dictionary.find(syllables).takeIf { it >= 0 } ?: continue
+            for (i in 0 until data.dictionary.wordCount(node)) {
+                val id = data.dictionary.word(node, i)
+                val way = data.vocabulary.word(id)
+                val alike = way != text && way.codePointCount(0, way.length) == chars && (chars > 1 || commonChar(way, id)) &&
+                    (tones == null || tones.contentEquals(data.tones.tones(way, syllables, id)))
+                if (alike) out += way
+                if (out.size == VOICE_ALIKE) return out.toList()
+            }
+        }
+        return out.toList()
+    }
+
+    // a held character's stand-in is one 生僻字屏蔽 never holds back; without the levels, a common word by the model
+    private fun commonChar(c: String, id: Int): Boolean = charLevels?.let {
+        it.of(c.codePointAt(0)).let { level -> level == CharLevels.Level.L1 || level == CharLevels.Level.L2 }
+    } ?: (pinyinData.model.score(id) >= COMMON_WORD)
 
     /** By the dictionary's words and the model's counts. */
     fun voiceHomophonesAllowed(spans: List<VoiceHomophones.Span>): BooleanArray {
@@ -423,12 +467,53 @@ internal class EngineAssets(
     fun chaiziOf(letters: String): List<Pair<String, String>> =
         chaizi.of(letters).filter { drawn.getOrPut(it) { textShows(it) } }.map { it to charReading(it) }
 
+    // grouped keyboards' 拆字 tables, by keys and 双拼 scheme (null: full pinyin's); a keyboard is only known by its first key.
+    // Each built under its own lock: a U waits for its keyboard's table alone, not for the others the warm-up builds before it
+    private val keyedParts = SettingsMemo<Pair<NineKeyLetters, ShuangpinScheme?>, PartsTable>(KEYED_PARTS) { (letters, scheme) ->
+        PartsTable { weight -> KeyedParts.of(chaizi, letters, scheme, weight) }
+    }
+
+    fun keyedParts(letters: NineKeyLetters, scheme: ShuangpinScheme?): KeyedParts = keyedParts[letters to scheme].get(::charWeights)
+
+    /** Those of [tables] not built yet, the dictionary's weights walked once for them all. */
+    fun warmUpKeyedParts(tables: List<Pair<NineKeyLetters, ShuangpinScheme?>>) {
+        val weight by lazy(LazyThreadSafetyMode.NONE) { charWeights() }
+        for (t in tables) keyedParts[t].get { weight }
+    }
+
+    internal fun keyedPartsBuilt(letters: NineKeyLetters, scheme: ShuangpinScheme?): Boolean = keyedParts.peek(letters to scheme)?.built == true
+
+    /** For tests: how often the dictionary was walked for 拆字's weights. */
+    internal val weightWalks = AtomicInteger()
+
+    private class PartsTable(private val make: ((String) -> Float) -> KeyedParts) {
+        @Volatile
+        private var made: KeyedParts? = null
+
+        val built: Boolean get() = made != null
+
+        @Synchronized
+        fun get(weight: () -> (String) -> Float): KeyedParts = made ?: make(weight()).also { made = it }
+    }
+
+    /** [found] (KeyedParts') leaving out those the phone cannot draw, at most [KeyedParts.MAX], with their reading hints. */
+    fun shownParts(found: List<String>): List<Pair<String, String>> =
+        found.asSequence().filter { drawn.getOrPut(it) { textShows(it) } }.take(KeyedParts.MAX).map { it to charReading(it) }.toList()
+
+    // orders 拆字's characters otherwise alike; walked per build, not kept (tens of thousands of entries)
+    private fun charWeights(): (String) -> Float {
+        weightWalks.incrementAndGet()
+        return KeyedParts.weights(pinyinData)
+    }
+
     /** Every character findable by parts, shown or not: for 生僻字屏蔽's grid. */
     fun chaiziChars(): Sequence<String> = chaizi.all()
 
     private var strokeTable: Strokes? = null
     private var strokesTried = false
 
+    // synchronized with the 笔画 getters below: the warm-up thread makes them too
+    @Synchronized
     fun strokes(): Strokes? {
         if (!strokesTried) {
             strokesTried = true
@@ -443,6 +528,48 @@ internal class EngineAssets(
         }
         return strokeTable
     }
+
+    private var strokeIndex: StrokeIndex? = null
+    private var strokeWords: StrokeWords? = null
+
+    /** 笔画's characters, the mainland's stroke order ahead; null without the strokes. */
+    @Synchronized
+    fun strokeIndex(): StrokeIndex? = strokeIndex ?: strokes()?.let { s ->
+        StrokeIndex(s) { c, pattern, whole -> charInfo.orderMatches(c, pattern, StrokeKeys.WILDCARD, whole) }.also { strokeIndex = it }
+    }
+
+    /** 笔画's words, the sentence model's of 2 to 4 characters; their buckets made by the warm-up, else aside at the first 分词. */
+    @Synchronized
+    fun strokeWords(): StrokeWords? = strokeWords ?: strokes()?.let { s -> StrokeWords.of(s, pinyinData).also { strokeWords = it } }
+
+    // a warm-up queued as 笔画 came up may run after it was switched away from: it would make what was let go
+    private var strokesWanted = false
+
+    /** 笔画 is up: [warmUpStrokes] makes its ranks and word buckets till [dropStrokes]. */
+    @Synchronized
+    fun wantStrokes() {
+        strokesWanted = true
+    }
+
+    /** 笔画's ranks and word buckets, made off the fcitx thread before its first key and first 分词. */
+    fun warmUpStrokes() {
+        wanted { strokeIndex() }?.warm()
+        wanted { strokeWords() }?.build()
+    }
+
+    @Synchronized
+    private fun <T> wanted(make: () -> T?): T? = if (strokesWanted) make() else null
+
+    /** Lets 笔画's ranks and word buckets go (megabytes) while another input method types; the table's own order stays. */
+    @Synchronized
+    fun dropStrokes() {
+        strokesWanted = false
+        strokeIndex = null
+        strokeWords?.drop()
+        strokeWords = null
+    }
+
+    internal val strokesHeld: Boolean @Synchronized get() = strokeIndex != null || strokeWords != null
 
     // a character's readings, likeliest first, for the stroke lookup and part hints: a polyphone drawn as one
     // (CandidateReadings.ofHint), and a part blocked by them
@@ -477,13 +604,22 @@ internal class EngineAssets(
         // log10 unigram at or above which a dictionary word is too common to cut: a stretch across its edge is not replaced
         const val COMMON_WORD = -5.5f
 
+        // a few to score: the dictionary has them commonest first
+        const val VOICE_ALIKE = 8
+
         // the model reads two words back: a few characters are enough
         const val VOICE_BEFORE = 8
 
-        // longer is a sentence: and the dictionary is walked as deep
-        const val MAX_WORD_CHARS = 8
+        // a sentence added by hand is read too (长句联想 offers it); its pieces are walked as deep
+        const val MAX_WORD_CHARS = 32
+
+        // the longest piece looked up: texts up to 8 characters read as before, a longer one from pieces of them
+        const val MAX_PIECE_CHARS = 8
 
         const val MAX_READINGS = 3
+
+        // full pinyin's four keyboards and 双拼's three
+        const val KEYED_PARTS = 8
 
         const val NO_ENGLISH = "English suggests nothing"
     }

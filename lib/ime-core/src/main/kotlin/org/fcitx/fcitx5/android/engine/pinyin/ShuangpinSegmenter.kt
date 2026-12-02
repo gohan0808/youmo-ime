@@ -16,7 +16,9 @@ import java.util.TreeMap
  * is also read alone as an initial ([SyllableMatches.ABBREV], priced so whole-syllable input reads as
  * before): mid-input 简拼 like Rime's `abbrev` (`ufmuh` 什么时候). [typos] reads `jv` for ju. With
  * [neighbours], a pair also reads with one key slipped ([SlipCost]); a key without a tap place reads no
- * slip, since nearly any two keys make a syllable.
+ * slip, since nearly any two keys make a syllable. With [latin] / [userLatin], letters of a Latin word typed
+ * (`iphone`) also get [Kind.LETTER] edges, as in [PinyinSegmenter]: the model tells them from 双拼 pairs.
+ * With [capitalU], a [CAPITAL_U] starting the input is read (拆字, 笔画查字): the Latin U, the rest as 双拼.
  */
 class ShuangpinSegmenter(
     private val scheme: ShuangpinScheme,
@@ -25,6 +27,9 @@ class ShuangpinSegmenter(
     private val abbreviations: Boolean = true,
     private val neighbours: Boolean = false,
     private val slipCost: SlipCost = SLIP,
+    private val latin: LatinWords? = null,
+    private val userLatin: UserLatinWords? = null,
+    private val capitalU: Boolean = false,
 ) : Segmenter {
 
     override val spellsFullPinyin: Boolean get() = false
@@ -38,17 +43,18 @@ class ShuangpinSegmenter(
     // leads flagged ABBREV: read where the key and the next make a syllable
     private val abbrevs = arrayOfNulls<SyllableMatches>(KEYS)
     private val vowels = arrayOfNulls<SyllableMatches>(KEYS)
-    private val latin = arrayOfNulls<SyllableMatches>(KEYS)
+    private val upper = arrayOfNulls<SyllableMatches>(KEYS)
 
     init {
         val table = HashMap<String, TreeMap<Int, Int>>()
         val spelt = ArrayList<Triple<String, Int, Int>>()
+        val aliased = ArrayList<Triple<String, Int, Int>>()
         val initialRules = fuzzy.filter { it.onInitial }
         for (id in 0 until Syllables.count) {
             val spelling = Syllables.spelling(id)
             val parts = SpellingIndex.split(spelling)
             if (parts == null) {
-                if (spelling[0].isUpperCase()) latin[spelling[0].code] = single(id)
+                if (spelling[0].isUpperCase()) upper[spelling[0].code] = single(id)
                 continue
             }
             val (init, fin) = parts
@@ -57,7 +63,10 @@ class ShuangpinSegmenter(
                 // with no initial the final is the syllable: ou's partner u is none (uu is shu in 小鹤)
                 for ((f, fFlags) in SpellingIndex.finalsAfter(i, fin, finalRules)) {
                     val flags = iFlags or fFlags
-                    for (code in scheme.codes(i, f)) keepBest(table.getOrPut(code) { TreeMap() }, id, flags)
+                    for (code in scheme.codes(i, f)) {
+                        // lue for lve only where no other syllable is typed so (首道's ll is lai, its lüe on b)
+                        if (f != fin && fFlags == 0) aliased += Triple(code, id, flags) else keepBest(table.getOrPut(code) { TreeMap() }, id, flags)
+                    }
                     if (i.isEmpty() && f.length == 2) spelt += Triple(f, id, flags)
                     if (typos && i in SpellingIndex.U_IS_V && f.startsWith("u")) {
                         for (code in scheme.codes(i, "v" + f.substring(1))) {
@@ -69,6 +78,7 @@ class ShuangpinSegmenter(
         }
         // spelt only where the keys type nothing else exactly
         val taken = table.filterValues { it.containsValue(0) }.keys
+        for ((code, id, flags) in aliased) if (code !in taken) keepBest(table.getOrPut(code) { TreeMap() }, id, flags)
         for ((code, id, flags) in spelt) {
             if (scheme.leadVowel || code !in taken) keepBest(table.getOrPut(code) { TreeMap() }, id, flags)
         }
@@ -89,11 +99,13 @@ class ShuangpinSegmenter(
         }
     }
 
-    override fun reads(c: Char) = scheme.types(c)
+    override fun reads(c: Char) = scheme.types(c) || capitalU && c == CAPITAL_U
 
     // 微软 types ing on `;`: a final, read only as a syllable's second key; at a syllable start it is
     // punctuation, as in Microsoft Pinyin (`ni;` is 你；)
     override fun readsAfter(before: String, c: Char): Boolean {
+        // mid-input it ends the input, as any capital does
+        if (c == CAPITAL_U && capitalU) return before.isEmpty()
         if (!scheme.types(c) || c in 'a'..'z' || scheme.typesInitial(c)) return true
         // the graph walks only reached positions: an edge ending on c is a syllable it ends. Whole syllables
         // only: `lj;` is lan and `;`, not l alone and `j;`
@@ -103,20 +115,25 @@ class ShuangpinSegmenter(
 
     override fun segment(input: String): SyllableGraph = segment(input, null, null)
 
-    override fun segment(input: String, taps: FloatArray?, touches: Array<Touch?>?): SyllableGraph =
-        GraphEdges.build(input) { at, edges -> walk(input, at, edges, touches?.takeIf { neighbours }) }
+    override fun segment(input: String, taps: FloatArray?, touches: Array<Touch?>?): SyllableGraph {
+        val letters = if (latin == null && userLatin == null) null else LatinWords.marked(input, latin, userLatin)
+        return GraphEdges.build(input, lettersTyped = false) { at, edges ->
+            walk(input, at, edges, touches?.takeIf { neighbours })
+            if (letters != null && letters[at]) edges.add(at, 1, Kind.LETTER, LatinWords.MATCHES[input[at] - 'a'])
+        }
+    }
 
     private fun walk(input: String, at: Int, edges: GraphEdges, touches: Array<Touch?>?) {
         val key = input[at].code
         if (key >= KEYS) return
-        val letter = latin[key]
+        val letter = upper[key]
         if (letter != null) {
             edges.add(at, 1, Kind.SYLLABLE, letter)
             return
         }
         val next = if (at + 1 < input.length) input[at + 1].code else KEYS
         val pair = if (next < KEYS) pairs[key * KEYS + next] else null
-        if (touches != null && next < KEYS && latin[next] == null) slipped(input, at, pair, touches, edges)
+        if (touches != null && next < KEYS && upper[next] == null) slipped(input, at, pair, touches, edges)
         if (pair != null) {
             edges.add(at, 2, Kind.SYLLABLE, pair)
             abbrevs[key]?.let { edges.add(at, 1, Kind.INITIAL, it) }
@@ -161,12 +178,15 @@ class ShuangpinSegmenter(
 
     private class Slip(val cost: Float, val at: Int, val meant: Char, val flags: Int)
 
-    private companion object {
-        const val KEYS = 128
+    companion object {
+        /** No scheme types it, and a 26-key board has it under ⇧ or a long press of u. */
+        const val CAPITAL_U = 'U'
+
+        private const val KEYS = 128
 
         // the loosest floor that turns no on-target sentence wrong (σ 0.15); over -4 one did in each scheme
-        val SLIP = SlipCost(floor = -3.75f)
+        private val SLIP = SlipCost(floor = -3.75f)
 
-        fun single(syllable: Int) = SyllableMatches(intArrayOf(syllable), intArrayOf(0))
+        private fun single(syllable: Int) = SyllableMatches(intArrayOf(syllable), intArrayOf(0))
     }
 }

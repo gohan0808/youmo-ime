@@ -149,7 +149,7 @@
 - **前提**：B0；快速输入的条目是旧版写的 `#wz百度 www.baidu.com`、`#wz新浪 www.sina.com.cn`（设备上直接放进 `mine.mb`，等于从 0.5.x 升级上来）。
 - **操作**：长按「符」，什么都不打，看候选栏，点栏右边的展开；点 www.sina.com.cn 那条。在设置页里另加一条：关键词 `gh`、注释「代码」、内容 https://github.com；长按「符」打 `gh`。
 - **预期**：候选是 www.baidu.com、www.sina.com.cn 两条（带注释的候选宽，栏上可能只放得下第一条，展开看全），旁边的小字分别是「百度」「新浪」（不是 `#wz百度`）；点了框里是 www.sina.com.cn。打 `#wz` 两条都列出、旁边是注释；打 `gh` 那条旁边是「代码」。注释不参与查找：打「百」什么也找不到。没写注释的条目旁边照旧是关键词。
-- **JVM**：`QuickPhraseMineTest.notesShowBesideTheContentAndAKeylessOneIsListedButNeverFound`（注释作候选旁的小字、打 `#wz` 列两条、没关键词的只在什么都不打时列出）、`QuickPhraseSettingsUatTest.aKeyIsAsciiANoteAndAFolderAreSavedAndFolderChipsSortThePage`（编辑框存注释）、`QuickPhraseFilesTest.aNotesTabsAndNoBreakSpacesAreSpacesSoItReadsBackAsItIsWritten`（注释里的 Tab、不换行空格存成空格）；设备上冒烟（旧文件读成注释、栏上显示、点了上屏）。
+- **JVM**：`QuickPhraseMineTest.notesShowBesideTheContentAndAKeylessOneIsListedButNeverFound`（注释作候选旁的小字、打 `#wz` 列两条、没关键词的只在什么都不打时列出）、`QuickPhraseSettingsUatTest.aKeyIsAsciiANoteAndAFolderAreSavedAndFolderChipsSortThePage`（编辑框存注释）、`QuickPhraseFilesTest.aNotesTabsAndNoBreakSpacesAreSpacesSoItReadsBackAsItIsWritten`（注释里的 Tab、不换行空格存成空格）、栏上第一个候选在什么都不打（没有空格会上屏的那个）时也不截 `HorizontalCandidateViewAdapterTest.theBarsFirstIsWholeWhenNoneIsWhatSpaceCommits`；设备上冒烟（旧文件读成注释、栏上显示、点了上屏）。
 
 ### QU-26 [P2] 快速输入的目录：分类管理，不影响打字
 - **前提**：同 QU-10，**设置 → 词库与短语 → 快速输入**。
@@ -162,3 +162,9 @@
 - **操作**：装新版覆盖升级（或在新版里恢复 0.5.x 的备份，或导入 0.5.x 导出的 / 电脑上 fcitx5 的 `.mb`）；打开快速输入页；点「待补关键词」，点开「地址」那条补关键词 `dz`；导出。
 - **预期**：`#wz百度` 变成关键词 `#wz`、注释「百度」，`#wz新浪` 同理，一条不少；用过的先后不变。`地址` 那条还在：关键词空、注释「地址」，页面上方提示「有 1 条原来的关键词是中文……」，目录条里有「待补关键词 (1)」，行上写「（没有关键词）」；键盘上什么都不打时照样列出、点了上屏，按关键词找不到。补上 `dz` 后提示和「待补关键词」消失。导入时提示另说「其中 N 条没有英文关键词……」。文件在下一次改动时写成新格式（第一行 `#youmo-quickphrase-v2`），电脑上的 fcitx5 照样读得懂（关键词 `#wz｜百度`）。装回 0.5.x 改过一条再升级回来，注释不会多出 `｜`。
 - **JVM**：`QuickPhraseFilesTest.aFileOfBeforeHasItsKeysSplitFromTheFirstCharacterNotAsciiOnAndNoneLost`、`QuickPhraseManagerTest.filesOfBeforeAreReadConvertedAndWrittenAnewAtTheNextChange`、`QuickPhraseManagerTest.anImportOfBeforeOrAComputersIsConvertedIntoItsFoldersKeylessOnesCounted`、`QuickPhraseSettingsUatTest.aFileOfBeforeIsConvertedAndItsKeylessOnesAreListedToBeGivenAKey`、`UserDataManagerTest.quickInputOfABackupOfBeforeIsReadConvertedAndOneOfNowKeepsItsFolders`；装回 0.5.x 改过再升级回来不多出 `｜` `QuickPhraseFilesTest.aFileOfNowABuildBeforeWroteAgainReadsAsItWasMeantNotWithBarsPiledUp`；0.5.x 的关键词就是一个 `｜` 的条目留着、注释是「｜」 `aKeyThatWasABarAloneIsKeptAsItsNoteAndOneWithNeitherIsNoEntry`；5000 字上限和重复 `version2KeepsTheContentLimitAndEachEntryOnce`；设备上的读法见 QU-25。
+
+### QU-28 [P2] 笔画键盘的 0 在快速输入和 Unicode 里打出 0
+- **前提**：B0-笔画（见 [10-tables.md](10-tables.md#笔画)）。
+- **操作**：长按 **符** 进入快速输入，点右列的 **0**；退出后长按 **123** 进入 Unicode 输入，点 **0**。
+- **预期**：两处都和九键的 0 一样：0 进入正在打的编码（栏上「快速输入：0」「Unicode：0」），不是什么都不打。
+- **JVM**：ime-core `QuickPhraseKeysTest.theNineKeysDigitIsItsLettersAndItself`（快速输入里笔画的 0 和九键的 0 一样是「0」）、`EnginesImKeyboardsTest.theNewCodesStandForTheirInternalOnes`（Unicode 读笔画的 0 是「0」）；设备上不跑。

@@ -21,6 +21,14 @@
         <item>按鍵顯示</item>
         <item>雙拼字母</item>
     </string-array>
+    <string-array name="kw_chaizi">
+        <item>拆字</item>
+        <item>部件</item>
+        <item>偏旁</item>
+        <item>生僻字</item>
+        <item>雙拼拆字</item>
+        <item>U 鍵</item>
+    </string-array>
     <string-array name="kw_glide">
         <item>滑動輸入</item>
         <item>劃詞</item>
@@ -127,10 +135,17 @@
     </string-array>
     <string-array name="kw_toolbar">
         <item>頂欄</item>
+        <item>單詞提示</item>
+        <item>單字母</item>
     </string-array>
     <string-array name="kw_candidate_size">
         <item>字太小</item>
         <item>字體大小</item>
+    </string-array>
+    <string-array name="kw_candidate_first_block">
+        <item>高亮</item>
+        <item>第一個候選</item>
+        <item>首選顏色</item>
     </string-array>
     <string-array name="kw_typos">
         <item>按錯</item>
@@ -193,5 +208,30 @@
         <item>九鍵左邊</item>
         <item>數字鍵盤符號</item>
         <item>運算符</item>
+    </string-array>
+    <string-array name="kw_version_intros">
+        <item>新功能</item>
+        <item>更新內容</item>
+    </string-array>
+    <string-array name="kw_old_letter_case">
+        <item>拼音鍵字母大小寫</item>
+    </string-array>
+    <string-array name="kw_old_space_long_press">
+        <item>空格鍵長按行為</item>
+    </string-array>
+    <string-array name="kw_old_space_swipe">
+        <item>滑動空格以移動游標</item>
+    </string-array>
+    <string-array name="kw_old_voice_end_mark">
+        <item>語音句末句號</item>
+    </string-array>
+    <string-array name="kw_old_voice_pause">
+        <item>語音輸入時暫停播放</item>
+    </string-array>
+    <string-array name="kw_old_voice_engine">
+        <item>語音辨識</item>
+    </string-array>
+    <string-array name="kw_old_voice_ask">
+        <item>改語音的字後問是否記住</item>
     </string-array>
 </resources>

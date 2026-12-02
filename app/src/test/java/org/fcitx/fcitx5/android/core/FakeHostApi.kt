@@ -48,6 +48,10 @@ class FakeHostApi : HostApi {
     override val eventFlow: SharedFlow<HostEvent> get() = events
 
     override var isReady = true
+
+    /** Set: [FakeHostConnection.runOnReady] waits for it, as for a host still starting. */
+    var starting: CompletableDeferred<Unit>? = null
+
     override var inputMethodEntryCached = InputMethodEntry("fake")
     override var statusAreaCached: List<StatusEntry> = emptyList()
     // punctuation off: the keys known, none held back
@@ -95,6 +99,10 @@ class FakeHostApi : HostApi {
 
     override suspend fun pinyinsOf(texts: List<String>): Map<String, String?> = texts.associateWith { readings[it] }
 
+    var charSyllables: Map<Int, IntArray> = emptyMap()
+
+    override suspend fun charSyllables(): Map<Int, IntArray> = charSyllables
+
     /** By the candidate's text; none unless set. */
     val candidateCards = mutableMapOf<String, CandidateCard>()
 
@@ -122,7 +130,9 @@ class FakeHostApi : HostApi {
         calls += "voiceStretches($texts)"
     }
 
-    override suspend fun rareHeld(texts: Collection<String>) = emptySet<String>()
+    override suspend fun rareHeld(texts: Collection<String>, keep: Boolean) = emptySet<String>()
+
+    override suspend fun voiceAlike(text: String) = emptyList<String>()
 
     var rareGridAnswer: RareGrid? = null
     override suspend fun rareGrid() = rareGridAnswer
@@ -222,13 +232,12 @@ class FakeHostApi : HostApi {
         before: String,
         learning: Boolean,
         cleared: Boolean,
-        learnFlags: Int,
         started: Boolean,
         after: String?,
         selected: Boolean,
         said: Boolean,
     ) {
-        calls += "engineContext($before, $learning" + (if (cleared) ", cleared" else "") + (if (learnFlags != 0) ", flags $learnFlags" else "") +
+        calls += "engineContext($before, $learning" + (if (cleared) ", cleared" else "") +
             (if (started) ", started" else "") + (after?.let { ", after $it" } ?: "") + (if (selected) ", selected" else "") + (if (said) ", said)" else ")")
     }
 
@@ -457,8 +466,11 @@ class FakeHostConnection(
     override fun <T> runImmediately(block: suspend HostApi.() -> T): T =
         runBlocking { block(host) }
 
-    // unlike the real one this does not wait for [FakeHostApi.isReady]
-    override suspend fun <T> runOnReady(block: suspend HostApi.() -> T): T = block(host)
+    // unlike the real one this does not wait for [FakeHostApi.isReady], only for [FakeHostApi.starting]
+    override suspend fun <T> runOnReady(block: suspend HostApi.() -> T): T {
+        api.starting?.await()
+        return block(host)
+    }
 
     override fun runIfReady(block: suspend HostApi.() -> Unit) {
         if (api.isReady) lifecycleScope.launch { block(host) }

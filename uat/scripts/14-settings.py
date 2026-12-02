@@ -9,7 +9,7 @@ import tempfile
 import time
 import zipfile
 
-from uat import (PKG, Blocked, Fail, case, check, choose, gear, grouped_keys, home, in_picker, pinyin_keyboard, script, to_downloads)
+from uat import (PKG, Blocked, Fail, case, check, choose, ensure_ime, gear, grouped_keys, home, in_picker, pinyin_keyboard, script, to_downloads)
 
 
 def debuggable(d, what):
@@ -60,9 +60,16 @@ THEME_ZIP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
                          "from-app.theme")
 
 
+def picked_file(name, text):
+    """the file picker's [text] is [name] (with or without its extension) or the picker's "<name> (n)" copy, not a longer name"""
+    stem, ext = os.path.splitext(name) if re.search(r"\.\w+$", name) else (name, "")
+    return re.fullmatch(rf"{re.escape(stem)}( \(\d+\))?" + (re.escape(ext) if ext else r"(\.\w+)?"), text) is not None
+
+
 def push_download(d, local_path, name):
     """[local_path] into 下载 as <name>.theme (older copies of it gone), scanned so the file picker lists it"""
-    d.sh(f"rm -f /sdcard/Download/{name}*.theme")
+    # its own name and the picker's "<name> (n)" copies only: a prefix glob took the hand pets (uat-pet-*) with uat-pet
+    d.sh(f"rm -f '/sdcard/Download/{name}.theme' '/sdcard/Download/{name} ('*').theme'")
     d.adb("push", local_path, f"/sdcard/Download/{name}.theme")
     d.sh(f"touch /sdcard/Download/{name}.theme")
     d.sh(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/{name}.theme")
@@ -115,11 +122,11 @@ def import_theme(d, name, confirm=True):
     if s.find(text="导入主题文件"):
         d.tap(s.find(text="导入主题文件").c, 3.0)
         s = d.screen()
-    n = next((k for k in s.app() if k.text and k.text.startswith(name)), None)
+    n = next((k for k in s.app() if k.text and picked_file(name, k.text)), None)
     if not n and s.find(text="下载"):
         d.tap(s.find(text="下载").c, 2.0)
         s = d.screen()
-        n = next((k for k in s.app() if k.text and k.text.startswith(name)), None)
+        n = next((k for k in s.app() if k.text and picked_file(name, k.text)), None)
     if not n:
         raise Blocked(f"文件选择里没有 {name}：{s.texts()[:8]}")
     d.tap(n.c, 3.0)
@@ -933,6 +940,8 @@ def region_has(rects, x, y):
 case("ST-56", needs="manual:主题制作网页 0.6.0 起提供；在电脑浏览器上手工跑（改名成内置主题的名字再保存）")(lambda d: None)
 
 case("ST-76", needs="manual:主题制作网页；在电脑浏览器上手工跑（要手改包里的 theme.xml 和特效图片）")(lambda d: None)
+case("ST-25", needs="manual:Android 10–12 的中文手机或 youmo29 上应用选 English 后看语音输入页语音包那一行（其余在 JVM 上断言）")(lambda d: None)
+case("ST-252", needs="manual:主题制作网页；要安卓手机的 Chrome 看系统文件选择里 .theme 能不能选，规则由 node --test 查")(lambda d: None)
 case("ST-57", needs="manual:分屏下主题页预览和键盘同时要毛玻璃图")(lambda d: None)
 case("ST-58", needs="manual:要一个平铺大圆角主题文件（从 from-app.theme 改出来，见用例），键角、边框、间距、候选栏要人眼看")(lambda d: None)
 
@@ -1375,6 +1384,8 @@ def key_dialog(d, label):
 
 
 CARDS = ("长按菜单", "上滑", "下滑")
+# a slot's 显示为 fields, not the ones its characters are typed in
+LABEL_RIDS = ("swipe_slot_label", "swipe_slot_text_label")
 
 
 def head_name(n):
@@ -1417,7 +1428,7 @@ def dialog_add_digits(d, text):
     which turn the soft keyboard into its small 实体键盘 bar) to the open key dialog's list"""
     dialog_card(d, "长按菜单")
     s = d.screen()
-    e = next((n for n in s.app() if n.cls.endswith("EditText") and n.text in ("", "添加字符，空格分隔")), None)
+    e = next((n for n in s.app() if n.cls.endswith("EditText") and n.rid not in LABEL_RIDS and n.text in ("", "添加字符，空格分隔")), None)
     if not e:
         raise Blocked("对话框里没有添加字符的框")
     d.tap(e.c, 0.8)
@@ -1481,7 +1492,7 @@ def dialog_text_field(d, way):
     # the dialog centres itself again a moment after a card opens: a field read before that would be tapped wrong
     eds, last = [], None
     for _ in range(10):
-        eds = [n for n in d.screen().app() if n.cls.endswith("EditText")]
+        eds = [n for n in d.screen().app() if n.cls.endswith("EditText") and n.rid not in LABEL_RIDS]
         at = [n.b for n in eds]
         if at == last:
             break
@@ -1514,6 +1525,94 @@ def dialog_scroll(d):
 
 def dialog_ok(d):
     d.tap(d.wait(lambda s: s.find(text="确定"), 5, what="确定").c, 1.5)
+
+
+@case("ST-243", base="B0-设置", mutates=True, visual=True)
+def st243(d):
+    def c_down():
+        key_dialog(d, "c")
+        dialog_card(d, "下滑")
+        s = d.screen()
+        box = s.find(text="显示成文字")
+        if not box:
+            dialog_scroll(d)
+            s = d.screen()
+            box = s.find(text="显示成文字")
+        if not box:
+            raise Blocked("c 的下滑卡片里没有「显示成文字」")
+        return s, box
+
+    slots_page(d)
+    s, box = c_down()
+    field = s.find(rid="swipe_slot_label")
+    check(field is not None, "显示成文字下面没有显示为")
+    check(not field.enabled, "没勾显示成文字，显示为却能写")
+    empty = s.find(text="空")
+    d.shot("app", "下滑卡片：显示成文字下面一行「显示为」，灰的，提示「复制」")
+    d.tap(box.c, 0.6)
+    s = d.screen()
+    field = s.find(rid="swipe_slot_label")
+    check(field.enabled, "勾上显示成文字后显示为还是灰的")
+    moved = s.find(text="空")
+    check(empty is not None and moved is not None and moved.b == empty.b, "勾上后「空」挪了位置")
+    d.tap(field.c, 0.8)
+    d.type("kao")
+    d.cands(want="拷")
+    d.pick("拷")
+    d.hide_keyboard()
+    d.shot("app", "勾上、写了「拷」：这一行亮了，「空」「文字」没挪")
+    dialog_ok(d)
+    d.shot("app", "页面上 c 的下滑画「拷」")
+    s, box = c_down()
+    check(box.checked and s.find(rid="swipe_slot_label").text == "拷", "再打开时没勾着或字不是「拷」")
+    d.tap(box.c, 0.6)
+    dialog_ok(d)
+    d.shot("app", "去勾确定后：页面上 c 的下滑回到复制的图标，c 没有框（不算改过）")
+    s, box = c_down()
+    check(not box.checked, "去勾确定后再打开还勾着")
+    d.tap(box.c, 0.6)
+    field = d.screen().find(rid="swipe_slot_label")
+    check(field.enabled and field.text == "", f"再勾上时显示为不是空的：「{field.text}」")
+    d.tap(d.screen().find(text="取消").c, 1)
+    return "卡片两张、页面两张，看图；英文界面那半只在 JVM 上"
+
+
+@case("ST-245", base="B0-设置", mutates=True, visual=True)
+def st245(d):
+    kb = script("02-keyboard")
+    slots_page(d)
+    key_dialog(d, "m")
+    ed = dialog_text_field(d, "下滑")
+    s = d.screen()
+    # apart, not each where it is: the dialog itself moves as the keyboard comes and goes
+    gap = s.find(text="文字").b[1] - s.find(text="空").b[1]
+    d.tap((ed.b[2] - 12, ed.c[1]), 0.8)
+    d.type("dianziyoujian")
+    d.cands(want="电子邮件")
+    d.pick("电子邮件")
+    d.hide_keyboard()
+    s = d.screen()
+    field = s.find(rid="swipe_slot_text_label")
+    check(field is not None and field.text == "", "文字框下面没有空的显示为")
+    check(s.find(text="文字").b[1] - s.find(text="空").b[1] == gap, "写字后「空」「文字」挪了位置")
+    d.shot("app", "文字框下面一行「显示为」，提示「电子…」")
+    kb.alias(d, field, [("youxiang", "邮箱")])
+    d.shot("app", "写了「邮箱」：卡片标题写「文字：电子邮件（显示为「邮箱」）」")
+    dialog_ok(d)
+    d.shot("app", "页面上 m 的下滑画「邮箱」")
+    key_dialog(d, "m")
+    dialog_way(d, "下滑", "命令")
+    # the dialog centres itself again as the text's rows fold away: the box read after that
+    time.sleep(0.8)
+    box = d.wait(lambda s: next((n for n in [s.find(text="显示成文字")] if n and n.enabled), None), 5, what="显示成文字")
+    d.tap(box.c, 0.6)
+    s = d.screen()
+    check(s.find(rid="swipe_slot_text_label") is None, "改选命令后文字的显示为还在")
+    field = s.find(rid="swipe_slot_label")
+    check(field is not None and field.enabled and field.text == "", f"命令的显示为不是空的：「{field.text if field else None}」")
+    dialog_ok(d)
+    d.shot("app", "改成命令后：m 的下滑画命令的短名，不是「邮箱」")
+    return "卡片两张、页面两张，看图"
 
 
 @case("ST-97", base="B0-设置", mutates=True, visual=True)
@@ -1724,7 +1823,7 @@ def st106(d):
     key_dialog(d, "j")
     dialog_text(d, "下滑", "xianzaizenmeyangle", "现在怎么样了")
     time.sleep(1.5)
-    note = dialog_note(d, "下滑", lambda t: "画不下" in t or "显示为" in t)
+    note = dialog_note(d, "下滑", lambda t: ("画不下" in t or "显示为" in t) and t != "显示为")
     d.shot("full", "j 的对话框：下滑段下说键上画成什么")
     dialog_ok(d)
     s = d.screen()
@@ -1742,7 +1841,7 @@ def st106(d):
     key_dialog(d, "j")
     dialog_text(d, "下滑", "hao", "好")
     time.sleep(1.5)
-    gone = dialog_note(d, "下滑", lambda t: "画不下" in t or "显示为" in t)
+    gone = dialog_note(d, "下滑", lambda t: ("画不下" in t or "显示为" in t) and t != "显示为")
     dialog_ok(d)
     check(note, "下滑段下没有说键上画成什么")
     check(page and page[0].split("：", 1)[-1] == note[0], f"页面键下面的说明 {page} 和对话框的 {note} 不同")
@@ -1755,7 +1854,7 @@ def st112(d):
     slots_tab(d, "全键盘")
     key_dialog(d, "q")
     s = d.screen()
-    e = next((n for n in s.app() if n.cls.endswith("EditText") and n.text in ("", "添加字符，空格分隔")), None)
+    e = next((n for n in s.app() if n.cls.endswith("EditText") and n.rid not in LABEL_RIDS and n.text in ("", "添加字符，空格分隔")), None)
     if not e:
         raise Blocked("对话框里没有添加字符的框")
     d.tap(e.c, 0.8)
@@ -1773,7 +1872,7 @@ def st112(d):
     d.type("7")
     d.press("enter", after=1.0)
     s = d.screen()
-    field = next((n for n in s.app() if n.cls.endswith("EditText") and n.text in ("", "添加字符，空格分隔")), None)
+    field = next((n for n in s.app() if n.cls.endswith("EditText") and n.rid not in LABEL_RIDS and n.text in ("", "添加字符，空格分隔")), None)
     check(s.find(rid="keyboard_view", where="ime") is None, "点完成后键盘没收起")
     check(any(head_name(h) == "下滑" for h in dialog_heads(s)), "点完成后对话框关了")
     check(any(n.clickable and n.desc == "7" for n in s.app()), "点完成后列表里没有 7")
@@ -1996,6 +2095,8 @@ def st143(d):
     d.step("当作升级后第一次启动")
     out = d.sh(f"run-as {PKG} rm no_backup/theme-separator-added no_backup/theme-layouts-listed; am force-stop {PKG}")
     check("No such file" not in out, f"标记文件不在（第一次启动没写？）：{out.strip()[:120]}")
+    # a force-stop drops the current keyboard to the system's, and then the launcher opens the guide's two steps
+    ensure_ime(d)
     # 外观 → 布局 waits for the start's off-thread work, the input method's page does not, so it is opened after
     check(layout_card(d, "uat-shift060 · 旧 26 键"), "布局页没有「uat-shift060 · 旧 26 键」")
     gear(d, "拼音")
@@ -2077,6 +2178,8 @@ def st175(d):
     d.step("当作升级后第一次启动")
     out = d.sh(f"run-as {PKG} rm no_backup/theme-layouts-listed; am force-stop {PKG}")
     check("No such file" not in out, f"标记文件不在（第一次启动没写？）：{out.strip()[:120]}")
+    # a force-stop drops the current keyboard to the system's, and then the launcher opens the guide's two steps
+    ensure_ime(d)
     told = "主题「uat-mint」带的17 键已放进 外观 → 布局，拼音正在用"
     # the settings first: 外观 → 布局 waits for the start's off-thread work; a keyboard asked for at once waits on a restart
     d.step("布局页、拼音的键盘")
@@ -2091,6 +2194,7 @@ def st175(d):
     d.wait(lambda x: not unseen_notice(d), 15, what="提示说过")
     d.step("再启动不再提示")
     d.sh(f"am force-stop {PKG}")
+    ensure_ime(d)
     keyboard_back(d)
     time.sleep(2.0)
     check(not d.screen().find(contains=told, where="ime") and not unseen_notice(d), "再启动又提示了一次")
@@ -2126,6 +2230,16 @@ def open_result(d, title, under):
     n = d.wait(row, 10, step=0.3, what=f"「{title}」（{under}）那条结果")
     d.sh("logcat -c")
     d.tap(n.c, 0)
+
+
+def result_rows(s):
+    """the search results on screen top to bottom: (title, the line under it) of each row"""
+    rows = {}
+    for n in s.app():
+        r = n.row()
+        if n.cls.endswith("TextView") and r is not n and r.kids and r.kids[0] is n:
+            rows[id(r)] = (r.b[1], n.text, r.kids[1].text if len(r.kids) > 1 else "")
+    return [(t, under) for _, t, under in sorted(rows.values())]
 
 
 def flash_shot(d, id, note):
@@ -2198,6 +2312,134 @@ def st169(d):
     return "外观的主题页，Pixel 看得见"
 
 
+KEYS_PAGE = [("按键字符和快捷键", False), ("工具栏按钮", False),
+             ("键面", True), ("按键时弹出显示字符", False), ("中文键盘字母大小写", False),
+             ("长按和滑动", True), ("长按延迟", False), ("上滑", False), ("上滑图标位置", False), ("下滑", False), ("下滑图标位置", False),
+             ("空格和语言键", True), ("长按空格", False), ("滑动空格移动光标", False), ("显示语言切换键", False)]
+
+
+@case("ST-248", base="B0-设置", visual=True)
+def st248(d):
+    home(d, "按键")
+    d.shot("app", "按键页：两条链接在最上面，下面键面一组")
+    rows = [(t, cat) for t, _, cat in d.pref_rows()]
+    d.shot("app", "按键页翻到底：长按和滑动、空格和语言键")
+    check(rows == KEYS_PAGE, f"按键页从上往下是 {rows}")
+    return "两条链接、三组，各行的顺序对，没有语音的行"
+
+
+def lit_rows(d, titles):
+    """{title: whether its row can be tapped} of a preference page, scrolled through from the top"""
+    d.scroll_top()
+    out = {}
+    for _ in range(8):
+        s = d.screen()
+        for n in s.app():
+            if n.rid == "title" and n.text in titles:
+                out[n.text] = n.enabled
+        if len(out) == len(titles) or not d.scroll(s):
+            break
+    d.scroll_top()
+    return out
+
+
+VOICE_GREYED = ("说话时暂停播放", "句末句号", "语音写法", "改错后问要不要记住")
+
+
+@case("ST-250", base="B0-设置", mutates=True, visual=True, needs="novoice:没有语音包时的语音输入页，中途导入基础语音包（uat.py run --no-voice）")
+def st250(d):
+    import uat
+    uat.without_voice(d)
+    try:
+        said = voice_page_lit_by_import(d)
+    except BaseException:
+        uat.voice_dropped(d, failed=True)
+        raise
+    uat.voice_dropped(d, failed=False)
+    return said
+
+
+def voice_page_lit_by_import(d):
+    """ST-250 from no voice pack to the base one imported: what it saw"""
+    import uat
+    home(d)
+    row = d.summary("语音输入") or ""
+    check(row == "没有语音包：导入后才能用", f"首页语音输入那一行是「{row}」")
+    d.shot("app", "首页：没有语音包时语音输入那一行")
+    d.goto("语音输入")
+    s = d.wait(lambda s: s.find(text="导入语音包后才能使用语音输入") and s, 8, step=0.3, what="语音输入页顶上的卡片")
+    check(s.find(text="导入语音包"), f"卡片上没有「导入语音包」：{s.texts()[:8]}")
+    d.shot("app", "没有语音包的语音输入页：卡片，几行设置灰掉")
+    lit = lit_rows(d, VOICE_GREYED + ("语音包", "怎么开始说话"))
+    check(not any(lit.get(t, True) for t in VOICE_GREYED), f"该灰掉的几行：{lit}")
+    check(lit.get("语音包") and lit.get("怎么开始说话"), f"语音包、怎么开始说话该能点：{lit}")
+
+    # its greyed row aside, the 语音写法 page opened from the search edits as usual
+    words = script("13-words")
+    settings_search(d, "xiefa", "写法")
+    open_result(d, "语音写法", "语音输入")
+    d.wait(lambda s: any(n.cls.endswith("ActionButton") for n in s.app()) or None, 15, step=0.3, what="语音写法页读完（+）")
+    sw = d.wait(lambda s: next((n for n in s.app() if n.text == "单位写成符号"), None), 5, step=0.3, what="单位写成符号")
+    check(sw.enabled, "没有语音包时从搜索打开的语音写法页上，单位写成符号是灰的")
+    words.fab(d)
+    words.focus(d, words.edits(d)[0])
+    d.type("weixin")
+    d.cands()
+    d.pick("微信")
+    words.focus(d, words.edits(d)[1])
+    words.type_letters(d, "wx")
+    d.hide_keyboard()
+    words.ok(d)
+    d.wait(lambda s: any(t.startswith("微信 → wx") for t in s.texts()) or None, 8, step=0.3, what="加的「微信 → wx」")
+    d.shot("app", "没有语音包时从搜索打开语音写法页：加了一条「微信 → wx」")
+
+    # a greyed row found: the page opens on it and it flashes under a veil
+    settings_search(d, "jumo", "句末")
+    open_result(d, "句末句号", "语音输入")
+    flash_shot(d, "pref:voice_end_mark", "搜句末点句末句号：语音输入页，灰着的句末句号闪一下（盖一层浅色）")
+
+    # imported while the page is open: lit at once
+    uat.import_packs(d, voice=True)
+    s = d.wait(lambda s: not s.find(text="导入语音包后才能使用语音输入") and s, 10, step=0.3, what="导入后卡片不见")
+    lit = lit_rows(d, VOICE_GREYED)
+    check(all(lit.get(t) for t in VOICE_GREYED), f"导入后几行该能点：{lit}")
+    line = d.wait(lambda s: (d.summary("语音包", s) or "").startswith("当前：基础") and d.summary("语音包", s), 10, step=0.3,
+                  what="语音包那一行写当前：基础语音")
+    d.shot("app", "导入基础语音包后的语音输入页（没重开）")
+    home(d)
+    row = d.wait(lambda s: (d.summary("语音输入", s) or "").startswith("基础语音") and d.summary("语音输入", s), 8, step=0.3,
+                 what="首页语音输入那一行写基础语音")
+    d.shot("app", "首页：导入基础语音包后语音输入那一行")
+    home(d, "语音输入", "语音写法")
+    d.wait(lambda s: any(t.startswith("微信 → wx") for t in s.texts()) or None, 15, step=0.3, what="导入后语音写法里还有「微信 → wx」")
+
+    # an old name finds the row by its new one
+    settings_search(d, "yuyinshibie", "语音识别")
+    open_result(d, "语音包", "语音输入")
+    flash_shot(d, "pref:voice_engine", "搜旧名语音识别：语音输入页，语音包那一行闪一下")
+
+    settings_search(d, "yuyin", "语音")
+    rows = d.wait(lambda s: (r := result_rows(s)) and [t for t, _ in r].count("语音输入") >= 2 and r, 10, step=0.3,
+                  what="搜语音的结果")
+    titles = [t for t, _ in rows]
+    same = [i for i, t in enumerate(titles) if t == "语音输入"]
+    # one tier, shorter names first (docs/settings.md): 语音包 may stand above, nothing as long or longer
+    check(same == list(range(same[0], same[0] + len(same))), f"搜语音：同名的语音输入没挨在一起：{rows}")
+    check(all(len(t) < len("语音输入") for t in titles[:same[0]]), f"搜语音：语音输入前面有不比它短的名字：{rows}")
+    check(not any(w in rows[same[0]][1] for w in ("长按空格", "按键字符")), f"搜语音：同名的语音输入里第一条不是语音输入页本身：{rows}")
+    others = [i for i, t in enumerate(titles) if t == "语音写法"]
+    check(all(i > same[-1] for i in others), f"搜语音：语音写法排到了同名的语音输入前面：{rows}")
+    d.shot("app", "搜语音：短的语音包在前；语音输入页排在同名的语音输入（长按空格、按键字符和快捷键）最前，它们挨在一起，语音写法在后")
+
+    home(d, "语音输入")
+    how = d.summary("怎么开始说话") or ""
+    check(how == "按住空格说话，或点工具栏的麦克风", f"怎么开始说话写「{how}」")
+    d.sh("logcat -c")
+    d.tap_text("怎么开始说话", owe=None)
+    flash_shot(d, "pref:space_long_press_behavior", "点怎么开始说话：按键页，长按空格那一行闪一下")
+    return f"首页「{row}」；没有包时从搜索加了「微信 → wx」，导入后还在；导入后语音包「{line}」；旧名找到语音包；怎么开始说话「{how}」跳到长按空格"
+
+
 
 
 LAYOUTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fixtures", "layouts")
@@ -2260,6 +2502,7 @@ def import_layout(d, name):
     if not n:
         raise Blocked(f"文件选择里没有 {name}：{[k.text for k in picker(s) if k.text][:8]}")
     d.tap(n.c, 3.0)
+
 
 def skip_use(d):
     """after 导入: 现在就用在…？ answered 先不用"""
@@ -2966,7 +3209,7 @@ def st185(d):
 def st186(d):
     import_uat_names(d, use=False)
     tabs = slots_tabs(d)
-    check(len(tabs) == 9 and "UAT 键名" not in tabs, f"没用的布局却有卡片：{tabs}")
+    check(len(tabs) == 10 and "UAT 键名" not in tabs, f"没用的布局却有卡片：{tabs}")
     card = layout_card(d, "UAT 键名")
     check(card, f"列表里没有 UAT 键名：{d.screen().texts()[:30]}")
     d.tap(card.c, 1.0)
@@ -3142,7 +3385,7 @@ def scroll_list_drop(d, items):
 def scroll_list_add(d, text):
     """[text] (letters and . typed in English, anything else sent as a hardware key) added to the open
     滑动列 editor"""
-    e = next((n for n in d.screen().app() if n.cls.endswith("EditText") and n.text in ("", "添加字符，空格分隔")), None)
+    e = next((n for n in d.screen().app() if n.cls.endswith("EditText") and n.rid not in LABEL_RIDS and n.text in ("", "添加字符，空格分隔")), None)
     if not e:
         raise Blocked("编辑框里没有添加字符的框")
     d.tap(e.c, 0.8)
@@ -3242,3 +3485,17 @@ def st221(d):
     d.shot("kb", "电话框里点返回到 26 键：列是电话那一类")
     check(tel == ["+", "*", "#", "-", "(", ")", ","], f"电话框 26 键上的列是 {tel}")
     return f"确认框照常；列 {every}，点打出「{t}」；网址 {url[:4]}…；电话 {tel}"
+
+
+# the enhanced voice pack's imports, through the 资源包 page (uat.py --voice-fun imports it by the debug provider)
+FUN_PACK = "manual:要在资源包页里手动导入增强语音包（youmo-voice-fun）看界面；"
+case("ST-230", needs=FUN_PACK + "基础换增强，看确认框、卡片、语音输入页的语音包、许可证")(lambda d: None)
+case("ST-231", needs=FUN_PACK + "增强换回基础")(lambda d: None)
+case("ST-232", needs="release:要 0.6.x 的正式包导入增强语音包")(lambda d: None)
+case("ST-233", needs="manual:导入 format 1 的基础语音包，看当作基础语音装上")(lambda d: None)
+case("ST-234", needs="manual:装着基础语音包 v4，导入 0.6.x 发布的基础语音包 v2，看替换确认")(lambda d: None)
+case("ST-235", needs=FUN_PACK + "导入中途 force-stop")(lambda d: None)
+case("ST-236", needs=FUN_PACK + "占满空间后导入")(lambda d: None)
+case("ST-246", needs=FUN_PACK + "内存不到 6 GB 的 AVD 上导入，看拒收")(lambda d: None)
+case("ST-249", needs="manual:要宠物站在键盘上面的主题（先跑 MN-34，uat-pet-above.theme 留在下载里），在按键字符和快捷键的宠物卡片上手工设轻点、全部恢复默认、↶")(lambda d: None)
+case("ST-247", needs="manual:主题制作网页；在电脑浏览器上手工看宠物面板「站在键盘上面」的三行（存盘规则由 pet.test.mjs 查）")(lambda d: None)

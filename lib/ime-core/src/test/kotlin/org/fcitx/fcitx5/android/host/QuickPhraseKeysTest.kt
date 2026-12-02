@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.host
 
+import org.fcitx.fcitx5.android.Uat
 import org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters
 import org.fcitx.fcitx5.android.engine.pinyin.g14Code
 import org.fcitx.fcitx5.android.engine.runtime.Keyboard
@@ -19,6 +20,7 @@ class QuickPhraseKeysTest {
     private fun chars(k: QuickPhraseKey) = k.can.map { it.toChar() }.sorted().joinToString("")
 
     @Test
+    @Uat("QU-28")
     fun theNineKeysDigitIsItsLettersAndItself() {
         val four = of(Keyboard.pinyinNineKey('4'))
         assertEquals('4'.code, four.shown)
@@ -27,6 +29,9 @@ class QuickPhraseKeysTest {
         val mine = NineKeyLetters.parse("abc,def,gh,ijkl,mno,pqrs,tuv,wxyz")
         assertEquals("4GHgh", chars(of(Keyboard.pinyinNineKey('4'), mine)))
         assertEquals("4GHgh", chars(of(Keyboard.nineKey('4', upper = true), mine)))
+        // 笔画's 0 is the nine keys' 0 here, never nothing
+        assertEquals(chars(of(Keyboard.pinyinNineKey('0'))), chars(of(Keyboard.STROKE_ZERO)))
+        assertEquals('0'.code, of(Keyboard.STROKE_ZERO).shown)
         // 0 and 1 have no letters: the digit
         assertEquals("0", chars(of(Keyboard.pinyinNineKey('0'))))
         // 九键双拼's: fixed letters, 5 JKL alone; 微软's ; is 1's

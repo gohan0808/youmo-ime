@@ -258,6 +258,87 @@ def tbl47a(d):
     return f"框里「{got}」"
 
 
+def jing_yuan(d, order_by_use=None):
+    """鲸园 added by hand, 五笔 on the test page (调频 set first when given)"""
+    add_im(d, "五笔")
+    if order_by_use is not None:
+        gear(d, "五笔")
+        d.switch("调频", order_by_use)
+    script("13-words").add_word(d, "鲸园", "jing yuan")
+    on_page(d, "五笔")
+
+
+def qglf(d):
+    """q g l f's candidates, 鲸园 among them from the first key on"""
+    d.type("qglf")
+    c = words(d.cands(want="鲸园"))
+    check("鲸园" in c, f"框里「{d.field_text()}」，q g l f 的候选 {c[:4]}")
+    return c
+
+
+@case("TBL-12", base="B0-设置", mutates=True)
+def tbl12(d):
+    jing_yuan(d)
+    c = qglf(d)
+    d.shot("kb", "手动加「鲸园」后 q g l f：不上屏，候选昏天黑地、鲸园")
+    check(d.field_text() == "" and c[:2] == ["昏天黑地", "鲸园"], f"框里「{d.field_text()}」，候选 {c[:4]}")
+    d.space()
+    d.expect_field("昏天黑地")
+    script("13-words").user_lexicon(d, "手动添加的词")
+    rows = [t for t in d.screen().texts() if "打不出" in t or "同码" in t]
+    d.shot("full", "用户词库：鲸园那一行没有「打不出」")
+    check(not rows, f"用户词库里写着 {rows}")
+    return f"qglf {c[:2]}，空格上屏「昏天黑地」，词库行无提示"
+
+
+@case("TBL-57", base="B0-设置", mutates=True)
+def tbl57(d):
+    jing_yuan(d, order_by_use=True)
+    seen = []
+    for text in ("鲸园", "鲸园", "昏天黑地", "昏天黑地"):
+        qglf(d)
+        d.pick(text)
+        d.clear()
+        c = qglf(d)
+        check(d.field_text() == "", f"qglf 上屏了「{d.field_text()}」")
+        seen.append(c[:2])
+        d.clear()
+    d.shot("kb", "连选两次「昏天黑地」后 qglf：它回到第一")
+    want = [["昏天黑地", "鲸园"], ["鲸园", "昏天黑地"], ["鲸园", "昏天黑地"], ["昏天黑地", "鲸园"]]
+    check(seen == want, f"每次选后 qglf 的前两个 {seen}")
+    return f"选后依次 {seen}"
+
+
+@case("TBL-58", base="B0-设置", mutates=True)
+def tbl58(d):
+    jing_yuan(d, order_by_use=False)
+    for _ in range(3):
+        qglf(d)
+        d.pick("鲸园")
+        d.expect_field("鲸园")
+        d.clear()
+    c = qglf(d)
+    d.type("q")
+    d.expect_field("昏天黑地")
+    p = d.preedit()
+    d.shot("kb", "调频关：选三次后 qglf 仍是昏天黑地在前；q 把它顶上屏")
+    check(c[:2] == ["昏天黑地", "鲸园"] and p == "q", f"qglf {c[:4]}，编码栏「{p}」")
+    return f"qglf {c[:2]}，打 q 上屏「昏天黑地」"
+
+
+@case("TBL-59", base="B0-五笔", mutates="learn", clean=True)
+def tbl59(d):
+    d.type("sb je ")
+    d.expect_field("李明")
+    offered = offer(d, "李明 sbje", "逐字打「李明」停一下：提示条「记住：李明 sbje」")
+    remember(d, "李明 sbje")
+    d.expect_field("李明")
+    d.type(",sbje")
+    d.expect_field("李明，李明")
+    d.shot("kb", "记住后 s b j e 直接上屏「李明」")
+    return f"给出 {offered}，记住后 sbje 上屏「李明」"
+
+
 @case("TBL-12c", base="B0-设置", mutates=True, heavy=True,
       needs="release,scripted:发版时用发布包跑（UAT_BUILD=release），平时不跑：要雾凇拼音，一条三四分钟（用户 2026-10-30 定）")
 def tbl12c(d):
@@ -323,3 +404,221 @@ def tbl52(d):
     d.clear()
     check("你" not in again, f"屏蔽后 z n i 还有「你」：{again[:6]}")
     return f"屏蔽前 {c[:4]}，屏蔽后 {again[:4]}（设置里恢复由 JVM 管）"
+
+
+def stroke_keys(d, faces):
+    """the 笔画 keyboard's keys by their faces (一 丨 丿 丶 乛, and 通配/分词 while typing)"""
+    for f in faces:
+        d.press(f)
+
+
+@case("TBL-63", base="B0-笔画", mutates="learn", visual=True)
+def tbl63(d):
+    idle = d.need_keyboard().texts()
+    check("*" in idle and "、" in idle and "通配" not in idle, f"空闲时的键 {idle}")
+    d.shot("kb", "笔画键盘空闲：、 和 * 在键上，3×3 角上是 1–9")
+    stroke_keys(d, "丨")
+    typing = d.need_keyboard().texts()
+    check("通配" in typing and "分词" in typing, f"打字时的键 {typing}")
+    stroke_keys(d, "乛一丨")
+    cs = d.cands()
+    d.shot("kb", "丨乛一丨：第一个候选「中」，两个键变成「分词」「通配」")
+    check(word(cs[0]) == "中", f"候选 {cs[:6]}")
+    d.space()
+    d.expect_field("中")
+    stroke_keys(d, ["、", "*"])
+    d.expect_field("中、*")
+    stroke_keys(d, "一丨")
+    d.cands()
+    d.press("重输", after=0.6)
+    d.expect_field("中、*")
+    check("通配" not in d.need_keyboard().texts(), "重输后键面没变回 *")
+    # 0 is the right column's, as on the nine keys: idle it types 0, typing the first candidate goes in first
+    d.press("0", after=0.6)
+    d.expect_field("中、*0")
+    stroke_keys(d, "丨乛一丨")
+    first = word(d.cands()[0])
+    d.press("0", after=0.8)
+    d.expect_field("中、*0" + first + "0")
+    # a word not found: each character's first candidate goes in, the later strokes never dropped; a part led by 通配
+    # is never composed into a word, which 0 would put in whole
+    stroke_keys(d, ["丨", "乛", "一", "丨", "分词", "通配", "丿", "乛", "丨"])
+    split = d.cands()
+    check(split and len(word(split[0])) == 1, f"丨乛一丨'*丿乛丨 出了词，测不到逐字上屏：候选 {split[:6]}")
+    d.press("0", after=0.8)
+    field = d.field_text()
+    check(field.startswith("中、*0" + first + "0中") and field.endswith("0") and len(field) == len("中、*0" + first + "0") + 3,
+          f"打词没出词时点 0：框里「{field}」")
+    return f"候选 {cs[:4]}，框里「{field}」"
+
+
+def words_ready(d, timeout=10):
+    """笔画's words, built off the input thread each time 笔画 comes up (about 1 s on an emulator): a lookup before
+    lists characters alone and is not made again, so wait till 丨乛一'丨乛一 finds a word"""
+    end = time.time() + timeout
+    while True:
+        stroke_keys(d, ["丨", "乛", "一", "分词", "丨", "乛", "一"])
+        first = words(d.cands())[:1]
+        d.clear()
+        if first and len(first[0]) > 1:
+            return
+        if time.time() > end:
+            # no candidate at all is the text pack's strokes missing; characters alone are the words never built
+            if not first:
+                raise Blocked(f"{timeout} s 后 丨乛一'丨乛一 没有候选（文字包的笔画数据？）")
+            check(False, f"{timeout} s 后 丨乛一'丨乛一 仍只出单字：{first}")
+        time.sleep(1)
+
+
+@case("TBL-64", base="B0-笔画", mutates="learn")
+def tbl64(d):
+    words_ready(d)
+    stroke_keys(d, ["丨", "乛", "一", "分词", "丨", "乛", "一"])
+    cs = d.cands()
+    d.shot("kb", "丨乛一 分词 丨乛一：第一个候选「中国」")
+    check(word(cs[0]) == "中国", f"候选 {cs[:6]}")
+    d.space()
+    d.expect_field("中国")
+    return f"候选 {cs[:4]}"
+
+
+@case("TBL-66", base="B0-笔画", mutates="learn", clean=True)
+def tbl66(d):
+    stroke_keys(d, "丨乛一一")
+    d.pick("日")
+    stroke_keys(d, "一一丨一")
+    d.pick("王")
+    d.expect_field("日王")
+    s = d.wait(lambda x: x if x.find(text="记住：", where="all") else None, timeout=5, step=0.2,
+               what="提示条「记住：」")
+    d.shot("full", "逐字打「日王」停一下：提示条「记住：日王」，不写编码")
+    check(s.find(text="日王", where="all"), f"提示条 {s.texts(where='all')[:10]}")
+    remember(d, "日王")
+    d.shot("full", "点了以后：「记住了『日王』，成了你的词」，带撤销")
+    d.expect_field("日王")
+    d.switch_im("拼音")
+    d.type("riwang")
+    cs = d.cands(want="日王")
+    check("日王" in words(cs), f"拼音 riwang 的候选 {cs[:8]}")
+    return f"拼音 riwang 候选 {cs[:4]}"
+
+
+@case("TBL-67", base="B0-笔画", mutates=True, clean=True)
+def tbl67(d):
+    def shu_zhe():
+        stroke_keys(d, "丨乛")
+        return words(d.cands())
+
+    first = shu_zhe()
+    if len(first) < 3:
+        raise Blocked(f"丨乛 的候选不到三个：{first}")
+    w = first[2]
+    seen = []
+    for _ in range(2):
+        d.pick(w)
+        d.clear()
+        seen.append(shu_zhe())
+    d.clear()
+    check(seen[0][:2] == [first[0], w], f"选一次「{w}」后 {seen[0][:4]}（原来 {first[:4]}）")
+    check(seen[1][0] == w, f"连选两次「{w}」后 {seen[1][:4]}")
+    gear(d, "笔画")
+    d.switch("调频", False)
+    on_page(d, "笔画")
+    off = shu_zhe()
+    d.shot("kb", "关掉调频后 丨乛：回到原来的顺序")
+    check(off[:3] == first[:3], f"关掉调频后 {off[:4]}，原来 {first[:4]}")
+    return f"原来 {first[:3]}，选一次 {seen[0][:3]}，两次 {seen[1][:3]}，关调频 {off[:3]}"
+
+
+STROKE_NINE = ["h", "s", "p", "n", "z", "any", "split", "comma", "period"]
+
+
+@case("TBL-68", base="B0-笔画", mutates="learn", visual=True)
+def tbl68(d):
+    kb = d.need_keyboard()
+    keys = {n.key: n for n in kb.walk() if n.clickable and n.key}
+    marks = [keys[k].alt if k in keys else None for k in STROKE_NINE]
+    check(marks == [str(i) for i in range(1, 10)], f"3×3 的角标 {marks}")
+    d.shot("kb", "笔画键盘：中间九个键角上是 1–9（和九键同一位置），丨 ， 。 另一角是复制、粘贴、撤销")
+    two = keys["s"].c
+    # as d.held: what the popup shows, not the keys' own faces (kept here for the screenshot while held)
+    on_keys = {t for n in kb.walk() if n.clickable for t in n.texts()}
+    d.touch(("down", *two), ("sleep", 0.9))
+    held = [n.text for n in d.screen().nodes if n.text and not n.clickable and n.text not in on_keys]
+    d.shot("kb", "长按 丨：弹出 A B C 2 a b c 和符号，和九键 2 一样")
+    d.touch(("up", *two))
+    time.sleep(0.5)
+    d.clear()
+    check(all(t in held for t in ("A", "B", "C", "2")), f"长按 丨 弹出 {held[:20]}")
+    d.swipe(two, (two[0], two[1] - 120), 150, after=0.6)
+    d.expect_field("2")
+    stroke_keys(d, "丨乛一丨")
+    cs = words(d.cands())
+    if len(cs) < 2:
+        raise Blocked(f"丨乛一丨 的候选不到两个：{cs}")
+    d.swipe(two, (two[0], two[1] - 120), 150, after=0.8)
+    d.expect_field("2" + cs[1])
+    # the 0 as the nine keys' 0: no corner mark, nothing held
+    check(not keys["0"].alt, f"0 的角标 {keys['0'].alt}")
+    before = set(d.screen().texts(where="all"))
+    zero = keys["0"].c
+    d.touch(("down", *zero), ("sleep", 0.9))
+    popped = set(d.screen().texts(where="all")) - before
+    d.shot("kb", "长按 0：什么都不弹（和九键的 0 一样）")
+    d.touch(("up", *zero))
+    time.sleep(0.5)
+    check(not popped, f"长按 0 弹出 {sorted(popped)}")
+    # sliding off: 一 short of a whole key still types 一, as the nine keys' T9-85; the 0 off its key types nothing
+    d.clear()
+    keys = {n.key: n for n in d.need_keyboard().walk() if n.clickable and n.key}
+    one = keys["h"]
+    d.swipe(one.c, (one.c[0] + int(0.55 * (one.b[2] - one.b[0])), one.c[1]), 150, after=0.6)
+    slid = d.preedit()
+    check(slid == "一", f"按住 一 往右滑到 丨 的左部松手，编码栏「{slid}」")
+    d.clear()
+    d.swipe(keys["0"].c, keys["period"].c, 150, after=0.6)
+    s = d.screen()
+    off, typed = d.preedit(s), d.field_text(s)
+    check(not off and typed == "", f"按住 0 往左滑到 。 上松手，编码栏「{off}」，框里「{typed}」")
+    return f"角标 {''.join(marks)}，打字时上滑 丨 选第二个「{cs[1]}」，长按 0 不弹，滑出 一 打出 一、滑出 0 不打字"
+
+
+@case("TBL-69", base="B0-笔画", mutates=True, visual=True)
+def tbl69(d):
+    st = script("14-settings")
+    tabs = st.slots_tabs(d)
+    check("笔画" in tabs and "功能键" in tabs and tabs.index("笔画") < tabs.index("功能键"), f"按键字符和快捷键的卡片 {tabs}")
+    st.slots_tab(d, "笔画")
+    # by prefix, as key_dialog: ， and 、 would be cut by a split at commas
+    descs = [n.desc for n in d.screen().app() if n.clickable and n.desc]
+    for label in ("一", "丨", "丿", "丶", "乛", "*", "、", "，", "。", "0"):
+        check(any(t == label or t.startswith(label + ",") or t.startswith(label + "键") for t in descs), f"笔画卡片上没有 {label}：{descs}")
+    d.shot("full", "按键字符和快捷键的「笔画」卡片：一 丨 丿 / 丶 乛 * / 、 ， 。 0，键上的角标和九键一样；"
+                   "、 ， 。 在 一 丨 丿 正下方，0 单占右边一列、不突出，标签页图片也这样排")
+    st.key_dialog(d, "丨")
+    texts = d.screen().texts(where="all")
+    check(all(t in texts for t in ("A", "2")), f"丨 的对话框 {texts[:20]}")
+    d.back()
+    return f"卡片 {tabs}"
+
+
+@case("TBL-71", base="B0-笔画", mutates="learn", visual=True)
+def tbl71(d):
+    words_ready(d)
+    stroke_keys(d, ["乛", "丶", "丨", "乛", "分词", "一", "分词", "乛", "丶", "丨", "乛"])
+    cs = words(d.cands())
+    d.shot("kb", "乛丶丨乛 分词 一 分词 乛丶丨乛：「能不能」第三，词典的「熊本熊」「观云台」在前")
+    check(cs[:3] == ["熊本熊", "观云台", "能不能"], f"候选 {cs[:8]}")
+    d.pick("能")
+    d.expect_field("能")
+    left = d.preedit()
+    cs = words(d.cands())
+    d.shot("kb", "从词后面的单字里点「能」：上屏「能」，编码栏留着其余笔画，「不能」在候选里")
+    check(left == "一'乛丶丨乛" and "不能" in cs[:5], f"编码栏 {left}，候选 {cs[:6]}")
+    d.pick("不能")
+    d.expect_field("能不能")
+    d.clear()
+    stroke_keys(d, ["丨", "乛", "一", "分词", "一", "分词", "丨", "乛", "一"])
+    first = words(d.cands())[:4]
+    check(first[0] == "是不是", f"丨乛一'一'丨乛一 的候选 {first}")
+    return f"是不是的候选 {first}"

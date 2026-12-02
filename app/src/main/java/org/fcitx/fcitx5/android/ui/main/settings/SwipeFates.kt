@@ -25,6 +25,7 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyboardArea
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightCap
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardStyles
+import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.scene.rules.SplitKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.canvas.AndroidTextMeasurer
 import org.fcitx.fcitx5.android.input.keyboard.canvas.SceneBoard
@@ -38,6 +39,7 @@ import org.fcitx.fcitx5.android.input.keyboard.lettersOf
 import org.fcitx.fcitx5.android.input.keyboard.nameOf
 import org.fcitx.fcitx5.android.input.keyboard.swipeSpots
 import org.fcitx.fcitx5.android.input.keyboard.swipeWays
+import org.fcitx.fcitx5.android.input.keyboard.KeyShortcutLooks
 import org.fcitx.fcitx5.android.input.shortcut.SwipeSlots
 import org.fcitx.fcitx5.android.input.theme.KeyNames
 import org.fcitx.fcitx5.android.scene.MarkFate
@@ -145,7 +147,7 @@ object SwipeFates {
                     val (layout, env) = s.keyboard.shownAs(look, size.width, size.height) ?: return@mapNotNull null
                     // as the keyboard's resolver makes them
                     val marks = SceneBoard.resolver(layout, s.ime?.uniqueName.orEmpty(), KeyCaps.nineLetters(), slots)
-                        .marks(KeysState(punctuation = punctuation, ways = on, spots = spots))
+                        .marks(KeysState(punctuation = punctuation, ways = on, spots = spots, commandTexts = KeyShortcutLooks.markTexts(ctx)))
                         .let { if (it.charShortcuts == !s.rootsShown) it else it.copy(charShortcuts = !s.rootsShown) }
                     val shownEnv = env.copy(
                         density = screen.density * size.resize, landscape = screen.landscape, floating = size.floating,
@@ -259,6 +261,9 @@ object SwipeFates {
             KeyNames.ZHUYIN_NINE -> R.string.shortcut_page_zy9
             KeyNames.ZHUYIN -> R.string.shortcut_page_zyfull
             KeyNames.NUMBER -> R.string.shortcut_page_number
+            // its keys (luan17/h) are letters as the full keyboard's: its own name, so it is not the full one twice
+            TextKeyboard.LUAN17 -> R.string.shuangpin_luan17
+            KeyNames.STROKE -> R.string.im_stroke
             else -> R.string.shortcut_page_full
         },
     )

@@ -9,6 +9,7 @@ import androidx.annotation.Keep
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.guide.GuideState
 import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.InputFeedbacks.InputFeedbackMode
 import org.fcitx.fcitx5.android.data.InputFeedbacks.KeySoundSource
@@ -31,6 +32,8 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyDrawing
 import org.fcitx.fcitx5.android.input.keyboard.StrokeLift
 import org.fcitx.fcitx5.android.input.keyboard.KeyMarkPosition
 import org.fcitx.fcitx5.android.input.keyboard.OfferedLayouts
+import org.fcitx.fcitx5.android.input.pet.PetActionStore
+import org.fcitx.fcitx5.android.input.pet.PetSpotStore
 import org.fcitx.fcitx5.android.scene.rules.KeyMarks
 import org.fcitx.fcitx5.android.input.keyboard.LetterCaseChoice
 import org.fcitx.fcitx5.android.input.keyboard.SpaceLongPressBehavior
@@ -43,6 +46,7 @@ import org.fcitx.fcitx5.android.input.keys.KeyLists
 import org.fcitx.fcitx5.android.input.keys.KeyListsCache
 import org.fcitx.fcitx5.android.input.keys.KeyListsMigration
 import org.fcitx.fcitx5.android.input.keys.ScrollListStore
+import org.fcitx.fcitx5.android.input.layout.RenamedKeys
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.popup.EmojiModifier
 import org.fcitx.fcitx5.android.input.shortcut.KeyShortcuts
@@ -96,6 +100,12 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
         /** The scroll lists the user set ([ScrollListStore]); not `hidden`, for the reason [keyLists] is not. */
         val scrollLists = string(SCROLL_LISTS, ScrollListStore.HEADER)
+
+        /** What tapping, double-tapping and swiping the theme's pet, wherever it stands, run ([PetActionStore]); not `hidden`, as [keyLists]. */
+        val petActions = string(PET_ACTIONS, PetActionStore.HEADER)
+
+        /** Where the user dragged the pet ([PetSpotStore]), whatever the theme; not `hidden`, as [keyLists]. */
+        val petSpots = string(PET_SPOTS, PetSpotStore.HEADER)
 
         /**
          * The bar's buttons, their order and which show (ToolbarConfig.serialize; empty, as
@@ -205,6 +215,24 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          */
         val addressCounts = string("address.counts", "")
         val rememberedAddresses = string("address.remembered", "")
+
+        /**
+         * The newest version intro seen (IntroPages.INTROS), "" for none; absent till the first start judged a new install
+         * from an upgrade ([guideState]). With the three below in the backup, never in the device-protected copy.
+         */
+        val introSeen = string("intro_seen", "")
+        val introNever = bool("intro_never", false)
+        val guidePending = bool("guide_pending", false)
+
+        /** The full guide's page left on (GuidePolicy's page ids). */
+        val guideStep = string("guide_step", "")
+
+        fun guideState() = GuideState(
+            introSeen.getValue().takeIf { introSeen.sharedPreferences.contains(introSeen.key) },
+            introNever.getValue(),
+            guidePending.getValue(),
+            guideStep.getValue(),
+        )
     }
 
     inner class Advanced : ManagedPreferenceCategory(R.string.advanced, sharedPreferences) {
@@ -216,12 +244,36 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
     inner class Keyboard : ManagedPreferenceCategory(R.string.virtual_keyboard, sharedPreferences) {
         init {
-            section(R.string.section_keys)
+            section(R.string.section_key_face)
         }
 
         val popupOnKeyPress = switch(R.string.popup_on_key_press, "popup_on_key_press", true)
-        /** 拼音键字母大小写: a Chinese input method's letter keys' faces ([LetterCaseChoice]); English's follow Shift whatever it is. */
+        /** 中文键盘字母大小写: a Chinese input method's letter keys' faces ([LetterCaseChoice]); English's follow Shift whatever it is. */
         val letterCase = enumList(R.string.letter_case, "letter_case", LetterCaseChoice.Shift)
+
+        init {
+            section(R.string.section_long_press_swipe)
+        }
+
+        val longPressDelay = hidden {
+            int(
+                R.string.keyboard_long_press_delay,
+                "keyboard_long_press_delay",
+                300,
+                100,
+                700,
+                "ms",
+                10
+            )
+        }
+
+        init {
+            levels(
+                R.string.keyboard_long_press_delay, "keyboard_long_press_delay_level",
+                listOf(longPressDelay.key to longPressDelay.defaultValue),
+                listOf(Level(R.string.level_short, 200), Level(R.string.level_medium, 300), Level(R.string.level_long, 450))
+            )
+        }
         /** 上滑 on every key (060-swipe-slots): off, a swipe up is a character key's tap, a function key as it was. */
         val swipeUp = switch(R.string.swipe_up, SWIPE_UP, true)
         /**
@@ -251,25 +303,11 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                 note = R.string.mark_at_taken_by_up,
             )
         )
-        val longPressDelay = hidden {
-            int(
-                R.string.keyboard_long_press_delay,
-                "keyboard_long_press_delay",
-                300,
-                100,
-                700,
-                "ms",
-                10
-            )
-        }
 
         init {
-            levels(
-                R.string.keyboard_long_press_delay, "keyboard_long_press_delay_level",
-                listOf(longPressDelay.key to longPressDelay.defaultValue),
-                listOf(Level(R.string.level_short, 200), Level(R.string.level_medium, 300), Level(R.string.level_long, 450))
-            )
+            section(R.string.section_space)
         }
+
         // voice input, as Sogou's long press on the space (without the voice pack holding the space types a space, as 0.5's
         // text build; the toolbar's microphone is what asks for the pack)
         val spaceKeyLongPressBehavior = enumList(
@@ -277,11 +315,24 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             "space_long_press_behavior",
             SpaceLongPressBehavior.Voice,
         )
-        // what voice types
-        val voiceEndMark = enumList(R.string.voice_end_mark, "voice_end_mark", VoiceEndMark.Auto)
-        val voicePausePlayback = switch(R.string.voice_pause_playback, "voice_pause_playback", true, R.string.voice_pause_playback_summary)
         val spaceSwipeMoveCursor =
             switch(R.string.space_swipe_move_cursor, "space_swipe_move_cursor", true)
+        val showLangSwitchKey =
+            switch(R.string.show_lang_switch_key, "show_lang_switch_key", true)
+
+        init {
+            section(R.string.section_voice_talk)
+        }
+
+        val voicePausePlayback = switch(R.string.voice_pause_playback, "voice_pause_playback", true, R.string.voice_pause_playback_summary)
+
+        init {
+            section(R.string.section_voice_text)
+        }
+
+        val voiceEndMark = enumList(R.string.voice_end_mark, "voice_end_mark", VoiceEndMark.Auto)
+        /** 单位写成符号, on the 语音写法 page (VoiceWritingFragment) with the user's own. */
+        val voiceUnitSymbols = bool("voice_unit_symbols", false)
         // set on an input method's page or the shared one, with no UI here
         private fun bool(key: String, defaultValue: Boolean) =
             ManagedPreference.PBool(sharedPreferences, key, defaultValue).apply { register() }
@@ -451,8 +502,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
         /** Shown on the shared page (InputMethodSettings, under 在键上划): how long the pen stays up before a character written on the keys is done. */
         val handwritingPause = stringLike(HANDWRITING_PAUSE, ManagedPreference.enumCodec<HandwritingPause>(), HandwritingPause.Medium)
-        val showLangSwitchKey =
-            switch(R.string.show_lang_switch_key, "show_lang_switch_key", true)
 
         val keyboardHeightPercent: ManagedPreference.PInt
         val keyboardHeightPercentLandscape: ManagedPreference.PInt
@@ -751,8 +800,21 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         PreferenceManager.getDefaultSharedPreferences(appContext.createDeviceProtectedStorageContext()).edit { putString(SCROLL_LISTS, value) }
     }
 
-    /** Unlocked: the device-protected copy of [Internal.scrollLists] kept as it is changed, for a restart before the next unlock. */
-    fun followScrollListsInDeviceEncryptedStorage() = internal.scrollLists.registerOnChangeListener(scrollListsFollowed)
+    // a pet dragged on the keyboard, likewise
+    @Keep
+    private val petSpotsFollowed = ManagedPreference.OnChangeListener<String> { _, value ->
+        PreferenceManager.getDefaultSharedPreferences(appContext.createDeviceProtectedStorageContext()).edit { putString(PET_SPOTS, value) }
+    }
+
+    /**
+     * Unlocked: the device-protected copies of [Internal.scrollLists] and [Internal.petSpots] kept as they are changed on
+     * the keyboard, for a restart before the next unlock. [Internal.petActions] needs none: only its settings card
+     * writes it, synced as that page stops or its undo runs.
+     */
+    fun followKeyboardEditsInDeviceEncryptedStorage() {
+        internal.scrollLists.registerOnChangeListener(scrollListsFollowed)
+        internal.petSpots.registerOnChangeListener(petSpotsFollowed)
+    }
 
     fun syncToDeviceEncryptedStorage() {
         val ctx = appContext.createDeviceProtectedStorageContext()
@@ -767,6 +829,9 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                 internal.toolbarButtons,
                 // the nine keys' and the number pad's column, there before the first unlock too
                 internal.scrollLists,
+                // the pet stands there before the first unlock too
+                internal.petActions,
+                internal.petSpots,
                 advanced.disableAnimation,
                 advanced.keyboardMotion,
             ).forEach {
@@ -821,6 +886,10 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         offerHandwriting()
         settleMarkPositions()
         migrateKeyLists()
+        // after: a new install's key_lists is written by the migration, and the mark must be in it
+        copyOnce(RenamedKeys::luan17)
+        copyOnce(RenamedKeys::stroke)
+        copyOnce(RenamedKeys::strokeZero)
         keyboard.migrateOfferedLayouts()
     }
 
@@ -848,6 +917,16 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val moved = KeyListsMigration.migrate(storedString(POPUP_OVERRIDES), storedString(T9_SYMBOLS))
         moved.lost.forEach { Timber.i("long press not kept: %s", it) }
         sp.edit { putString(KEY_LISTS, KeyListsMigration.upgrade(moved.text, KeyListsCache.nineLettersOf(storedString(T9_LETTERS)))) }
+    }
+
+    private fun copyOnce(copy: (String?, String?) -> Pair<String?, String?>) {
+        val swipes = runCatching { sharedPreferences.getString(KEY_SWIPES, null) }.getOrNull()
+        val (lists, slots) = copy(storedKeyLists(), swipes)
+        if (lists == null && slots == null) return
+        sharedPreferences.edit {
+            lists?.let { putString(KEY_LISTS, it) }
+            slots?.let { putString(KEY_SWIPES, it) }
+        }
     }
 
     /**
@@ -1029,6 +1108,8 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         // 0.6's long presses of every key (060-keys-unify), and 0.5's and the betas' they are made of
         const val KEY_LISTS = "key_lists"
         const val SCROLL_LISTS = "scroll_lists"
+        const val PET_ACTIONS = "pet_actions"
+        const val PET_SPOTS = "pet_spots"
         const val POPUP_OVERRIDES = "popup_overrides"
         const val KEY_POPUPS = "key_popups"
         const val T9_SYMBOLS = "t9_symbols"

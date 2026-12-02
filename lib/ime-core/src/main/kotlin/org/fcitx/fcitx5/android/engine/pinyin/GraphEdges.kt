@@ -28,7 +28,7 @@ internal class GraphEdges private constructor(private val input: String) {
 
     companion object {
         /** Where [walk] adds no edge, one character is kept as typed, so every path goes on. */
-        fun build(input: String, walk: (at: Int, edges: GraphEdges) -> Unit): SyllableGraph {
+        fun build(input: String, lettersTyped: Boolean = true, walk: (at: Int, edges: GraphEdges) -> Unit): SyllableGraph {
             val n = input.length
             val edges = GraphEdges(input)
             val start = skipSeparators(input, 0)
@@ -42,8 +42,17 @@ internal class GraphEdges private constructor(private val input: String) {
                 for (e in before until edges.size) reachable[edges.to[e]] = true
             }
             edges.firstEdge[n + 1] = edges.size
-            return edges.toGraph(start)
+            return edges.toGraph(start, lettersTyped)
         }
+
+        /** Adds 拆字's one edge, the Latin U, where [input] starts in it ([NineKeyLetters.CHAIZI]) at [at]; whether it did. */
+        fun addedChaizi(input: String, at: Int, edges: GraphEdges): Boolean {
+            if (at != 0 || input.firstOrNull() != NineKeyLetters.CHAIZI) return false
+            edges.add(0, 1, Kind.SYLLABLE, CHAIZI_U)
+            return true
+        }
+
+        private val CHAIZI_U by lazy { SyllableMatches(intArrayOf(Syllables.id("U")), intArrayOf(0)) }
 
         fun skipSeparators(input: String, at: Int): Int {
             var i = at
@@ -54,10 +63,11 @@ internal class GraphEdges private constructor(private val input: String) {
 
     private val size get() = from.size
 
-    private fun toGraph(start: Int) =
+    private fun toGraph(start: Int, lettersTyped: Boolean) =
         SyllableGraph(
             input, start, firstEdge, from.toArray(), to.toArray(), kinds.toTypedArray(), matches.toTypedArray(),
             against.takeIf { a -> a.any { it != null } }?.toTypedArray(),
             slips.takeIf { a -> a.any { it != null } }?.toTypedArray(),
+            lettersTyped,
         )
 }

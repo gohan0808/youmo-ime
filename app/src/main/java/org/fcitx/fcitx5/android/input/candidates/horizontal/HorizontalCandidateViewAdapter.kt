@@ -6,6 +6,7 @@
 package org.fcitx.fcitx5.android.input.candidates.horizontal
 
 import android.annotation.SuppressLint
+import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.CallSuper
 import androidx.recyclerview.widget.RecyclerView
@@ -33,8 +34,9 @@ open class HorizontalCandidateViewAdapter(val theme: Theme, val bar: BarLook) :
     var total = -1
         private set
 
-    // drawn as the first: 空格上屏联想词 marks the prediction space takes
-    private var lead = 0
+    // drawn as the first: what space commits, -1 none
+    var lead = 0
+        private set
 
     @SuppressLint("NotifyDataSetChanged")
     fun updateCandidates(data: List<CandidateWord>, total: Int, lead: Int = 0) {
@@ -44,13 +46,37 @@ open class HorizontalCandidateViewAdapter(val theme: Theme, val bar: BarLook) :
         notifyDataSetChanged()
     }
 
+    // told later (空格上屏联想词's first 0.3 s): only the two items drawn anew
+    fun lead(lead: Int) {
+        val was = this.lead
+        this.lead = lead
+        if (was in candidates.indices) notifyItemChanged(was)
+        if (lead in candidates.indices) notifyItemChanged(lead)
+    }
+
     override fun getItemCount() = candidates.size
 
     override fun getItemId(position: Int) = candidates.getOrNull(position).hashCode().toLong()
 
+    // one-handed or floating, the bar narrower or wider: the long ones cut anew without waiting for a key
+    private val resized = View.OnLayoutChangeListener { v, left, _, right, _, oldLeft, _, oldRight, _ ->
+        if (right - left != oldRight - oldLeft) v.post { notifyItemRangeChanged(0, itemCount) }
+    }
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        recyclerView.addOnLayoutChangeListener(resized)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        recyclerView.removeOnLayoutChangeListener(resized)
+        super.onDetachedFromRecyclerView(recyclerView)
+    }
+
     @CallSuper
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {
         val ui = CandidateItemUi(parent.context, theme, bar)
+        ui.barWidth = { parent.width.takeIf { it > 0 } ?: parent.resources.displayMetrics.widthPixels }
         ui.root.apply {
             minimumWidth = dp(CandidateSpacing.TOUCH_FLOOR_DP)
             SceneBar.padding(context, ui.bar).let { (left, right) -> setPadding(left, 0, right, 0) }

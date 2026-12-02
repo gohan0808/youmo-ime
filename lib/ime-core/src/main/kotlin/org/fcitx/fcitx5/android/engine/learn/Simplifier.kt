@@ -32,6 +32,19 @@ class Simplifier private constructor(private val map: Map<Int, Int>, private val
         return out.toString()
     }
 
+    /** [byChar]'s readings with each traditional character read as its simplified one too: 園 as 园, 乾 as qian and as 干. */
+    fun withTraditional(byChar: Map<Int, IntArray>): Map<Int, IntArray> {
+        val added = HashMap<Int, IntArray>()
+        for (table in arrayOf(map, inTraditional)) {
+            for ((from, to) in table) {
+                val theirs = byChar[to] ?: continue
+                val own = byChar[from]
+                if (own == null) added[from] = theirs else theirs.filter { it !in own }.takeIf { it.isNotEmpty() }?.let { added[from] = own + it }
+            }
+        }
+        return if (added.isEmpty()) byChar else byChar + added
+    }
+
     private fun traditional(text: String): Boolean {
         var i = 0
         while (i < text.length) {

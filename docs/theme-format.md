@@ -13,7 +13,7 @@
 |---|---|
 | `theme.xml` | 主题本身，必须在 zip 的最上层（整个文件夹打包进去的会被拒，提示要放到最上层） |
 | 最上层的其它文件 | `theme.xml` 用文件名提到的图片、字体、图标、按键音、预览图。没被提到的文件不会保存（导入时直接丢掉） |
-| `layouts/*.xml` | 主题自带的键盘布局，按布局的 id 起名（`zhuyin.xml` 替换注音大千）。只能放文件名普通的 `.xml`，不能再有文件夹，否则整个包被拒；用不上的布局会在导入确认里列出来。0.6.1 起 26 键（`qwerty.xml`）、14 键、18 键（`k14.xml`、`k18.xml`）、九键（`nine.xml`）、数字键盘（`number.xml`）、符号面板（`symbols.xml`）不再替换 App 自带的：导入时勾着 **一起导入**，它们变成 **外观 → 布局** 里的布局（名字是「主题名 · 布局名」，见下面[主题带的键盘布局](#主题带的键盘布局)）；其余的（注音、表情面板等）照旧替换 |
+| `layouts/*.xml` | 主题自带的键盘布局，按布局的 id 起名（`zhuyin.xml` 替换注音大千，`stroke.xml` 替换笔画键盘，`luan17.xml` 替换乱序17 键盘）。只能放文件名普通的 `.xml`，不能再有文件夹，否则整个包被拒；用不上的布局会在导入确认里列出来。0.6.1 起 26 键（`qwerty.xml`）、14 键、18 键（`k14.xml`、`k18.xml`）、九键（`nine.xml`）、数字键盘（`number.xml`）、符号面板（`symbols.xml`）不再替换 App 自带的：导入时勾着 **一起导入**，它们变成 **外观 → 布局** 里的布局（名字是「主题名 · 布局名」，见下面[主题带的键盘布局](#主题带的键盘布局)）；其余的（注音、表情面板等）照旧替换。替换展开候选右边一列（`expanded-side.xml`）时按它自己的写法排；想让 ⌫ 跟着键盘走（九键时在最上），照 App 自带的那块写 `<row when="backspace-top">` 和 `<row when="!backspace-top">` 两行 ⌫（0.7.0 起认，见[布局格式](layout-format.md)） |
 
 除 `layouts/` 以外的文件夹（Mac 打包带的 `__MACOSX/` 除外，会被忽略）都会让整个包被拒。
 
@@ -105,6 +105,8 @@
 
 用到 0.6.3 新加的写法时要写 `min-app="0.6.3"`：PNG、WebP 图标（`<icon>`）、`content`、`sticker`（不是 `none` 的）、深色版的背景图（`<picture variant="dark">`）、宠物（`<pet>`，见[主题里的宠物](theme-pet.md)）。0.6.0–0.6.2 不认识它们，不写的话那些版本要么拒绝整个包，要么画坏（`sticker` 不画、字母又被 `hidden` 藏了，键上就是空的）；写了，那些版本会按 `min-app` 拒绝并提示要更新。0.6.3 读到用了这些写法却没写或写了更旧的 `min-app` 的包，只提醒、照样导入。网页制作页导出时自动补上。
 
+用到 0.7.0 新加的写法时要写 `min-app="0.7.0"`：站在键盘上面的宠物（`<pet place="above">`）和它的 `tap`、`drag` 状态，主题自带的布局里的 `backspace-top`（展开候选右边一列按键盘放 ⌫）。网页制作页导出时同样自动补上。
+
 ### `<colors>`
 
 一个 `<colors>` 是必需的；有深色版时再加一个 `<colors variant="dark">`，只写和浅色不同的颜色。每个 `<color name value>` 定义一个颜色，最多 200 个；名字以字母开头，字母、数字、`_`、`-`，最长 32 个字符。
@@ -166,17 +168,18 @@ N 取：`0` `10` `50` `100` `200` `300` `400` `500` `600` `700` `800` `900` `100
 - **PNG、WebP 图标**（0.6.3 起，要写 `min-app="0.6.3"`）：和 SVG 画在同一个框里，保持比例、缩放到放进框里并居中，但不会放大到超过原图的 3 倍（框更大时按 3 倍居中）。`tint` 只能写在 PNG、WebP 上（写在 SVG 上是错误）：`false`（默认）保留图片自己的颜色，只把 `icon-color` 的透明度乘上去，`icon-color` 是 `transparent` 时不画；`true` 把图片当蒙版，只用它的透明度，颜色用 `icon-color`（单色图标这样写，按下时还能换颜色）。
 - **按下、锁定时换一张**：在键的 `icon` 部位上写 `content="icon(名字)"`（见属性表），比如 `key[role=backspace]:pressed icon`、`key[role=shift]:locked icon`。
 
-- **替换自带图标**：名字和输入法自带的图标相同时，键盘里凡是画这个图标的地方都换成主题的：键上的图标、角标、Shift 的三种状态、回车随动作变的图标、按键气泡、长按弹出和键盘里画的菜单弹出层，还有候选栏、工具栏、剪贴板条、悬浮键盘的条、单手模式旁边空白里的按钮、接实体键盘时的浮动候选窗、状态面板（工具栏的 ⋯）和编辑面板里的按钮。只有设置页面、系统样式的长按菜单不换。**一个名字一个意思**：做同一件事的地方用同一个名字，换一次处处都换，比如 `undo` 既是快捷键的撤销、也是工具栏的撤销，`clipboard` 是快捷键的、工具栏的、剪贴板条和编辑面板的剪贴板。每个状态、每种动作是一个名字，只换写了的那个：`shift` 只换没按下时的 Shift，单次和锁定是 `shift-once`、`shift-locked`；`enter` 只换换行时的回车；工具栏收着时的菜单键是 `toolbar-expand`，展开时是 `toolbar-collapse`。没写的名字各处画自己自带的图，所以同一个名字在不同地方自带的图可以不一样（`hide-keyboard` 在栏上是 ▾，在键上是带 ⌄ 的键盘；`choose-keyboard` 在栏上是九个点，在键上是键盘），主题写了就是同一张。自带图标的名字：
+- **替换自带图标**：名字和输入法自带的图标相同时，键盘里凡是画这个图标的地方都换成主题的：键上的图标、角标、Shift 的三种状态、回车随动作变的图标、按键气泡、长按弹出和键盘里画的菜单弹出层，还有候选栏、工具栏、剪贴板条、悬浮键盘的条、单手模式旁边空白里的按钮、接实体键盘时的浮动候选窗、状态面板（工具栏的 ⋯）和编辑面板里的按钮。只有设置页面、系统样式的长按菜单不换。**一个名字一个意思**：做同一件事的地方用同一个名字，换一次处处都换，比如 `undo` 既是快捷键的撤销、也是工具栏的撤销，`clipboard` 是快捷键的、工具栏的、剪贴板条和编辑面板的剪贴板。每个状态、每种动作是一个名字，只换写了的那个：`shift` 只换没按下时的 Shift，单次和锁定是 `shift-once`、`shift-locked`；`enter` 只换换行时的回车；工具栏收着时的菜单键是 `toolbar-expand`，展开时是 `toolbar-collapse`。没写的名字各处画自己自带的图，所以同一个名字在不同地方自带的图可以不一样（`hide-keyboard` 在栏上是 ▾，在键上是带 ⌄ 的键盘；`choose-keyboard` 在栏上是九个点，在键上是键盘），主题写了就是同一张。键上的图标和角标互相让开时，自带的图标按画出来的线条算（比如 `short-text` 只算两条横线，`backspace` 只算 24 格方块里中间 18 格高的那一块），主题换掉的图标、某个状态用 `content` 换成另一个图标的（比如 `:pressed` 时画别的），按整个方块算。自带图标的名字：
 
   | 用在 | 名字 |
   |---|---|
   | 回车（随输入框要的动作） | `enter`（换行）、`go`、`search`、`send`、`next`、`done`、`previous` |
-  | 键 | `backspace`、`language`、`space`、`shift`、`shift-once`、`shift-locked`、`number-pad`、`lock`、`lock-open`、`emoji`、`voice`、`arrow-upward`、`arrow-downward`；自己设的下滑文字放不下时画的 `short-text`（两条横线；自带的只按两条线让开字母，主题换成自己的图时按整个方块让开，放不下就不画） |
+  | 键 | `backspace`、`language`、`space`、`shift`、`shift-once`、`shift-locked`、`number-pad`、`lock`、`lock-open`（符号面板的锁；剪贴板条右边的锁也是这两个：锁着是 `lock`，没锁是 `lock-open`）、`emoji`、`voice`、`arrow-upward`、`arrow-downward`；自己设的下滑文字放不下时画的 `short-text`（两条横线，放不下就不画） |
   | 快捷键的命令（工具栏、面板里做同一件事的按钮也是这个名字） | `select-all`、`content-copy`、`content-cut`、`content-paste`、`undo`、`redo`、`delete-sweep`、`restore`、`field-start`、`field-end`、`select-to-start`、`select-to-end`、`cursor-move`、`clipboard`、`quick-input`、`emoji`、`voice`、`trad-simp`（繁体开着）、`choose-keyboard`、`language`（切输入法，和地球键同一个）、`choose-input-method`、`hide-keyboard`、`swipe-select`；笔画横竖撇点折是 `stroke-h`、`stroke-s`、`stroke-p`、`stroke-n`、`stroke-z` |
-  | 栏（候选栏、工具栏、剪贴板条、悬浮键盘的条，和键盘旁边的按钮） | 菜单键 `toolbar-expand`（收着）、`toolbar-collapse`（展开）；工具栏的 `trad-simp-off`（简体）、`more`、`floating`、`one-handed`、`habits-off`、`clear-recent`、`theme`、`input-method-settings`、`handwriting`；候选栏的 `candidates-expand`、`candidates-collapse`、`predictions-close`；悬浮键盘回到底部的 `floating-dock`、调大小的 `floating-resize`（按往左下变大画，比如 ⤢；键盘往左上长时左右翻过来画）；单手模式旁边退出单手的 `one-handed-exit`；接实体键盘时浮动候选窗的 `touch-keyboard`（显示触屏键盘）和翻页的 `candidates-prev`、`candidates-next`（只露出中间 10dp 宽，和自带的箭头一样） |
+  | 栏（候选栏、工具栏、剪贴板条、悬浮键盘的条，和键盘旁边的按钮） | 菜单键 `toolbar-expand`（收着）、`toolbar-collapse`（展开）；工具栏的 `trad-simp-off`（简体）、`more`、`floating`、`one-handed`、`habits-off`、`clear-recent`、`theme`、`input-method-settings`、`handwriting`、`word-hint`（单词提示开着）、`word-hint-off`（关着）；剪贴板条的搜索（放大镜）`clipboard-search`；候选栏的 `candidates-expand`、`candidates-collapse`、`predictions-close`；悬浮键盘回到底部的 `floating-dock`、调大小的 `floating-resize`（按往左下变大画，比如 ⤢；键盘往左上长时左右翻过来画）；单手模式旁边退出单手的 `one-handed-exit`；接实体键盘时浮动候选窗的 `touch-keyboard`（显示触屏键盘）和翻页的 `candidates-prev`、`candidates-next`（只露出中间 10dp 宽，和自带的箭头一样） |
   | 状态面板 | `keyboard-settings`（虚拟键盘）、`app-settings`（右上角的齿轮）；输入法的开关各两个状态：`punctuation`、`punctuation-off`（中文标点）、`full-width`、`full-width-off`（全角）、`prediction`、`prediction-off`（联想） |
 
   菜单键：主题两个都没写时，自带的 ⌄ 像以前一样转着变；写了其中一个，就不转，两个状态之间淡入淡出（150 ms，「禁用动画」开着时直接换），没写的那个状态画自带的 ⌄（收着时朝右，展开时朝左；从右往左排的语言反过来）。图标画在各处自带图标的位置和大小上，着色用那里的颜色：工具栏按钮开着时用 `toolbar:selected` 的 `icon-color`。没有意义名字的不换：状态面板里别的输入法自带的开关（比如 unikey 的）、编辑面板的方向键和单手、分体时旁边空白里左右挪键盘的箭头（指方向，不是一件事的图标）、标题栏的返回、剪贴板的全部删除。栏和状态面板的名字在键上也能用（主题自带布局的 `icon=`、`icon(名字)`），没换时画的是它在栏上自带的图。
+- `clipboard-search`、`word-hint`、`word-hint-off` 是 0.7.0 加的名字，更早的版本导入时警告「不会画」（剪贴板条照旧画自带的放大镜）；0.7.0 以前换了 `lock`、`lock-open` 的主题，升级后剪贴板条的锁也换成主题的图。
 - 用了栏和状态面板这些新名字的主题，0.6.0 也能导入，但不认识这些名字：导入时警告「不会画」，栏上照旧画自带的图。
 - 0.6.0 的主题如果换了 `undo`、`redo`、`clipboard`、`emoji`、`voice`、`cursor-move`、`quick-input`、`hide-keyboard`、`choose-keyboard`、`trad-simp`，升级后工具栏上做同一件事的按钮也换成主题的图。
 - **新名字**：不是自带的名字，可以在 `icon(名字)`（`space-content`、`return-icon-*`、`content`）和主题自带布局的 `icon=` 里用。一个 `<icon>` 既不是自带的名字、又没被任何 `icon()` 用到时给警告「不会画」（只被主题布局用到的也会收到这条警告）。
@@ -251,12 +254,12 @@ N 取：`0` `10` `50` `100` `200` `300` `400` `500` `600` `700` `800` `900` `100
 | `key.function` | 种类是 function 的键（种类：`letter`、`function`、`space`、`enter`；布局里自己写的 `class=`，如 `alt-text`，也能这样选） |
 | `key[role=shift]` | 角色是 shift 的键 |
 
-**状态**：`:pressed`、`:locked`、`:shifted`、`:disabled`、`:selected`、`:on`、`:first`（第一个候选）。
+**状态**：`:pressed`、`:locked`、`:shifted`、`:disabled`、`:selected`、`:on`、`:first`（按空格会上屏的那个候选，打字时是第一个；没在打字时（上屏后的联想）没有，开着空格上屏联想词时是空格会上屏的那个联想词，联想刚出来的 0.3 秒里空格还是空格，过了才有。`candidate:first` 和 `candidate` 都没设 `fill`、设置里打开了 **首选加底色**（默认关）时，App 给它垫一块主题色 `accentKey` 调淡（28%）的底，和后面的底色（候选栏半透明或透明时按透过来的键盘底色算）对比不到 1.2:1 时改用候选的字色（`candidate` 的 `color`）调淡（14%）；`:first` 的字在这块底上和底色的对比要不低于 3:1（字在候选栏上本来就不到 3:1 时，不低于原来的），不够就把这块底再调淡一些，怎么调都不够或调淡后看不出来就不垫。候选本来没圆角、没内缩时是 8dp 圆角、上下内缩 5dp、左右内缩 1dp 的一块；**首选加底色** 关着时不垫，网页主题制作的预览也不垫。写 `fill="transparent"` 就不画；实体键盘的浮动候选窗里它就是高亮的那个，画 `:first:selected`）。要 0.7.0 以上的输入法才垫这块底，以前的版本照旧不垫。
 
 **部位**：键的 `label`（主字）、`mark`、`shortcut`（快捷图标，功能键的滑动提示也按它着色；`hidden` 只藏字符键上的）、`root`（字根）、`icon`、`hint`（只用 `hidden`：藏起功能键的滑动提示，如空格的光标、⌫ 的清除）、`badge`；候选的 `label`（序号）、`comment`；`picker categories`（符号面板的分类栏）、`voice mic`（语音面板的话筒）。
 
 **场景**（写在最前，`@` 开头）：`@compact`、`@landscape`（横拿，以及宽 600 dp 以上的竖屏）、`@floating`、`@split`、`@one-handed`、`@dark`、`@flat`（平铺按键样式）；
-`@im=<输入方式>`（`pinyin`、`shuangpin`、`english`、`table`，或码表名 `wubi`、`cangjie`、`ziranma`、`erbi`、`wubipinyin`）；
+`@im=<输入方式>`（`pinyin`、`shuangpin`、`english`、`stroke`（笔画）、`table`，或码表名 `wubi`、`cangjie`、`ziranma`、`erbi`、`wubipinyin`）；
 `@field=password|url|number|email`；`@keyboard=<布局 id>`（如 `@keyboard=nine`）。
 
 0.6.1 起手写不是输入法、也没有书写板了，是写在字母键上的（工具栏的手写开关）。0.6.0 的主题照样能导入：`@im=handwriting`、`[board=handwriting]` 的规则和 `layouts/handwriting.xml` 不起作用，导入时提醒；书写板 `handwriting/pad` 上的 `ink-color`、`ink-width` 照旧读，是写在字母上的笔迹。

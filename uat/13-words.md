@@ -427,11 +427,11 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **预期**：弹出「您想导入这个词库吗？」，确定后进词库页导入，和在词库页里选文件一样；列表里多出 `dict-words`。
 - **JVM**：`MainActivityTest.aFileIntoTheAppsOwnDirectoriesIsNotOpenedFromOutside`（`content://`、下载里的文件能打开，应用自己目录里的不打开）；打开方式只认地址以 `.dict`、`.scel`、`.txt`、`.fxlb` 结尾的文件（`AndroidManifest.xml` 的 VIEW 过滤器），Rime 的 `.dict.yaml` 不在其中，在词库页里导入（WD-14e）；「打开方式」是系统界面，在真机或模拟器上手工跑。
 
-### WD-58 [P1] 用户词库页顶「改语音的字后问是否记住」
+### WD-58 [P1] 语音输入页的「改错后问要不要记住」
 - **前提**：B0-语音。
-- **操作**：打开 **用户词库**，看页顶第三个开关；关掉，回测试页照 VO-41 改一次；再打开。
-- **预期**：开关默认开，说明写着只有点「记住」才加词；关掉后不问、不加词、开发者页的计数不变；再打开照常问。
-- **JVM**：`VoiceAskUatTest.theSwitchOffAsksNothing`（关掉时不把语音的字交给引擎跟着看、不提示、不计数）、`SettingsUatTest.pagesFromTopToBottom`、`SettingsPagesUatTest.theUsersWordsListsCountsAndDays`（页顶三个开关）；设备上不跑。
+- **操作**：打开 **语音输入**，看「写出来的字」组的最后一行；关掉，回测试页照 VO-41 改一次；再打开。
+- **预期**：开关默认开，说明写着只有点「记住」才加词；关掉后不问、不加词、开发者页的计数不变；再打开照常问。**用户词库** 页顶只剩两个开关，没有这一行。
+- **JVM**：`VoiceAskUatTest.theSwitchOffAsksNothing`（关掉时不把语音的字交给引擎跟着看、不提示、不计数）、`VoiceSettingsFragmentTest.inChineseTheRowsAndGroupsInOrder`（写出来的字组的最后一行）、`SettingsUatTest.pagesFromTopToBottom`、`SettingsPagesUatTest.theUsersWordsListsCountsAndDays`（页顶两个开关）；设备上不跑。
 
 ### WD-59 [P1] 点「记住」加的词在手动添加的词里，撤销后不在
 - **前提**：B0-语音。
@@ -522,3 +522,9 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **操作**：看四张卡片；点「繁体字」的勾选条；点「繁体字」卡片的名字；点一个字。
 - **预期**：组名、说明、样字不淡，四条勾选条是淡的；点勾选条不变；进去能看到格子，顶上写着开关关着只能看；点字不变。
 - **JVM**：`RareCharsPageUatTest.fourCardsAndOffOnlyToLookAt`、`GroupCardTest.unusable, only the strip fades and stops, the body still opens`、`SettingsCardsTest.an unusable strip is dimmed and inert`。
+
+### WD-67 [P2] 生僻字页右边的字母条：点一下跳过去，上下拖着跳，按一下不跳
+- **前提**：B0-设置；生僻字屏蔽开着，点「扩展区」卡片进去（字多，右边有字母条）。
+- **操作**：在字母条上点一下中间的某个字母；在字母条上按住不动一会儿，松手；在字母条上按住往下拖一段；贴着右边沿从格子往字母条横着划一下。
+- **预期**：点一下列表跳到那个字母开头；按住不动时列表不跳，松手才跳到按的那个字母（就是点一下）；上下拖出防抖距离后列表跟着手指下的字母一路跳；横着划过字母条不跳。
+- **JVM**：`RareCharsTouchTest.theLettersJumpOnATapOrAnUpDownDragNotOnATouch`（按住、挪一丁点不跳，松手跳到那个字母；上下拖过防抖距离一个个跳；横着划不跳）；设备上不跑。

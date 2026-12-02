@@ -2,7 +2,7 @@
 前提/操作/预期."""
 import time
 
-from uat import (PKG, Blocked, block_candidate, case, check, choose, first, grouped_keys, keys_at, open_url, script)
+from uat import (PKG, Blocked, block_candidate, case, check, choose, first, gear, grouped_keys, home, keys_at, open_url, script)
 
 
 
@@ -43,6 +43,33 @@ def learn_sentence(d, times=2):
 
 
 
+SONG, LONG = "苍茫的天涯是我的爱", "今天晚上我们一起去海边看星星然后吃烧烤喝啤酒聊到天亮再回家睡觉"
+
+
+@case("PY-175", base="B0-设置", mutates=True, visual=True)
+def py175(d):
+    words13 = script("13-words")
+    words13.add_word(d, SONG)
+    words13.add_word(d, LONG)
+    d.open_page("text")
+    out = []
+    for keys, want in (("cangmangdeti", SONG), ("jintianwanshang", LONG)):
+        d.type(keys)
+        c = [x.split(" ")[0] for x in d.cands(want=want[:5])]
+        d.shot("kb", f"手动加了「{want[:9]}…」后打 {keys}：第二个是整句（长的只显示开头）")
+        # wider than half the bar it shows its start and …, five characters at least, so it stays on the bar
+        second = c[1] if len(c) > 1 else ""
+        whole = second == want
+        cut = second.endswith("…") and len(second) >= 6 and want.startswith(second[:-1])
+        check(whole or cut, f"打 {keys} 候选 {c[:4]}")
+        check(len(want) <= 10 or cut, f"{len(want)} 个字的整句没截短：{second}")
+        d.pick(2)
+        d.expect_field(want)
+        out.append(f"{keys}：{c[0]}、{second}（栏上 {len(c)} 个）")
+        d.clear()
+    return "；".join(out) + "，点了整句上屏"
+
+
 def import_grouped(d, name, title):
     """uat/fixtures/layouts/<name>.layout imported through 外观 → 布局 (14-settings' helpers); its 导入 tapped,
     the 现在就用在 question that follows left open; the confirm dialog's texts returned"""
@@ -74,6 +101,16 @@ def py153(d):
     text = d.field_text()
     d.clear()
     check(text == "你好", f"框里是 {text!r}")
+    # 拆字 by the imported keyboard's own groups, its U key's list as the 18 keys'
+    u = chaizi_u(d, "u")
+    grouped_keys(d, "bn io u bn io u bn io u")
+    niu = d.cands()
+    d.shot("ime", "导入的 17 键：长按 U 选 U，niuniuniu 前三有「犇」")
+    d.pick("犇")
+    niu_text = d.field_text()
+    d.clear()
+    check(u == "U", f"导入的 17 键选 U 后编码行是「{u}」")
+    check("犇" in niu[:3] and niu_text == "犇", f"导入的 17 键 niuniuniu 的候选 {niu[:5]}，框里「{niu_text}」")
     # HJK a key of its own name: its long press its own letters', not the app's H's (L6 verifier R-S1/R-N1)
     st = script("14-settings")
     st.slots_page(d)
@@ -84,7 +121,7 @@ def py153(d):
     d.shot("full", "按键字符和快捷键的 UAT 17 键：HJK 的长按菜单有 h j k")
     d.tap_text("取消", where="all", scroll=False, after=1.0)
     check(all(x in items for x in "hjk"), f"HJK 的长按菜单没有 h、j、k：{items}")
-    return f"只问拼音、没提醒；17 键画出来；候选 {c[:3]}；点「你好」上屏；HJK 长按 {items}"
+    return f"只问拼音、没提醒；17 键画出来；候选 {c[:3]}；点「你好」上屏；拆字 {niu[:3]}；HJK 长按 {items}"
 
 
 case("PY-156", needs="manual:导入 uat-k17-tall-1.0.layout 用在拼音上，FG、BN 点在靠 HJK 的边上和正中各打一次 a 看候选；"
@@ -566,6 +603,41 @@ def latin_mix(d, tap, wodeiphone, iphone, sentence):
     return f"首选「{first(c)}」，回车上屏「{t2}」，整句首选「{first(c3)}」"
 
 
+def strip_of(d, groups, note):
+    """the code and every syllable of the strip, dragged along where it is wider than its 60%"""
+    grouped_keys(d, groups)
+    d.cands()
+    d.shot("kb", note)
+    seen = []
+    for _ in range(6):
+        new = [t for t in d.syllables() if t not in seen]
+        if not new and seen:
+            break
+        seen += new
+        strip = d.screen().find(rid="code_row_syllables", where="ime")
+        x0, y0, x1, y1 = strip.b
+        d.swipe((x0 + (x1 - x0) * 4 // 5, (y0 + y1) // 2), (x0 + (x1 - x0) // 5, (y0 + y1) // 2), 500, after=0.6)
+    return d.preedit(), seen
+
+
+@case("PY-167", base="B0-14键", visual=True)
+def py167(d):
+    code, bar = strip_of(d, "zx ui as bn", "14 键 xian：音节条 xian 在最左")
+    d.clear()
+    check(code == "xian", f"编码行「{code}」")
+    check(bar == ["xian", "xuan", "zuan", "xia", "zi", "xu", "xi", "zu", "z", "x"], f"音节条 {bar}")
+    return f"「{code}」{bar}"
+
+
+@case("PY-168", base="B0-拼音18键", visual=True)
+def py168(d):
+    code, bar = strip_of(d, "xc io a bn", "18 键 xian：音节条 xian 在最左")
+    d.clear()
+    check(code == "xian", f"编码行「{code}」")
+    check(bar == ["xian", "xia", "ci", "xi", "x", "c"], f"音节条 {bar}")
+    return f"「{code}」{bar}"
+
+
 @case("PY-158", base="B0-14键", mutates="learn", visual=True)
 def py158(d):
     return latin_mix(d, grouped_keys, "qw op df er ui op gh op bn er", "ui op gh op bn er",
@@ -611,6 +683,40 @@ def py160(d):
     return f"开着：「{want}」，再一下空格加空格；关着：「{off}」"
 
 
+@case("PY-169", base="B0", mutates="learn", clean=True, visual=True)
+def py169(d):
+    def after_nihao():
+        d.type("nihao")
+        d.cands(want="你好")
+        d.pick("你好")
+        return d.cands()
+
+    before = after_nihao()
+    if "你" in before:
+        raise Blocked(f"普通框「你好」后本来就有「你」：{before[:6]}")
+    d.clear()
+    d.open_page("search")
+    d.type("jintian")
+    d.cands(want="今天")
+    d.space()
+    d.expect_field("今天")
+    shown = d.cands()
+    d.shot("kb", "搜索框里「今天」后的联想")
+    check(shown, "搜索框里「今天」后没有联想")
+    d.clear()
+    for _ in range(4):
+        after_nihao()
+        d.type("ni")
+        d.cands(want="你")
+        d.pick("你")
+        d.clear()
+    d.open_page("text")
+    learned = after_nihao()
+    d.shot("kb", "搜索框里打过 4 次后，普通框「你好」后的联想")
+    check("你" in learned, f"搜索框里打的没学进联想：普通框「你好」后 {learned[:6]}")
+    return f"搜索框「今天」后 {shown[:3]}；学过后普通框「你好」后 {learned[:4]}"
+
+
 @case("PY-166", base="B0")
 def py166(d):
     """a word card's rows scrolled, then a row tapped: its character's card (FB: after a scroll no row opened)"""
@@ -651,3 +757,72 @@ def py166(d):
         check(s.find(desc=back, where="all") is not None, f"{how}后点「{want}」没打开字卡")
         d.tap(s.find(desc=back, where="all").c, after=0.8)
     return "上滑到底点和、下滑到顶点华，都打开字卡（两次滑动都滚了）"
+
+
+def chaizi_u(d, key):
+    """[key] (a name of d.keys()) held and its list's U picked: the preedit after"""
+    script("02-keyboard").hold_pick(d, d.keys(refresh=True)[key], "U")
+    return d.preedit()
+
+
+@case("PY-176", base="B0-九键", mutates=True)
+def py176(d):
+    t9 = script("03-t9").t9
+    u = chaizi_u(d, "8")
+    t9(d, "648648648")
+    niu, row = d.cands(), d.preedit()
+    d.shot("kb", "九键：长按 8 选 U，648648648（niuniuniu）首选「犇」")
+    d.pick("犇")
+    t = d.field_text()
+    d.clear()
+    chaizi_u(d, "8")
+    t9(d, "748474847484")
+    shui = d.cands()
+    d.shot("kb", "九键：长按 8 选 U，748474847484（shuishuishui）首选「淼」")
+    d.clear()
+    k = d.keys(refresh=True)["8"]
+    d.touch(("down", *k), ("sleep", 0.9), ("up", *k))
+    time.sleep(0.5)
+    plain = (d.field_text() or "") + (d.preedit() or "")
+    d.clear()
+    home(d, "通用输入")
+    d.switch("拆字", False)
+    d.open_page("text")
+    chaizi_u(d, "8")
+    off, off_row = d.field_text(), d.preedit()
+    d.shot("kb", "拆字关掉：长按 8 选 U 打出字母 U")
+    check(u == "U", f"选 U 后编码行是「{u}」")
+    check(first(niu) == "犇" and row == "U niu niu niu", f"niuniuniu：编码行「{row}」，候选 {niu[:5]}")
+    check(t == "犇", f"点「犇」后框里是「{t}」")
+    check(first(shui) == "淼", f"shuishuishui 的候选 {shui[:5]}")
+    check(plain == "8", f"长按 8 直接松手：框里加编码行是「{plain}」")
+    check(off == "U" and not off_row, f"拆字关着：框里「{off}」，编码行「{off_row}」")
+    return f"「{row}」{niu[:3]}；{shui[:3]}；关掉后框里「{off}」"
+
+
+@case("PY-177", base="B0-14键", mutates=True)
+def py177(d):
+    got = {}
+    for name, key, niu, shui in (("14 键", "ui", "bn ui ui " * 3, "as gh ui ui " * 3),
+                                 ("18 键", "u", "bn io u " * 3, "sd h u io " * 3)):
+        if name == "18 键":
+            gear(d, "拼音")
+            choose(d, "键盘", "18 键")
+            d.open_page("text")
+        u = chaizi_u(d, key)
+        grouped_keys(d, niu.strip())
+        a = d.cands()
+        d.shot("kb", f"{name}：长按 {key.upper()} 选 U，niuniuniu 前三有「犇」")
+        d.pick("犇")
+        t = d.field_text()
+        d.clear()
+        chaizi_u(d, key)
+        grouped_keys(d, shui.strip())
+        b = d.cands()
+        d.shot("kb", f"{name}：长按 {key.upper()} 选 U，shuishuishui 前三有「淼」")
+        d.clear()
+        check(u == "U", f"{name} 选 U 后编码行是「{u}」")
+        check("犇" in a[:3] and t == "犇", f"{name} niuniuniu 的候选 {a[:5]}，框里「{t}」")
+        check("淼" in b[:3], f"{name} shuishuishui 的候选 {b[:5]}")
+        got[name] = (a[:3], b[:3])
+    return str(got)

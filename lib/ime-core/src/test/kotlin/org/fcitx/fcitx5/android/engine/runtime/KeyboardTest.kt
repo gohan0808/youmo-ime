@@ -8,7 +8,6 @@ import org.fcitx.fcitx5.android.engine.assertRows
 import org.fcitx.fcitx5.android.engine.english.EnglishDecoderTest
 import org.fcitx.fcitx5.android.engine.english.EnglishSession
 import org.fcitx.fcitx5.android.engine.english.GlideDecoderTest
-import org.fcitx.fcitx5.android.engine.learn.LearnRecord.Commit
 import org.fcitx.fcitx5.android.engine.session.Action
 import org.fcitx.fcitx5.android.engine.session.Choice
 import org.fcitx.fcitx5.android.engine.session.Offer
@@ -32,7 +31,6 @@ class KeyboardTest {
     private class FakeSession(private val nineKeys: Boolean = false) : Session {
         val actions = ArrayList<Action>()
         val learned = ArrayList<Boolean>()
-        var flags = 0
         private var input = ""
         private var predicting = false
 
@@ -43,10 +41,6 @@ class KeyboardTest {
         // a key it does not read ends the input but still says it was handled: the keyboard decides
         var endsHandled = false
         var offer: WordOffer? = null
-
-        override fun fieldFlags(flags: Int) {
-            this.flags = flags
-        }
 
         override fun reads(c: Char) = c in 'a'..'z' || nineKeys && c in '2'..'9'
 
@@ -390,7 +384,7 @@ class KeyboardTest {
     @Test
     fun theTextBeforeTheCursorGoesToTheSessionOnlyWithNothingShown() {
         keyboard.context("你好")
-        assertEquals(Action.Context("你好", learnFlags = 0), session.actions.last())
+        assertEquals(Action.Context("你好", host = true), session.actions.last())
         type("ab")
         keyboard.context("x")
         assertEquals(Action.Key('b'), session.actions.last())
@@ -399,7 +393,7 @@ class KeyboardTest {
         assertEquals(Action.Select(0), session.actions.last())
         keyboard.onEvent(EngineEvent.RESET, 0)
         keyboard.context("x")
-        assertEquals(Action.Context("x", learnFlags = 0), session.actions.last())
+        assertEquals(Action.Context("x", host = true), session.actions.last())
         // set for it as for a key: it comes first in a field just focused
         keyboard.context("y", learning = false)
         assertFalse(session.learning)
@@ -407,21 +401,13 @@ class KeyboardTest {
         assertTrue(session.learning)
     }
 
-    // a keyboard made after the field's context takes its flags alone, no context of a text it does not know
-    @Test
-    fun theFieldsFlagsAloneAreNoContext() {
-        keyboard.fieldFlags(Commit.NO_PREDICT)
-        assertEquals(Commit.NO_PREDICT, session.flags)
-        assertTrue(session.actions.none { it is Action.Context })
-    }
-
     // a field started, the text after the cursor: as the host read them, for what it may take back
     @Test
     fun aFieldStartedAndTheTextAfterGoToTheSession() {
         keyboard.context("你好", started = true)
-        assertEquals(Action.Context("你好", learnFlags = 0, started = true), session.actions.last())
+        assertEquals(Action.Context("你好", host = true, started = true), session.actions.last())
         keyboard.context("你", after = "好")
-        assertEquals(Action.Context("你", learnFlags = 0, after = "好"), session.actions.last())
+        assertEquals(Action.Context("你", host = true, after = "好"), session.actions.last())
     }
 
     @Test
@@ -614,7 +600,7 @@ class KeyboardTest {
         assertEquals("hello ", keyboard.glideHello().commit)
     }
 
-    /** The app's Backspaces with only the edge known (no Context): a char at a time, across a space, up to its last 32 chars before the spaces after them. */
+    /** The app's Backspaces with only the edge known (no Context): a char at a time, across a space, up to its last 128 chars before the spaces after them. */
     @Test
     fun theAppsBackspacesTakeTheEdgeACharAtATime() {
         fun glidedAfter(typed: String, backspaces: Int): String {
@@ -629,9 +615,9 @@ class KeyboardTest {
         assertEquals(" hello ", glidedAfter("ab c", 2))
         assertEquals(" hello ", glidedAfter("ab c", 3))
         assertEquals("hello ", glidedAfter("ab c", 4))
-        val long = "a".repeat(33) + "  "
-        assertEquals(" hello ", glidedAfter(long, 2 + 31))
-        assertEquals("hello ", glidedAfter(long, 2 + 32))
+        val long = "a".repeat(129) + "  "
+        assertEquals(" hello ", glidedAfter(long, 2 + 127))
+        assertEquals("hello ", glidedAfter(long, 2 + 128))
     }
 
     /** The app's Backspace: a code point taken that may belong to a cluster (outside the BMP, a mark), or one left last, has the session forget; a plain char or a lone "\n", it is taken off; a "\r\n", forgotten. */

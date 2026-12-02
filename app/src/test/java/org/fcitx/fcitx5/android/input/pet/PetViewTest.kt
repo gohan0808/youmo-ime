@@ -185,6 +185,32 @@ class PetViewTest {
         ReflectionHelpers.callStaticMethod<Any?>(ValueAnimator::class.java, "setDurationScale", ReflectionHelpers.ClassParameter.from(Float::class.javaPrimitiveType!!, scale))
     }
 
+    // set down where it is drawn smaller (the bar's end): the moment of settling back to full size does not undo it
+    @Test
+    fun setDownWhereItShrinksItStaysShrunk() {
+        val v = shown()
+        v.lift(true)
+        // placed at once, as PetHost does on the finger's lift
+        v.lift(false)
+        v.scaled(0.5f)
+        idle(500)
+        assertEquals(0.5f, v.scaleX)
+        assertEquals(0f, v.pivotX)
+    }
+
+    // faded it draws one picture, so its alpha needs no layer; lifted, the shadow under it does
+    @Test
+    fun onlyLiftedIsItsDrawingOverlapping() {
+        val v = shown()
+        v.fade(true)
+        assertFalse(v.hasOverlappingRendering())
+        v.fade(false)
+        v.lift(true)
+        assertTrue(v.hasOverlappingRendering())
+        v.lift(false)
+        assertFalse(v.hasOverlappingRendering())
+    }
+
     // the system's animator scale tells no one: the key that finds it back on plays, not only restarts idle
     @Test
     fun aKeyFindingMotionBackWithoutACallbackPlays() {

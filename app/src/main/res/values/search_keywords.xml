@@ -15,6 +15,14 @@
         <item>composition</item>
         <item>Shuangpin keys</item>
     </string-array>
+    <string-array name="kw_chaizi">
+        <item>characters by their parts</item>
+        <item>parts</item>
+        <item>radicals</item>
+        <item>rare characters</item>
+        <item>Shuangpin parts</item>
+        <item>U key</item>
+    </string-array>
     <string-array name="kw_glide">
         <item>swipe typing</item>
         <item>gesture typing</item>
@@ -109,10 +117,15 @@
     </string-array>
     <string-array name="kw_toolbar">
         <item>toolbar</item>
+        <item>word suggestions</item>
     </string-array>
     <string-array name="kw_candidate_size">
         <item>font size</item>
         <item>text size</item>
+    </string-array>
+    <string-array name="kw_candidate_first_block">
+        <item>highlight</item>
+        <item>first candidate</item>
     </string-array>
     <string-array name="kw_typos">
         <item>typos</item>
@@ -169,5 +182,31 @@
         <item>scroll list</item>
         <item>symbol column</item>
         <item>left column</item>
+    </string-array>
+    <string-array name="kw_version_intros">
+        <item>new features</item>
+        <item>what\'s new</item>
+        <item>release notes</item>
+    </string-array>
+    <!-- the English name did not change -->
+    <string-array name="kw_old_letter_case">
+    </string-array>
+    <string-array name="kw_old_space_long_press">
+        <item>Space key long press behavior</item>
+    </string-array>
+    <string-array name="kw_old_space_swipe">
+        <item>Swipe on space key to move cursor</item>
+    </string-array>
+    <string-array name="kw_old_voice_end_mark">
+        <item>Full stop at the end of voice text</item>
+    </string-array>
+    <string-array name="kw_old_voice_pause">
+        <item>Pause playback during voice input</item>
+    </string-array>
+    <string-array name="kw_old_voice_engine">
+        <item>Voice recognition</item>
+    </string-array>
+    <string-array name="kw_old_voice_ask">
+        <item>Ask after fixing voice\'s words</item>
     </string-array>
 </resources>

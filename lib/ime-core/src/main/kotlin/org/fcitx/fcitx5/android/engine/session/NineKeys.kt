@@ -28,7 +28,7 @@ internal class NineKeys(
     private val keyOf: (String) -> Char? = { null },
     /** [KeyedSegmenter.shownOffered]. */
     private val shown: (String) -> String = { it },
-    /** How often each syllable was taken for some digits (the bar's habit): orders them after the best reading's. */
+    /** How often each syllable was taken for some digits (the bar's habit): orders those of a length. */
     private val bar: (digits: String) -> Map<String, Int> = { emptyMap() },
 ) {
 
@@ -42,7 +42,7 @@ internal class NineKeys(
     /** Whether 1 separates syllables (the nine keys'; the 14 keys have their own key, a swiped 1 is the keypad's). */
     val oneSeparates = letters.separator == PinyinSession.NINE_KEYS_SEPARATOR
 
-    /** Likeliest first, initials last: see [Snapshot.syllables]. */
+    /** The best reading's, then longest first, initials last ([offer]): see [Snapshot.syllables]. */
     var offered: List<String> = emptyList()
         private set
     private var offeredAt = -1 // where in the input those digits start
@@ -81,7 +81,7 @@ internal class NineKeys(
         best = noted
     }
 
-    /** Offers what the first digits after [from] may be per [graph]: the best reading's syllable, then most taken, then those no tap clearly contradicts, then longer, then commoner; then initials of the first digit for 简拼. Nothing when all is taken. */
+    /** Offers what the first digits after [from] may be per [graph]: the best reading's syllable, then longer first (more of the digits read), of a length the most taken, then those no tap clearly contradicts, then commoner; then initials of the first digit for 简拼. Nothing when all is taken. */
     fun offer(input: CharSequence, from: Int, graph: SyllableGraph) {
         val key = (from until input.length).firstOrNull { isKey(input[it]) }
         if (key == null) {
@@ -99,9 +99,11 @@ internal class NineKeys(
         // the nine keys and 双拼 have no tap places: nothing to weigh
         val objections = if (taps == null) emptyMap() else found.keys.associateWith { objected(input, at, Syllables.spelling(it), found.getValue(it), taps) }
         val order = found.keys.sortedWith(
-            compareByDescending<Int> { it == first }.thenByDescending(taken)
+            // the bar's top matches the code line; of the rest a reading of more digits is never under a shorter one
+            compareByDescending<Int> { it == first }.thenByDescending { found.getValue(it) }
+                .thenByDescending(taken)
                 .thenBy { objections[it] == true }
-                .thenByDescending { found.getValue(it) }.thenByDescending { weights[it] },
+                .thenByDescending { weights[it] },
         )
         val initials = if (at == key) initialsOf(input[at]) else emptyList()
         val presses = HashMap<String, Int>()

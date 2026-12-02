@@ -34,7 +34,7 @@ class PackGateView(context: Context, theme: Theme, status: PackStatus) : LinearL
         val pad = dp(PADDING)
         setPadding(pad, pad, pad, pad)
         val message = when (status) {
-            is PackStatus.NeedsUpdate -> context.getString(R.string.pack_text_needed_update, status.needed.minVersion)
+            is PackStatus.NeedsUpdate -> context.getString(R.string.pack_text_needed_update, status.needed.oldest(status.manifest))
             is PackStatus.NeedsNewerApp -> context.getString(R.string.pack_text_needed_app, status.manifest.version)
             is PackStatus.Damaged -> context.getString(R.string.pack_text_damaged)
             else -> context.getString(R.string.pack_text_needed)
@@ -70,7 +70,7 @@ class PackGateView(context: Context, theme: Theme, status: PackStatus) : LinearL
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(BUTTON_GAP) })
         contentDescription = message
         isClickable = true
-        setOnClickListener { AppUtil.launchMainToPacks(context) }
+        setOnClickListener { AppUtil.launchMainToPacks(context, packGate = true) }
     }
 
     // every touch on it is its own: none reaches the keys under it

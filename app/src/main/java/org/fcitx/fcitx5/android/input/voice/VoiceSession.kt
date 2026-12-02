@@ -12,9 +12,11 @@ import androidx.annotation.VisibleForTesting
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.daemon.HostConnection
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.voice.VoiceWritingManager
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.editing.EditingSession
 import org.fcitx.fcitx5.android.input.editing.toEditorTraits
+import org.fcitx.fcitx5.android.input.voice.funasr.FunNotice
 import org.fcitx.fcitx5.android.utils.audioManager
 import java.util.EnumSet
 
@@ -35,8 +37,13 @@ class VoiceSession(
     private val commit: (String) -> Unit,
 ) {
     interface Ui {
-        /** its first sample not zero: 正在听 and a short vibration, 准备中 before */
+        /** its first sample not zero: 正在听 and a short vibration once the models are in too ([VoiceCardStatus]), 准备中 before */
         fun ready()
+
+        /** The models have to be read in first: 加载中 till [loaded], never 正在听 before, though the sound is kept from the press. */
+        fun loading()
+
+        fun loaded()
 
         /** 2 s of zeroes: 麦克风没有声音 until [ready] */
         fun silent()
@@ -52,6 +59,9 @@ class VoiceSession(
 
         /** Another app took the sound (a call ringing, an alarm): [stopNow], or [drop] where a lift would drop it. */
         fun interrupted()
+
+        /** The status line says [message] while the talk goes on (the enhanced voice hot or behind). */
+        fun notice(@StringRes message: Int)
     }
 
     // the same one after input restarts in it (another EditorInfo, the same app and view id)
@@ -64,7 +74,12 @@ class VoiceSession(
 
     // typing as it is said needs the field's composing text: not over fcitx's
     private val asItGoes = asItGoes && composes
-    private val talk = VoiceTalk(this.asItGoes)
+    // a setting, not a habit: written so with 不用我的输入习惯 too
+    private val units = AppPrefs.getInstance().keyboard.voiceUnitSymbols.getValue()
+
+    // with 语音写法's rules once the listener read them, before anything is heard
+    private var talk = VoiceTalk(this.asItGoes)
+    private var heardAny = false
 
     // what was heard before the last of them is not this one's
     private var utterance = 0
@@ -87,9 +102,18 @@ class VoiceSession(
     val sameField get() = service.sameField(field)
 
     private val events = object : VoiceListener.Events {
-        override fun loaded() = Unit
-
         // stopped already (识别中… showing), or over: nothing to tell
+        override fun loading() {
+            if (!over && !stopped) ui.loading()
+        }
+
+        override fun loaded(writing: VoiceWriting) {
+            if (over) return
+            // lifted already: what is heard is still written so
+            if (!heardAny) talk = VoiceTalk(this@VoiceSession.asItGoes, writing)
+            if (!stopped) ui.loaded()
+        }
+
         override fun ready() {
             if (!over && !stopped) ui.ready()
         }
@@ -101,11 +125,12 @@ class VoiceSession(
         override fun heard(heard: VoiceLive.Heard) {
             // heard before the app took what was said: gone with it
             if (over || heard.utterance < utterance) return
+            heardAny = true
             shownUpTo = heard.upTo
             // the engine composes now (another finger typing): nothing typed meanwhile, nor its text made voice's
             val inField = composes && !direct && sameField && service.voiceOwnsComposing
             val step = talk.heard(heard, typing = inField)
-            ui.heard(heard.text)
+            ui.heard(talk.shown(heard))
             if (inField) {
                 // in place of what composed: then the tail composes after it
                 service.voiceHeard(step.type, step.composing)
@@ -119,11 +144,20 @@ class VoiceSession(
             if (!over) ui.interrupted()
         }
 
+        // once lifted 识别中… says enough, and the microphone is off already
+        override fun notice(n: FunNotice) {
+            if (over || stopped) return
+            // as another app taking the sound: the microphone stops, what was said is still recognized and typed
+            if (n == FunNotice.STOPPED) ui.interrupted()
+            if (!over) ui.notice(noticeText(n))
+        }
+
         override fun failed(why: VoiceListener.Failure) = endTypingWhatWasHeard(
             when (why) {
                 VoiceListener.Failure.NoModel -> R.string.voice_no_model
                 VoiceListener.Failure.NoMicrophone -> R.string.voice_no_microphone
                 VoiceListener.Failure.Recognition -> R.string.voice_recognition_failed
+                VoiceListener.Failure.FunUnavailable -> R.string.voice_fun_unavailable
             }
         )
     }
@@ -138,6 +172,7 @@ class VoiceSession(
             hotwords = { VoiceEngine.userHotwords(fcitx, habits = AppPrefs.getInstance().internal.useHabits.getValue()) },
             language = VoiceEngine.language(fcitx) { service.voiceKeepsStretches },
             audio = audio,
+            writing = { VoiceWritingManager.writing(units) },
         )).also {
             it.load()
             it.start()
@@ -166,7 +201,7 @@ class VoiceSession(
         stopped = true
         ui.recognizing()
         // the models not coming in, or a stretch not coming back: not waiting for good
-        main.postDelayed({ endTypingWhatWasHeard(R.string.voice_hold_nothing) }, FINISH_MS)
+        main.postDelayed(giveUp, FINISH_MS)
         listener?.finish(at) { heard, raw ->
             // all of it was said before the app took it: nothing of it left to type
             val current = listener?.let { it.utterance >= utterance } ?: true
@@ -179,6 +214,24 @@ class VoiceSession(
             } else {
                 // typed as it was said: not "nothing heard", though nothing is left
                 end(if (talk.typedAny) polishHint() else R.string.voice_hold_nothing)
+            }
+        }
+    }
+
+    private var gaveUp = false
+
+    // the enhanced voice gives up itself, 15 s from its last final text, typing what is final: asked till then, and
+    // once it has, waited for no longer than the others
+    private val giveUp = object : Runnable {
+        override fun run() {
+            if (gaveUp) return endTypingWhatWasHeard(R.string.voice_hold_nothing)
+            when (listener?.overdue()) {
+                null -> endTypingWhatWasHeard(R.string.voice_hold_nothing)
+                true -> {
+                    gaveUp = true
+                    main.postDelayed(this, FINISH_MS)
+                }
+                false -> main.postDelayed(this, OVERDUE_ASK_MS)
             }
         }
     }
@@ -246,7 +299,7 @@ class VoiceSession(
     // by the user's choice (语音输入 → 句末句号)
     private fun ended(text: String): String {
         val kind = field?.let { VoiceEnd.field(it.toEditorTraits(service.packageName), it.packageName) } ?: VoiceEnd.Field.OTHER
-        return VoiceEnd.apply(text, kind, AppPrefs.getInstance().keyboard.voiceEndMark.getValue().mode)
+        return VoiceEnd.apply(text, kind, AppPrefs.getInstance().keyboard.voiceEndMark.getValue().mode, whole = !talk.typedAny)
     }
 
     // said once per cause while the process lives; the failure itself is logged where it happened
@@ -273,6 +326,13 @@ class VoiceSession(
         ui.ended(message)
     }
 
+    @StringRes
+    private fun noticeText(n: FunNotice) = when (n) {
+        FunNotice.HOT -> R.string.voice_fun_hot
+        FunNotice.BEHIND -> R.string.voice_fun_behind
+        FunNotice.STOPPED -> R.string.voice_fun_stopped
+    }
+
     /** LOAD: its model not read in; RUN: failing on this talk. */
     enum class PolishFailure { LOAD, RUN }
 
@@ -291,13 +351,16 @@ class VoiceSession(
 
         val utterance: Int
 
+        /** The enhanced voice's give-up: null without one or its audio never ended (the session gives up here), true once it gave up or ended. */
+        fun overdue(): Boolean? = null
+
         /** what was heard is still recognized */
         fun cut()
         fun close()
     }
 
     companion object {
-        /** The JVM UAT tests' recognizer: the chain after it is the app's own; sherpa-onnx and the microphone are a device's. Given the focus's AudioManager, null with 语音输入时暂停播放 off. */
+        /** The JVM UAT tests' recognizer: the chain after it is the app's own; sherpa-onnx and the microphone are a device's. Given the focus's AudioManager, null with 说话时暂停播放 off. */
         @VisibleForTesting
         internal var listening: ((VoiceListener.Events, AudioManager?) -> Listening)? = null
 
@@ -306,6 +369,7 @@ class VoiceSession(
         internal val polishHinted: MutableSet<PolishFailure> = EnumSet.noneOf(PolishFailure::class.java)
 
         private const val FINISH_MS = 15_000L
+        private const val OVERDUE_ASK_MS = 1_000L
 
         const val MESSAGE_MS = 1200L
     }

@@ -8,7 +8,6 @@ import org.fcitx.fcitx5.android.engine.data.NgramModel
 import org.fcitx.fcitx5.android.engine.glide.Glide
 import org.fcitx.fcitx5.android.engine.glide.GlidePath
 import org.fcitx.fcitx5.android.engine.lattice.CoarseWords
-import org.fcitx.fcitx5.android.engine.learn.LearnRecord.Commit
 import org.fcitx.fcitx5.android.engine.learn.LearnRecord.EnCommit
 import org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters
 import org.fcitx.fcitx5.android.engine.pinyin.Touch
@@ -97,8 +96,6 @@ class EnglishSession(
 
     private val corrections = Corrections()
     private var recalled: Corrections.Found? = null
-
-    private var learnFlags = 0
 
     // what this session committed last while the cursor stayed after it: a trailing space is its own to take back
     private var last = ""
@@ -212,10 +209,6 @@ class EnglishSession(
 
     override val rereads get() = true
 
-    override fun fieldFlags(flags: Int) {
-        learnFlags = flags
-    }
-
     override fun candidates(from: Int, count: Int): List<Choice> =
         candidates.subList(minOf(from, candidates.size), minOf(from + count, candidates.size)).map { Choice(it) }
 
@@ -233,7 +226,7 @@ class EnglishSession(
         // must stay in step with key(' ') below
         val ending = if (input.isNotEmpty()) "${correction ?: typed()} " else ""
         val lastChar = if (recent.length == clearedAt) null else recent.lastOrNull() ?: edge.lastOrNull()
-        val space = if (ending.isEmpty() && lastChar?.let { it.isLetterOrDigit() || it in SPACED_AFTER } == true) " " else ""
+        val space = if (ending.isEmpty() && lastChar?.let(::spacedAfter) == true) " " else ""
         val ahead = if (learning) recent + ending + space else recent
         val context = EnglishText.context(ahead, start = known && !cut)
         val words = glideWords(glide, context)
@@ -293,6 +286,7 @@ class EnglishSession(
             candidates = emptyList()
             return snapshot(deleteBefore = g.committed.length + g.lead.length)
         }
+        edge = endOf(edge.dropLast(g.committed.length))
         val seqs = learn(other, other, EnCommit.PICKED)
         val made = "$other "
         last = made
@@ -303,7 +297,6 @@ class EnglishSession(
 
     private fun context(action: Action.Context): Snapshot {
         forgetText()
-        action.learnFlags?.let { learnFlags = it }
         if (!action.cleared) edge = endOf(action.before)
         if (learning) {
             recent = action.before.takeLast(EnglishText.CONTEXT_CHARS)
@@ -391,15 +384,17 @@ class EnglishSession(
         if (input.isEmpty() && joins(c)) {
             last = ""
             recent = recent.dropLast(1)
+            edge = endOf(edge.dropLast(1))
             wrote(c.toString())
             candidates = emptyList()
             return snapshot(commit = c.toString(), deleteBefore = 1)
         }
         if (input.isNotEmpty()) {
             val typed = typed()
-            val word = if (c == ' ' || c in SWAPPED) correction ?: typed else typed
+            val dotted = c == '.' && inAddress(edge + typed)
+            val word = if (c == ' ' || c in SWAPPED && !dotted) correction ?: typed else typed
             if (c == ' ') return commit(word, space = true, typed = typed)
-            if (c in SWAPPED) {
+            if (c in SWAPPED && !dotted) {
                 val lead = Corrections.lead(recent, clearedAt, known && !cut)
                 corrections.made(typed, word, lead, learnTyped(word, typed), learning)
                 clear()
@@ -413,6 +408,8 @@ class EnglishSession(
         return afterOwnSpace(c)
     }
 
+    private fun spacedAfter(c: Char): Boolean = c.isLetterOrDigit() || c in SPACED_AFTER && !(c == '.' && inAddress(edge))
+
     // the session's space after a colon, taken back by / (https://); not a full stop's by a lower-case letter (e.g.)
     private fun joins(c: Char): Boolean = c == '/' && last.endsWith(": ")
 
@@ -424,7 +421,7 @@ class EnglishSession(
             last = ""
             return snapshot()
         }
-        val made = madeAfterOwnSpace(c, before, word, mark) { quoteOpen(c) }
+        val made = if (c == '.' && word && inAddress(edge.dropLast(1))) "." else madeAfterOwnSpace(c, before, word, mark) { quoteOpen(c) }
         if (made == null) {
             clear()
             last = ""
@@ -432,6 +429,7 @@ class EnglishSession(
             return snapshot(handled = false)
         }
         recent = recent.dropLast(1)
+        edge = endOf(edge.dropLast(1))
         return spaced(made, deleteBefore = 1)
     }
 
@@ -538,14 +536,14 @@ class EnglishSession(
 
     /** Learns each word of [text] (alot as a lot) after the one before; a non-word breaks the run, as in the pages. Returns the commits for undo. */
     private fun learn(text: String, typed: String, how: Int): List<Long> {
-        if (!learning || guessed()) return emptyList()
+        if (!learning || guessed() || inAddress(edge + text)) return emptyList()
         val before = before()
         var prev = previous(before)
         var first = before.lastOrNull() == EnglishText.START
         val seqs = ArrayList<Long>(1)
         for (part in text.split(' ')) {
             val word = if (EnglishText.isWord(part)) inSentence(part, first) else null
-            if (word != null) user.commit(prev, word, typed, how, learnFlags)?.let(seqs::add)
+            if (word != null) user.commit(prev, word, typed, how)?.let(seqs::add)
             prev = word
             first = false
         }
@@ -647,7 +645,9 @@ class EnglishSession(
         val name = upper > 1 || upper == 1 && !(typed[0].isUpperCase() && before.lastOrNull().let { it == null || it == EnglishText.START })
         // each part of a hyphenated word is a word, which the data has none of: as typed
         val theirs = user.neverCorrected(typed) || user.neverCorrected(typed.replaceFirstChar(Char::lowercaseChar))
-        correction = if (keepTyped || theirs || '-' in typed) null else data?.let { autocorrect.of(it, typed, keys, found, context, name) }?.let(::inCase)?.takeUnless(::blocked)
+        // an address's words are not the dictionary's: me@qq.cn stays
+        val asTyped = keepTyped || theirs || '-' in typed || inAddress(edge + typed)
+        correction = if (asTyped) null else data?.let { autocorrect.of(it, typed, keys, found, context, name) }?.let(::inCase)?.takeUnless(::blocked)
         val data = data ?: return run { candidates = listOf(typed) }
         val words = (found.map { data.word(it.word) to it.score } + ownWords(data, keys, before))
             .sortedByDescending { it.second }
@@ -684,8 +684,6 @@ class EnglishSession(
 
     private fun predictions(): List<String> {
         val decoder = decoder ?: return emptyList()
-        // a search field: no next words, as pinyin has no 联想 there
-        if (learnFlags and Commit.NO_PREDICT != 0) return emptyList()
         val data = checkNotNull(data)
         val before = before()
         if (before.isEmpty()) return emptyList()
@@ -794,6 +792,13 @@ private fun madeAfterOwnSpace(c: Char, before: Char?, word: Boolean, mark: Boole
 
 private const val OPENING = "([{"
 
+// a plain text field holding an email or web address: its dots are the address's, with no space or correction
+// (an email field types keys as they are and never gets here)
+private fun inAddress(before: String): Boolean {
+    val run = before.substring(before.indexOfLast { it.isWhitespace() || it > '~' } + 1).lowercase()
+    return '@' in run || "://" in run || run == "www" || run.startsWith("www.")
+}
+
 // the last quote not inside a word (don't) opens after a space, bracket or the field start, closes after a word
 // or punctuation; with the start unknown the first one may be a close
 private fun quoteOpenIn(text: String, q: Char, startKnown: Boolean): Boolean {
@@ -833,7 +838,8 @@ private fun endOf(text: String): String {
 }
 
 // with nothing known before the cursor (after a Reset, Enter, arrow), the app's Backspaces can still take back a word
-private const val EDGE_CHARS = 32
+// 128: an address read off it (a long URL); the trailing spaces keep CONTEXT_CHARS - 128 of room
+private const val EDGE_CHARS = 128
 
 private fun withoutLast(text: String): String =
     if (text.isEmpty()) text else text.substring(0, text.offsetByCodePoints(text.length, -1))

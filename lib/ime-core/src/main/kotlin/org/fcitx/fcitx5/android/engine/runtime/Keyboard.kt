@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.engine.runtime
 
+import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.handwriting.HandwritingSession.Companion.NO_PIECE
 import org.fcitx.fcitx5.android.engine.handwriting.InkOver
 import org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters
@@ -11,6 +12,7 @@ import org.fcitx.fcitx5.android.engine.pinyin.ZhuyinKeys
 import org.fcitx.fcitx5.android.engine.session.Action
 import org.fcitx.fcitx5.android.engine.session.Session
 import org.fcitx.fcitx5.android.engine.session.Snapshot
+import org.fcitx.fcitx5.android.engine.stroke.StrokeKeys
 import org.fcitx.fcitx5.android.engine.stroke.Strokes
 import kotlin.math.roundToInt
 
@@ -88,7 +90,8 @@ class Keyboard(private val session: Session, private val nineKeys: Boolean) {
     fun onEvent(event: Int, arg: Int, learning: Boolean = true, payload: Action? = null): Snapshot {
         session.learning = learning
         shown = when (event) {
-            EngineEvent.CHAR -> char(arg, payload)
+            // 拆字's marker comes from the key list's U alone ([CHAIZI_U]): one typed as itself (a user's list item) is the app's
+            EngineEvent.CHAR -> if (arg == NineKeyLetters.CHAIZI.code) rawMarker() else char(arg, payload)
             EngineEvent.KEYPAD -> keypad(arg)
             EngineEvent.BACKSPACE -> session.apply(Action.Backspace)
             EngineEvent.ENTER, EngineEvent.PAGE_UP, EngineEvent.PAGE_DOWN, EngineEvent.CURSOR, EngineEvent.OTHER -> whileComposing(event, arg)
@@ -104,9 +107,6 @@ class Keyboard(private val session: Session, private val nineKeys: Boolean) {
         return shown
     }
 
-    /** For a keyboard made after the field's context: [Session.fieldFlags]. */
-    fun fieldFlags(flags: Int) = session.fieldFlags(flags)
-
     /**
      * [before] the cursor, moved where the engine did not: what is typed next follows it. Nothing shown is dropped
      * (the service resets fcitx first). Comes before any key in a newly focused field. Returns whether the session
@@ -116,7 +116,6 @@ class Keyboard(private val session: Session, private val nineKeys: Boolean) {
         before: String,
         learning: Boolean = true,
         cleared: Boolean = false,
-        learnFlags: Int = 0,
         started: Boolean = false,
         after: String? = null,
         selected: Boolean = false,
@@ -125,7 +124,9 @@ class Keyboard(private val session: Session, private val nineKeys: Boolean) {
     ): Boolean {
         if (shown.preedit.isNotEmpty() || shown.candidates.isNotEmpty()) return false
         session.learning = learning
-        shown = session.apply(Action.Context(before, cleared, learnFlags, started, after, selected, offers, said))
+        shown = session.apply(Action.Context(
+            before, cleared = cleared, host = true, started = started, after = after, selected = selected, offers = offers, said = said,
+        ))
         return shown.candidates.isNotEmpty()
     }
 
@@ -149,11 +150,19 @@ class Keyboard(private val session: Session, private val nineKeys: Boolean) {
         else -> null
     }
 
-    // grouped keyboards' codes are their sessions' keys; an unread digit (0, a letterless key) ends the input and
-    // goes in after it: the host swallows a code handed back
+    private fun rawMarker(): Snapshot = if (composing) ended(NineKeyLetters.CHAIZI) else passOn()
+
+    // grouped keyboards' codes are their sessions' keys; an unread digit (0, a letterless key) or 拆字's U ends the
+    // input and goes in after it: the host swallows a code handed back
     private fun keyed(codePoint: Int, k: Char, payload: Action?): Snapshot {
-        val out = char(k.code, payload)
-        return if (!out.handled && codePoint in PINYIN_NINE) out.copy(commit = out.commit + k, handled = true) else out
+        // 笔画's 0 ends the input as the nine keys' 0 does, never the tenth candidate a digit picks there
+        val out = if (codePoint == STROKE_ZERO) ended(k) else char(k.code, payload)
+        if (out.handled) return out
+        return when (codePoint) {
+            in PINYIN_NINE, STROKE_ZERO -> out.copy(commit = out.commit + k, handled = true)
+            in CHAIZI_U -> out.copy(commit = out.commit + NineKeyLetters.CHAIZI_SHOWN, handled = true)
+            else -> out
+        }
     }
 
     private fun char(codePoint: Int, payload: Action? = null): Snapshot {
@@ -184,6 +193,7 @@ class Keyboard(private val session: Session, private val nineKeys: Boolean) {
             // a bar pick: resent, its list id is gone, so never a key to type again
             return session.apply(Action.Syllable(n % Action.Syllable.MAX, n / Action.Syllable.MAX)).copy(picked = true)
         }
+        if (locked(payload)) return passOn()
         if (session.reads(c) || english) return session.apply(Action.Key(c, touch = touch))
         // on the nine keys a digit is a key: an unread one (0) ends the input like punctuation
         val digit = c.digitToIntOrNull()?.takeUnless { nineKeys }
@@ -194,6 +204,9 @@ class Keyboard(private val session: Session, private val nineKeys: Boolean) {
             else -> ended(c)
         }
     }
+
+    // a capital under Caps Lock ([Action.Key.capsLock]) is meant as itself: the app types it, never 双拼's U
+    private fun locked(payload: Action?) = !english && !composing && (payload as? Action.Key)?.capsLock == true
 
     // ending input keeps what is written on the keys (InkOver, outermost); a drop does not
     private fun reset(arg: Int) = (session as? InkOver)?.takeIf { arg != EngineEvent.RESET_DROP }?.endInput() ?: session.apply(Action.Reset)
@@ -395,14 +408,65 @@ class Keyboard(private val session: Session, private val nineKeys: Boolean) {
 
         fun zhuyinKey(symbol: Char): Int = ZHUYIN_FULL.first + ZhuyinKeys.indexOf(symbol)
 
+        /** 笔画's keys ([strokeInputKey]): the five strokes, 通配, 分词; apart from [STROKES], which pinyin reads while composing. */
+        val STROKE_KEYS = 0xF04C0 until 0xF04C0 + StrokeKeys.CHARS.length
+
+        /** 笔画's screen 0, read as the nine keys' 0 ([PINYIN_NINE]'s), not as a hardware digit. */
+        const val STROKE_ZERO = 0xF04C8
+
+        fun strokeInputKey(key: Char): Int {
+            val i = StrokeKeys.CHARS.indexOf(key)
+            require(i >= 0) { "stroke key $key" }
+            return STROKE_KEYS.first + i
+        }
+
         /** [tone] 1 to 5 (5 轻声). */
         fun zhuyinTone(tone: Int): Int {
             require(tone in 1..ZhuyinKeys.TONES) { "tone $tone" }
             return ZHUYIN_FULL.first + ZhuyinKeys.SYMBOLS.length + tone - 1
         }
 
-        /** All keyed keyboards' codes past the BMP. */
-        val KEYED_CODES = PINYIN_NINE.first..ZHUYIN_FULL.last
+        // each with the input method it is a keyboard of, in code order
+        private val CHAIZI_KEYBOARDS = listOf(
+            InputMethodCatalog.T9 to InputMethodCatalog.PINYIN,
+            InputMethodCatalog.PINYIN_KEYS to InputMethodCatalog.PINYIN,
+            InputMethodCatalog.PINYIN_KEYS18 to InputMethodCatalog.PINYIN,
+            InputMethodCatalog.PINYIN_KEYS_OWN to InputMethodCatalog.PINYIN,
+            InputMethodCatalog.SHUANGPIN_KEYS18 to InputMethodCatalog.SHUANGPIN,
+            InputMethodCatalog.SHUANGPIN_KEYS14 to InputMethodCatalog.SHUANGPIN,
+            InputMethodCatalog.SHUANGPIN_NINE to InputMethodCatalog.SHUANGPIN,
+        )
+
+        /** The keyed sessions a key list's U enters 拆字 on, one [CHAIZI_U] code each. */
+        val CHAIZI_SESSIONS = CHAIZI_KEYBOARDS.map { it.first }
+
+        /** A grouped keyboard's U ([chaiziU]): 拆字 in its session with nothing typed, else the letter U. */
+        val CHAIZI_U = 0xF04D0 until 0xF04D0 + CHAIZI_SESSIONS.size
+
+        fun chaiziU(session: String): Int {
+            val i = CHAIZI_SESSIONS.indexOf(session)
+            require(i >= 0) { "no 拆字 on $session" }
+            return CHAIZI_U.first + i
+        }
+
+        /**
+         * The key list's U on a grouped keyboard of [im] whose keys send codes like [key]: its session's 拆字 code, which the
+         * engine reads as the letter U where 拆字 is off; null under any other input method (英文九键), whose U is the letter.
+         */
+        fun chaiziU(im: String, key: Int): Int? = when (im) {
+            InputMethodCatalog.PINYIN -> KeyboardPair.pinyinKeyed(key)
+            InputMethodCatalog.SHUANGPIN -> KeyboardPair.shuangpinKeyed(key)
+            else -> null
+        }?.takeIf { it in CHAIZI_SESSIONS }?.let { chaiziU(it) }
+
+        /** The session [codePoint] of [CHAIZI_U] is for. */
+        fun chaiziSession(codePoint: Int): String = CHAIZI_SESSIONS[codePoint - CHAIZI_U.first]
+
+        /** The input method ([InputMethodCatalog.PINYIN] or [InputMethodCatalog.SHUANGPIN]) whose keyboard sends [codePoint] of [CHAIZI_U]. */
+        fun chaiziIm(codePoint: Int): String = CHAIZI_KEYBOARDS[codePoint - CHAIZI_U.first].second
+
+        /** All keyed keyboards' codes past the BMP, the unused ones between their blocks too: swallowed, never typed. */
+        val KEYED_CODES = PINYIN_NINE.first..CHAIZI_U.last
 
         private fun groupIndex(block: IntRange, code: Char): Int {
             require(code.code in block) { "code ${code.code} of no block $block" }
@@ -416,6 +480,9 @@ class Keyboard(private val session: Session, private val nineKeys: Boolean) {
             in SHUANGPIN_14 -> (NineKeyLetters.G14_BLOCK.first + (codePoint - SHUANGPIN_14.first)).toChar()
             in ZHUYIN_NINE -> ZhuyinKeys.nineChar(codePoint - ZHUYIN_NINE.first)
             in ZHUYIN_FULL -> ZhuyinKeys.fullChar(codePoint - ZHUYIN_FULL.first)
+            in STROKE_KEYS -> StrokeKeys.CHARS[codePoint - STROKE_KEYS.first]
+            STROKE_ZERO -> '0'
+            in CHAIZI_U -> NineKeyLetters.CHAIZI
             else -> null
         }
 
@@ -485,9 +552,9 @@ class Keyboard(private val session: Session, private val nineKeys: Boolean) {
             return (FIRST_CODE + n / TAP_STEPS) to (n % TAP_STEPS).toFloat() / (TAP_STEPS - 1)
         }
 
-        /** The letter [codePoint] types for a temporary mode (quick phrase, Unicode) that reads only letters: a tap its half's letter, a grouped code its key's first letter, pinyin's nine-key code its digit; null for others. */
+        /** The letter [codePoint] types for a temporary mode (quick phrase, Unicode) that reads only letters: a tap its half's letter, a grouped code its key's first letter, pinyin's nine-key code (and 笔画's 0) its digit; null for others. */
         fun typedLetter(codePoint: Int): Char? {
-            if (codePoint in PINYIN_NINE) return keyedChar(codePoint)
+            if (codePoint in PINYIN_NINE || codePoint == STROKE_ZERO) return keyedChar(codePoint)
             val internal = keyedChar(codePoint)?.code ?: codePoint
             // a code alone has no side: its key's first letter
             if (internal in PLACES) {

@@ -387,6 +387,9 @@ def kb72(d):
     tb.ime(d, text="单手", contains=True, after=1.2)
     tb.floating(d)
     d.shot("kb", "紧凑、悬浮：j、k")
+    # docked while a's text is typed: floating, the keyboard lies over the dialog's text box and the tap meant for it hits a key
+    _, dock = tb.handle(d)
+    d.tap(dock.c, 1.2)
     st.slots_tab(d, "全键盘")
     st.key_dialog(d, "a")
     st.dialog_text(d, "下滑", "nihao", "你好")
@@ -394,6 +397,7 @@ def kb72(d):
     home(d, "按键")
     choose(d, "上滑图标位置", "左下")
     d.open_page("text")
+    tb.floating(d)
     d.clear()
     d.shot("kb", "a：上滑左下、下滑底部，碰上时省的是 @，你好照画")
     a = d.keys(refresh=True)["a"]
@@ -429,20 +433,27 @@ def kb87(d):
 
 
 case("KB-88", needs="manual:输入测试台 null_before 框里退格上滑清除、下滑恢复，光标留在原处；还没写成脚本，在模拟器上手工跑")(lambda d: None)
+case("KB-142", needs="manual:乱序17 页和全键盘页互改 H/HP 不串、删 D 的 U 后长按 D 没有 U、恢复此键默认 U 回来；还没写成脚本，在模拟器上手工跑")(lambda d: None)
 
 
-def board_keys(d):
-    """the canvas's keys on the screen by their scene id (Dumper's key=): {id: (bounds, text or description)}"""
+def board_keys(d, need=False):
+    """the canvas's keys on the screen by their scene id (Dumper's key=): {id: (bounds, text or description)};
+    need: none is Blocked, saying whether the keyboard is down or Dumper is missing"""
     out = {}
-    for n in d.screen().ime():
+    nodes = d.screen().ime()
+    for n in nodes:
         if n.key and n.key not in out:
             out[n.key] = (n.b, n.text or n.desc)
+    if need and not out:
+        raise Blocked("没有 Dumper：读不到键盘上各键的 id（`uiautomator dump` 不给），看截图" if nodes
+                      else "键盘没有弹出：屏幕上没有输入法的窗口，看截图")
     return out
 
 
 def tap_key(d, id, after=0.6):
     """a canvas key by its scene id"""
-    k = board_keys(d).get(id)
+    keys = board_keys(d, need=True)
+    k = keys.get(id)
     if not k:
         raise Blocked(f"键盘上没有 {id}")
     b = k[0]
@@ -1085,3 +1096,353 @@ def kb118(d):
     f = term()
     check(f["text"] == "ls" and f["focused"], f"终端框里 {f['text']!r}，焦点 {f['focused']}")
     return f"多行框选区 {s1}；终端框只提示，框里 {f['text']!r}"
+
+
+SIDE = ("backspace", "page-up", "page-down", "enter")
+
+
+def side_order(d):
+    """展开候选's right column, top to bottom, by scene id"""
+    keys = board_keys(d, need=True)
+    if any(i not in keys for i in SIDE):
+        raise Blocked(f"展开候选右边一列缺 {[i for i in SIDE if i not in keys]}")
+    return sorted(SIDE, key=lambda i: keys[i][0][1])
+
+
+def nine_expanded(d):
+    """ni on the nine keys, the candidates expanded; the board's ⌫ before it, as bounds"""
+    keys = board_keys(d, need=True)
+    bk = keys.get("backspace")
+    if not bk:
+        raise Blocked("九键上没有 ⌫")
+    tap_key(d, "6", 0.3)
+    tap_key(d, "4", 0.6)
+    script("05-toolbar").ime(d, desc="展开候选词列表")
+    time.sleep(0.6)
+    return bk[0]
+
+
+@case("KB-136", base="B0-九键", visual=True)
+def kb136(d):
+    out = []
+
+    def look(turned):
+        board = nine_expanded(d)
+        d.shot("kb", ("横屏" if turned else "竖屏") + "九键展开候选：右边一列 ⌫ 在最上")
+        order = side_order(d)
+        check(order == ["backspace", "page-up", "page-down", "enter"], f"右边一列是 {order}")
+        col = board_keys(d)["backspace"][0]
+        # the same corner: the column's right edge is the board's ⌫'s, give or take the panel's gaps
+        check(abs(col[2] - board[2]) <= board[2] * 0.05, f"⌫ 不在右边：{col}，键盘上的在 {board}")
+        out.append(f"{'横' if turned else '竖'}屏 ⌫ {col}（键盘上 {board}）")
+
+    d.step("竖屏")
+    look(False)
+    d.step("横屏")
+    d.rotate(1)
+    try:
+        d.open_page("text")
+        d.clear()
+        look(True)
+    finally:
+        d.rotate(0)
+    return "；".join(out)
+
+
+@case("KB-137", base="B0-笔画", visual=True)
+def kb137(d):
+    keys = board_keys(d, need=True)
+    bk = keys.get("backspace")
+    if not bk:
+        raise Blocked("笔画键盘上没有 ⌫")
+    for f in "丨乛一":
+        d.press(f)
+    script("05-toolbar").ime(d, desc="展开候选词列表")
+    time.sleep(0.6)
+    d.shot("kb", "笔画展开候选：右边一列 ⌫ 在最上")
+    order = side_order(d)
+    check(order == ["backspace", "page-up", "page-down", "enter"], f"右边一列是 {order}")
+    col = board_keys(d)["backspace"][0]
+    check(abs(col[2] - bk[0][2]) <= bk[0][2] * 0.05, f"⌫ 不在右边：{col}，键盘上的在 {bk[0]}")
+    return f"⌫ {col}（键盘上 {bk[0]}）"
+
+
+def blocks(d):
+    """for each candidate on the bar, left to right: whether a block is drawn behind it (首选加底色), read off the
+    screen: its left edge's middle against the room above the block (the block is inset 5 dp top and bottom)"""
+    s = d.screen()
+    bar = s.find(rid="candidate_view", where="ime")
+    check(bar, "没有候选栏")
+    im, px = d.png(), d.dpx()
+    out = []
+    for item in sorted(bar.kids, key=lambda n: n.b[0]):
+        x = int(item.b[0] + 3 * px)
+        mid, above = im.getpixel((x, (item.b[1] + item.b[3]) // 2)), im.getpixel((x, item.b[1] + 2))
+        out.append(sum(abs(a - b) for a, b in zip(mid, above)) >= 12)
+    return out
+
+
+def first_block(d, on):
+    """首选加底色 under 外观 → 大小与样式 (off on a fresh install); whether it was changed"""
+    home(d, "外观")
+    d.tap_text("大小与样式", scroll=False, after=1.0)
+    return d.switch("首选加底色", on)
+
+
+def first_only(d, note):
+    d.open_page("text")
+    d.clear()
+    d.type("nihao")
+    c = d.cands(want="你好")
+    b = blocks(d)
+    d.shot("kb", note)
+    check(b[:1] == [True] and not any(b[1:]), f"{note}：底色 {b[:6]}（候选 {c[:6]}）")
+    return b
+
+
+@case("KB-127", mutates=True, visual=True)
+def kb127(d):
+    st, seen = script("14-settings"), []
+    first_block(d, True)
+    try:
+        first_only(d, "Material 浅色：第一个候选「你好」垫着青绿调淡的圆角底色，别的没有")
+        seen.append("Material 浅色")
+        more = d.screen().find(desc="展开候选词列表", where="ime")
+        check(more, "候选栏上没有展开按钮")
+        d.tap(more.c, 0.8)
+        d.shot("kb", "展开候选：第一个还在上面的候选栏里带底色，表格里的都没有底色")
+        less = d.screen().find(desc="隐藏候选词列表", where="ime")
+        check(less, "展开后没有收起按钮")
+        d.tap(less.c, 0.8)
+        d.sh("cmd uimode night yes")
+        time.sleep(1.5)
+        first_only(d, "Material 深色：第一个候选垫着调淡的主题色")
+        seen.append("Material 深色")
+        d.sh("cmd uimode night no")
+        time.sleep(1.5)
+        for name, note in (("Pixel", "蓝色调淡"), ("动态取色", "系统取色调淡"), ("墨灰", "主题色和黑底太近，白色调淡"),
+                           ("液态玻璃", "主题色调淡，垫在图片背景上也看得出"), ("霓虹赛博", "主题色调淡，垫在图片背景上也看得出"),
+                           ("国风·天青", "主题色调淡，垫在图片背景上也看得出")):
+            st.pick_theme(d, name)
+            first_only(d, f"{name}：第一个候选垫着{note}的底色")
+            seen.append(name)
+    finally:
+        d.sh("cmd uimode night no")
+        st.pick_theme(d, "Material")
+        first_block(d, False)
+    return f"{'、'.join(seen)}：只有第一个候选有底色；展开时表格里没有"
+
+
+@case("KB-128", base="B0-设置", mutates=True, visual=True)
+def kb128(d):
+    def after_space(note):
+        d.open_page("text")
+        d.clear()
+        d.type("nihao")
+        d.cands(want="你好")
+        d.space()
+        d.expect_field("你好")
+        time.sleep(1.0)
+        c = d.cands()
+        check(c, "「你好」后没有联想")
+        b = blocks(d)
+        d.shot("kb", note)
+        return c, b
+    first_block(d, True)
+    try:
+        c_off, off = after_space("关着空格上屏联想词：联想词都没有底色")
+        check(not any(off), f"关着时联想词有底色：{off[:6]}（{c_off[:6]}）")
+        d.open_settings()
+        d.goto("通用输入")
+        d.switch("空格上屏联想词", True)
+        c, on = after_space("开着空格上屏联想词：空格会上屏的那个联想词有底色")
+        check(sum(on) == 1 and on.index(True) <= 1, f"开着时底色 {on[:6]}（{c[:6]}）")
+    finally:
+        d.open_settings()
+        d.goto("通用输入")
+        d.switch("空格上屏联想词", False)
+        first_block(d, False)
+    return f"关着：联想 {c_off[:3]} 都没有底色；开着：第 {on.index(True) + 1} 个有"
+
+
+@case("KB-129", base="B0-设置", mutates=True, visual=True)
+def kb129(d):
+    def none(note):
+        d.open_page("text")
+        d.clear()
+        d.type("nihao")
+        d.cands(want="你好")
+        b = blocks(d)
+        d.shot("kb", note)
+        check(not any(b), f"{note}：底色 {b[:6]}")
+    none("新装：第一个候选和别的一样没有底色")
+    check(not first_block(d, False), "新装时首选加底色是开着的")
+    row = d.row("首选加底色")
+    told = [n.text for n in row.walk() if n.text] if row else []
+    check(any("按空格会上屏的那个候选" in t for t in told), f"说明是 {told}")
+    d.shot("full", "大小与样式：首选加底色默认关着")
+    try:
+        first_block(d, True)
+        first_only(d, "打开首选加底色：第一个候选有底色")
+    finally:
+        first_block(d, False)
+    none("又关掉：第一个候选没有底色")
+    return f"新装没有底色、开关关着，说明「{told[-1]}」；打开有底色，关掉又没有"
+
+
+case("KB-130", needs="jvm:BarLookTest.theBlockTakesTheCandidatesOwnShape、BarLookTest.theSampleBarDrawsTheBlock")(lambda d: None)
+
+
+@case("KB-131", base="B0-实体", visual=True)
+def kb131(d):
+    hk = script("17-hardware-keyboard")
+    hk.typ(d, "nihao")
+    s = d.screen()
+    c = hk.fcands(s)
+    check(c[:1] == ["你好"], f"小窗的候选 {c[:4]}")
+    d.shot("full", "实体键盘 nihao：小窗里第一个候选高亮，别的候选都没有底色")
+    hk.key(d, "ESC")
+    return f"小窗 {c[:3]}，第一个高亮（看图）"
+
+
+def roll_across(d, b, keys):
+    """from the key's middle, keys of its width across (left when negative), in one shell of input motionevent"""
+    x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    w = b[2] - b[0]
+    d.touch(("down", x, y), ("move", int(x + w * keys / 2), y), ("up", int(x + w * keys), y))
+    time.sleep(0.6)
+
+
+@case("KB-140")
+def kb140(d):
+    d.open_page("text")
+    d.clear()
+    d.type("ag")
+    want = d.preedit()
+    d.clear()
+    kb = d.need_keyboard()
+    nodes = {n.key: n.b for n in kb.walk() if n.clickable and n.key in ("g", "enter")}
+    if set(nodes) != {"g", "enter"}:
+        raise Blocked(f"键盘上找到的键 {sorted(nodes)}，要 g 和 enter")
+    d.type("a")
+    roll_across(d, nodes["g"], 0.9)
+    near = d.preedit()
+    check(near == want, f"g 往右滑 0.9 个键，拼音行「{near}」，打 ag 是「{want}」")
+    d.clear()
+    d.type("a")
+    roll_across(d, nodes["g"], 1.2)
+    far = d.preedit()
+    check(far == "a", f"g 往右滑 1.2 个键，拼音行「{far}」")
+    roll_across(d, nodes["enter"], -1.0)
+    s = d.screen()
+    p, t = d.preedit(s), d.field_text(s)
+    check(p == "a" and not t, f"回车往左滑出半个键：拼音行「{p}」，框里「{t}」")
+    d.clear()
+    return f"0.9 个键「{near}」（同 ag），1.2 个键「{far}」，回车滑出后拼音行「{p}」、框里「{t}」"
+
+
+def as_text(d, st, key):
+    """[key]'s 下滑 (its preset command) set 显示成文字 in its dialog"""
+    st.key_dialog(d, key)
+    st.dialog_card(d, "下滑")
+    box = d.screen().find(text="显示成文字")
+    if not box:
+        st.dialog_scroll(d)
+        box = d.screen().find(text="显示成文字")
+    if not box:
+        raise Blocked(f"{key} 的下滑卡片里没有「显示成文字」")
+    # a run again finds it ticked: a tap would untick it
+    if not box.checked:
+        d.tap(box.c, 0.4)
+    st.dialog_ok(d)
+
+
+@case("KB-119", mutates=True, visual=True)
+def kb119(d):
+    from uat import pinyin_keyboard
+    st = script("14-settings")
+    st.slots_tab(d, "全键盘")
+    for key in ("c", "v", "z", "x", "a"):
+        as_text(d, st, key)
+    d.shot("full", "按键字符和快捷键的全键盘：c v z x a 下滑画短名，y 照旧是图标")
+    d.open_page("text")
+    d.shot("kb", "26 键：c v z x a 画复制 粘贴 撤销 剪切 全选，y 是重做的图标；字清楚、不叠")
+    d.step("九键")
+    st.slots_tab(d, "九键")
+    for key in ("2", "8"):
+        as_text(d, st, key)
+    pinyin_keyboard(d, "九键")
+    d.open_page("text")
+    d.switch_im("拼音")
+    d.shot("kb", "九键：2 画复制、8 画粘贴，9 是撤销的图标")
+    d.step("紧凑")
+    pinyin_keyboard(d, "全键盘")
+    st.appearance_tab(d, "大小与样式")
+    choose(d, "键盘高度", "紧凑")
+    d.open_page("text")
+    d.switch_im("拼音")
+    d.shot("kb", "紧凑 26 键：短名小一号或画回图标，不叠")
+    return "26 键、九键、紧凑各截一张，看图"
+
+
+def alias(d, field, words=(), english=None):
+    """[field] (a 显示为) typed: [english] on 英文 with its first letter shifted, else each (pinyin, word) picked"""
+    d.tap(field.c, 0.8)
+    if english:
+        d.switch_im("英文")
+        d.press("shift", after=0.4)
+        d.type(english)
+        d.type(" ")
+        d.switch_im("拼音")
+    for pinyin, word in words:
+        d.type(pinyin)
+        d.cands(want=word)
+        d.pick(word)
+    d.hide_keyboard()
+
+
+def labelled(d, st, key, words=(), english=None, text=None):
+    """[key]'s 下滑 set 显示成文字 (or to the text [text], a (pinyin, word)) and its 显示为 typed as alias() does
+    (nothing given: left empty)"""
+    st.key_dialog(d, key)
+    if text:
+        st.dialog_text(d, "下滑", *text)
+        field = d.wait(lambda s: s.find(rid="swipe_slot_text_label"), 5, what="文字的显示为")
+    else:
+        st.dialog_card(d, "下滑")
+        box = d.screen().find(text="显示成文字")
+        if not box:
+            st.dialog_scroll(d)
+            box = d.screen().find(text="显示成文字")
+        if not box:
+            raise Blocked(f"{key} 的下滑卡片里没有「显示成文字」")
+        if not box.checked:
+            d.tap(box.c, 0.4)
+        field = d.wait(lambda s: s.find(rid="swipe_slot_label"), 5, what="显示为")
+        check(field.enabled, f"{key}：勾了显示成文字，显示为还是灰的")
+    if words or english:
+        alias(d, field, words, english)
+    st.dialog_ok(d)
+
+
+@case("KB-141", mutates=True, visual=True)
+def kb141(d):
+    st = script("14-settings")
+    st.slots_tab(d, "全键盘")
+    labelled(d, st, "c", english="copy")
+    labelled(d, st, "x", [("jianxia", "剪下"), ("lai", "来")])
+    labelled(d, st, "v", [("dakai", "打开"), ("jiantieban", "剪贴板")])
+    labelled(d, st, "m", [("youxiang", "邮箱")], text=("dianziyoujian", "电子邮件"))
+    labelled(d, st, "z")
+    d.open_page("text")
+    d.switch_im("拼音")
+    d.shot("kb", "c 画整个「Copy」，x 画「剪下来」，v 画「打开…」，m 画「邮箱」（不是「电子…」），z 画「撤销」；都没有图标、不叠")
+    for key, said in (("c", "气泡写「复制」，不是「Copy」"), ("m", "气泡是「电子邮件」，不是「邮箱」")):
+        k = d.keys(refresh=True)[key]
+        d.touch(("down", k[0], k[1]), ("move", k[0], k[1] + 40), ("move", k[0], k[1] + 130), ("sleep", 0.6))
+        try:
+            d.shot("kb", f"按住 {key} 下滑：{said}", png=d.adb("exec-out", "screencap", "-p", binary=True))
+        finally:
+            d.touch(("up", k[0], k[1] + 130))
+    d.clear()
+    return "键盘一张、两个气泡，看图"
