@@ -17,11 +17,13 @@ import org.fcitx.fcitx5.android.data.pinyin.MergedDictionary
 import org.fcitx.fcitx5.android.data.pinyin.customphrase.PinyinCustomPhrase
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.replaceDirectory
+import org.fcitx.fcitx5.android.debug.TestRustDoors
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
+import org.fcitx.fcitx5.android.engine.assertRows
 import org.fcitx.fcitx5.android.engine.data.DataFormatException
 import org.fcitx.fcitx5.android.engine.handwriting.HandwritingSession
-import org.fcitx.fcitx5.android.engine.assertRows
 import org.fcitx.fcitx5.android.engine.learn.LearnLog
+import org.fcitx.fcitx5.android.engine.learn.backup.RestoreStash
 import org.fcitx.fcitx5.android.engine.learn.control.BackupOp
 import org.fcitx.fcitx5.android.engine.learn.control.LearningOp
 import org.fcitx.fcitx5.android.engine.learn.control.LearningResult
@@ -29,9 +31,11 @@ import org.fcitx.fcitx5.android.engine.phrase.CommonWords
 import org.fcitx.fcitx5.android.engine.phrase.CustomPhrases
 import org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters
 import org.fcitx.fcitx5.android.engine.pinyin.ShuangpinScheme
+import org.fcitx.fcitx5.android.engine.rs.Opened
+import org.fcitx.fcitx5.android.engine.rs.RustEngines
+import org.fcitx.fcitx5.android.engine.runtime.EngineDoors
 import org.fcitx.fcitx5.android.engine.runtime.EngineEvent
 import org.fcitx.fcitx5.android.engine.runtime.EngineSettings
-import org.fcitx.fcitx5.android.engine.runtime.Engines
 import org.fcitx.fcitx5.android.engine.runtime.Keyboard
 import org.fcitx.fcitx5.android.engine.runtime.ModelLevel
 import org.fcitx.fcitx5.android.engine.runtime.UserWord
@@ -64,7 +68,6 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -242,11 +245,13 @@ class EngineBridgeTest {
         val latched = ArrayList<String>()
         val unloadable = EngineBridge.Unloadable { im, _ -> latched += im }
         // the first event, as the addon sends it on activate
-        fun Engines.reset(im: String) = unloadable.call(im) { onEvent(im, EngineEvent.RESET, 0) }
-        Engines({ throw FileNotFoundException(it) }, null).use { engines ->
-            assertThrows(FileNotFoundException::class.java) { engines.reset(InputMethodCatalog.PINYIN) }
+        fun EngineDoors.reset(im: String) = unloadable.call(im) { onEvent(im, EngineEvent.RESET, 0) }
+        fun rust(open: (String) -> Opened) = RustEngines(RustEngines.Parts(open = open, background = false))
+        rust { Opened.Missing("no $it") }.use { engines ->
+            assertThrows(IOException::class.java) { engines.reset(InputMethodCatalog.PINYIN) }
         }
-        Engines({ ByteBuffer.allocate(0) }, null).use { engines ->
+        val empty = folder.newFile()
+        rust { TestRustDoors.region(empty) }.use { engines ->
             assertThrows(DataFormatException::class.java) { engines.reset(InputMethodCatalog.SHUANGPIN) }
         }
         assertEquals(listOf(InputMethodCatalog.PINYIN, InputMethodCatalog.SHUANGPIN), latched)
@@ -501,7 +506,7 @@ class EngineBridgeTest {
         }
 
         @Test
-        @Uat("WD-47", "WD-48")
+        @Uat("WD-47", "WD-48", "PR-76")
         fun whatTheEngineCouldNotReadOrWriteIsSaidInItsOwnWords() {
             fun saidOf(e: IOException): List<String> {
                 val said = sayer()
@@ -517,6 +522,7 @@ class EngineBridgeTest {
                     listOf(
                         Row("the record did not read and was kept aside (decode-1): what read is used, said so", RecordStore.KeptAside("kept"), R.string.learning_kept_aside),
                         Row("a word added or blocked by hand not written (decode-2): in memory alone, as what is learned and not kept", Unsaved("not written"), R.string.learning_unkept),
+                        Row("a restored backup's learning did not read and was set aside: not merged, said so", RestoreStash.Unreadable("set aside"), R.string.learning_restore_unreadable),
                     ),
                     { it.why },
                 ) { row -> assertEquals(listOf("${appContext.getString(row.said)} steady=true"), saidOf(row.failure)) }
@@ -654,6 +660,29 @@ class EngineBridgeTest {
             }
         }
 
+        /** The Rust host calls the engine itself: what its answer says failed latches and is said as Kotlin's host's own call. */
+        @Test
+        fun theRustHostsInputMethodThatCannotLoadIsSaidOnceAndOneThatAnsweredBeforeIsNot() {
+            val said = ArrayList<String>()
+            bridge.unloadable.clear()
+            try {
+                EngineNotices.sayer = EngineNotices.Sayer { message, _ -> said += message; true }
+                fun answered(im: String, failure: Exception?) =
+                    org.fcitx.fcitx5.android.engine.rs.HostAnswered(im, failure != null, false, false, emptyList(), 0, emptyList(), failure)
+                val missing = org.fcitx.fcitx5.android.data.pack.PackUnavailableException(PackKind.TEXT, PackStatus.Missing)
+                bridge.followed(answered("mine", null))
+                bridge.followed(answered("mine", missing))
+                repeat(2) { bridge.followed(answered(InputMethodCatalog.PINYIN, missing)) }
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                assertEquals(listOf(appContext.getString(org.fcitx.fcitx5.android.R.string.pack_text_needed_short)), said)
+                assertEquals(listOf(true, false), listOf(InputMethodCatalog.PINYIN in bridge.unloadable, "mine" in bridge.unloadable))
+            } finally {
+                EngineNotices.sayer = null
+                bridge.unloadable.clear()
+                EngineState.syllablesState.value = EngineState.SyllableState()
+            }
+        }
+
         /** A pack damaged since it was read through (same size): the engine's failure reads it through, says 已损坏 rather than 引擎无法加载, and marks it. */
         @Test
         fun anEngineThatCannotLoadADamagedTextPackSaysItIsDamaged() {
@@ -763,6 +792,23 @@ class EngineBridgeTest {
             try {
                 bridge.configure(defaults)
                 assertEquals(defaults, bridge.engines.settings)
+            } finally {
+                bridge.close()
+            }
+        }
+
+        // 98 chosen reaches the engine only with a text pack that has its tables (a v1 pack: 86's are typed)
+        @Test
+        fun wubi98ReachesTheEngineOnlyWithItsTables() {
+            try {
+                bridge.hasWubi98 = { false }
+                bridge.configure(EngineSettings(wubi98 = true))
+                assertFalse(bridge.engines.settings.wubi98)
+                bridge.hasWubi98 = { true }
+                bridge.configure(EngineSettings(wubi98 = true))
+                assertTrue(bridge.engines.settings.wubi98)
+                bridge.configure(EngineSettings(wubi98 = false))
+                assertFalse(bridge.engines.settings.wubi98)
             } finally {
                 bridge.close()
             }

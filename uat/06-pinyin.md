@@ -283,7 +283,7 @@
 - **前提**：PY-170 的前提，另外导入一个用户词库，里面有「苍茫的天空飘着云」。
 - **操作**：打 cangmangdeti、cmdt；九键打 2264626433（cang mang de）和 226462643384（cang mang de ti）。
 - **预期**：cangmangdeti 第二、第三是「苍茫的天涯是我的爱」「苍茫的天空飘着云」（自己加的在前，最多两条）；cmdt 只出自己加的；九键 4 个音节以前只出自己加的，到第 4 个也出导入的（大千注音每个键一个符号，和全拼一样 3 个）。双拼（自然码、小鹤）、九键、14 键、注音上自己加的照样在第二。导入的那句在 cangmangdeti 下选两次以后成了你的：cmdt 也出、排在别的导入的前面。同一句文字有两个读音时只出一次。
-- **JVM**：`PinyinSessionLongTest.importedOnesComeAfterTheUsersOwn`、`PinyinSessionLongTest.anImportedOnePickedTwiceIsTheUsersTillForgotten`、`PinyinSessionLongTest.aTextIsOfferedOnce`、`PinyinSessionLongTest.onZhuyin`、`PinyinSessionLongTest.overAnInitialAloneOnlyTheUsersOwn`、`PinyinSessionLongTest.onShuangpinTheNineKeysAndTheFourteen`、`PinyinSessionLongTest.aKeysWalkIsBounded`；设备上不跑。
+- **JVM**：`PinyinSessionLongTest.importedOnesComeAfterTheUsersOwn`、`PinyinSessionLongTest.anImportedOnePickedTwiceIsTheUsersTillForgotten`、`PinyinSessionLongTest.aTextIsOfferedOnce`、`PinyinSessionLongTest.onZhuyin`、`PinyinSessionLongTest.overAnInitialAloneOnlyTheUsersOwn`、`PinyinSessionLongTest.onShuangpinTheNineKeysAndTheFourteen`、`PinyinSessionLongTest.aKeysWalkIsBounded`；`LongImportsUatTest.anImportedSentenceComesAfterThreeSyllablesOnDachenAndFourOnTheNineKeys`（:lib:ime-eval:uatTest，真数据，uatRust 在 Rust 引擎上照跑：大千 3 个音节、九键 4 个）；设备上不跑。
 
 ### PY-174 [P1] 点了整句上屏；同一串键连选两次排第一，固定首位立刻第一；长按说为什么
 - **前提**：PY-170 的前提。
@@ -352,10 +352,34 @@
 <!-- learning: U-82 -->
 - **前提**：B0。
 - **操作**：点 s h i，长按一个从没选过的字，看菜单；点空白处关菜单，点这个字上屏；再点 s h i，长按同一个字。
-- **预期**：第一次菜单里有 **屏蔽**、**固定首位**、**为什么排在这**，没有 **忘掉学到的**（还没学到什么）、**删除**（只对你的词、导入的词）和 **取消固定**；第二次多了 **忘掉学到的**。
-- **JVM**：`KeyboardHalvesUatTest.theMenuListsOnlyWhatApplies`（uatTest，真数据：没选过的字菜单有屏蔽、固定首位、为什么排在这，没有忘掉学到的、删除、取消固定；选过一次后多了忘掉学到的）、`CandidateMenuUatTest.theMenuShowsTheRowsTheEngineGivesAndForgetOnceLearned`（菜单按引擎给的项写成这些字）；设备上不跑。
+- **预期**：第一次菜单里有 **屏蔽**、**固定首位**、**往后排**（它在第一页）、**为什么排在这**，没有 **忘掉学到的**（还没学到什么）、**删除**（只对你的词、导入的词）和 **取消固定**；第二次多了 **忘掉学到的**。
+- **JVM**：`KeyboardHalvesUatTest.theMenuListsOnlyWhatApplies`（uatTest，真数据：没选过的字菜单有屏蔽、固定首位、往后排、为什么排在这，没有忘掉学到的、删除、取消固定；选过一次后多了忘掉学到的）、`CandidateMenuUatTest.theMenuShowsTheRowsTheEngineGivesAndForgetOnceLearned`（菜单按引擎给的项写成这些字）；设备上不跑。
+
+### PY-180 [P1] 往后排：第一页的词排到第 8 个以后，展开能点到，点了恢复
+- **前提**：B0。
+- **操作**：点 s h i，长按第一个候选 A，看菜单，选 **往后排**；看候选栏；清空，再点 s h i，点展开，找 A；长按第 9 个以后的一个候选，看菜单；收起，点 A 上屏；清空，再点 s h i。
+- **预期**：菜单里有 **往后排**；选了以后第一页（前 7 个，按每页候选数）没有 A，原来第 2 到第 8 个往前补，A 在第 8 个，展开能看到；再打 shi 还是这样；第 9 个以后的候选菜单里没有 **往后排**；点 A 上屏的就是 A；之后打 shi，A 回到第一个。双拼、九键、14/18 键一样，只管这种键盘的这串键：`shide`、简拼 `s` 不受影响。
+- **JVM**：ime-core `PinyinSessionDemoteTest.aDemotedWordGoesPastTheFirstPageTillPicked`（排到第一页后面、再打一样、点了恢复）、`PinyinSessionDemoteTest.onlyTheFirstPageIsOfferedIt`（第一页以外没有这一项）；设备上看 A 排在第 8 个（竖屏候选栏一屏能放 9 个以上时它仍看得见，这是对的）。
+
+### PY-181 [P1] 往后排的提示条能撤销，为什么排在这写明，取消往后排
+- **前提**：B0。
+- **操作**：点 s h i，长按第一个候选 A 选 **往后排**，提示条上点 **撤销**；再长按 A 选 **往后排**；展开找到 A，长按它，看菜单，点 **为什么排在这**；再长按 A 选 **取消往后排**。再长按 A 选 **往后排**，展开点 A 上屏（往后排随之取消），清空，再点 s h i 长按 A 选 **固定**；工具栏 **⋯ → 清掉最近 → 最近 10 分钟**，确认；再点 s h i，长按 A，看菜单，点 **为什么排在这**。
+- **预期**：提示条写「已把「A」往后排」，撤销后 A 回到第一个；第二次往后排后 A 的菜单里有 **取消往后排**、没有 **往后排**，为什么排在这写「你让它在这串键下往后排了，选它一次就恢复」；取消往后排后提示「已取消往后排「A」」，A 回到第一个。固定了的词菜单里没有 **往后排**；固定一个往后排了的词，往后排取消。固定和往后排同时在的词（选它取消了往后排，清掉最近把那次选撤了，固定还在）排第一，菜单里有 **取消固定**、没有 **取消往后排**，为什么排在这不写往后排。
+- **JVM**：ime-core `EnginesDemoteTest.aDemotionIsMadeFromTheMenuListedAndTakenOff`（菜单项、撤销、为什么排在这、列表）、`DemoteControlTest.aPinsUndoDemotesTheWordAgain`、`PinyinSessionDemoteTest.pinnedAndDemotedThePinWins`（固定和往后排同时在）、`PinyinSessionSlipTest.aWordPinnedThroughASlipIsNotDemotedUnderTheKeysTyped`（按偏了键时固定照样赢）；app `CandidateLearningMenuTest.aDemotionIsWordedDoneWithItsUndoAndSaidInWhy`（菜单和提示的字、不用确认）；设备上不跑。
+
+### PY-182 [P1] 滑行打出的候选按学到的顺序排：固定、选过的、往后排，和点着打全拼一样
+- **前提**：B0，**通用输入** 的 **在键上划** 里选 **滑行输入**。
+- **操作**：点 x i a n，在候选里点「西安」上屏；再点一次 x i a n 点「西安」；划 x-i-a-n，看第一个；清空，划 n-i，长按第一个候选 A 选 **往后排**，看候选栏；清空，点 n i，看候选栏；清空，划 n-i，展开点 A 上屏；再划 n-i。
+- **预期**：划 xian 第一个是「西安」（点着打两次学到的，滑行一样算）；划 ni 时第一个候选的菜单里有 **往后排**，选了以后 A 排到第一页后面；点着打 ni 也一样排在后面（同一串全拼）；划 ni 点 A 上屏以后再划 ni，A 回到第一个。滑行第一个后面多给的另外读法的词菜单里没有 **往后排**。双拼、九键上滑行也按全拼算。
+- **JVM**：ime-core `PinyinSessionGlideHabitTest.aGlideRanksByWhatTappingFullPinyinLearned`（点着打学到的，滑行照样排；什么都没学时和不学习时一样）、`PinyinSessionGlideHabitTest.aGlidedWordIsDemotedTillPicked`（滑行里往后排、点着打也算、滑行里选一次恢复）；设备上不跑。
 
 ## 学词
+
+### PY-183 [P1] 编码行上纠过的音节颜色淡一些
+- **前提**：B0；**纠正错拼和按偏的键** 开着（默认）。
+- **操作**：全拼点 n、i、h、s（点在 s 的左边上，靠着 a）、o，看编码行；选「你」，看剩下的；清空，打 `zhonguo`；清空，打开模糊音 l↔n，打 `la`；清空，关掉模糊音，在 **通用输入** 的 **在键上划** 里选 **笔画筛选**，再点 n、i、h、s（同样点偏）、o，在键上划一道横（一）。
+- **预期**：`ni hao` 里的 hao 颜色比 ni 淡（主题里候选注释的颜色）；选了「你」后编码行 `你hao` 的 hao 仍是淡的；`zhonguo` 的 zhon 是淡的；模糊音读出的 `la`（那）不变淡；笔画筛选时划了「一」以后，编码行的 hao 仍是淡的。编码行放在输入框里时不变色。
+- **JVM**：ime-core `PinyinSessionPreeditMarksTest`、`KeyRouterPreeditMarksTest.eachMarkedPlaceIsAPieceOfItsOwn`；App `PreeditCorrectedTest.aCorrectedPieceIsInTheHintColour`、`CodeCorrectedUatTest.aCorrectedPieceIsGreyOnTheStripAndNotInTheField`（编码在输入框里时框里的编码不标色，栏上纠过的 hao 仍是提示色）（Robolectric）；设备上看一眼颜色。
 
 ### PY-34 [P0] 一段段选出的名字，上屏两次成为你的词，也进简拼
 <!-- learning: U-06 U-60 U-20 U-43 -->
@@ -433,6 +457,12 @@
 - **操作**：长按 8 选 U，打 6 4 8 6 4 8，看候选，在左边音节栏点 mi，再看候选；按回车，看框里；清空，选 U 打 6 4 8，按 ⌫ 三次，看编码行，再按 ⌫；选 U 后直接点 1 7（数字键盘或长按）；打 6 4 4 2 6（nihao）再长按 8 选 U。
 - **预期**：点音节后只留下这一段是这个音节的字；回车上屏 `U` 加不选 U 时这串键回车会上屏的拼音（不是编码行上部件的全拼），不出乱码；⌫ 删到只剩 `U`，再按一下编码行清空、退出拆字；U 后直接打数字，U 和数字一起上屏（`U17`）；打字中途选 U，先上屏首选「你好」再打出 U。拆出的字和「U」加普通拼音拼出的不学进词库，U 后选的词典词（U盘）照学，学习记录里没有拆字标志；屏蔽过的字不出；自定义长按项里的拆字标志字符不进拆字。
 - **JVM**：ime-core `EnginesChaiziAllKeyboardsTest.aSyllableTakenOffTheBarKeepsThePartsSpeltWithIt`、`.enterPutsInUAndWhatItWouldOtherwiseNeverTheMarker`、`.backspaceTakesTheKeysThenTheUAndLeaves`、`.aSpaceOrDigitRightAfterUGoesInAfterIt`、`.aUWhileTypingEndsTheInputAndGoesInAfterIt`、`.noSplitOutCharacterNorFallbackIsLearnedAndABlockedCharacterIsNotOffered`、`EnginesChaiziGroupedEnterTest.enterPutsInUThenWhatItPutsInForTheSameKeysWithoutIt`、`.aDictionaryWordAfterUIsLearnedWhatTheFallbackPutTogetherIsNotNorTheMarker`、`.theMarkerTypedAsItselfIsNoChaizi`、`KeyedPartsTest.aLetterTypedAsItselfKeepsOnlySpellingsWithItThere`、`.aSyllableTakenOffTheBarKeepsOnlySpellingsWithItThere`、`.aSpellingsSyllablesShowWhereEachEndsInTheInput`；设备上不跑（PY-176 截图已覆盖进拆字）。
+
+### PY-179 [P1] 关掉简拼：只打声母不出词，最后一个音节没打完照旧
+- **前提**：B0；**通用输入 → 拼音（全拼、双拼、九键）** 里关掉 **简拼**。
+- **操作**：全拼打 `zg`，看候选；清空，打 `zhongg`；清空，打 `cmd`（先在 **常用词** 里加「苍茫的 → 沧海」）；换双拼乱序17，打一次「相反」（x c f n）上屏，再打 x f，看候选；换回全拼打 `zhongguo`。最后打开 **简拼** 再打 `zg`。
+- **预期**：关着时 `zg` 的候选里没有「中国」；`zhongg` 第一个是「中国」；`cmd` 不出「沧海」；乱序17 的 x f 不出「相反」；`zhongguo` 和开着时一样。打开后 `zg` 第一页有「中国」。旧备份恢复后这一项是开着的。
+- **JVM**：ime-core `PinyinSessionAbbreviationsTest`（全拼、常用词、双拼打过的词）、`PinyinSessionLongTest.withAbbreviationsOffOnlyTheLastMayBeAnInitial`、`SegmenterInitialsTest`（各种分词）、`EngineOptionsTest.abbreviationsAreOnTillSetAndSavedOff`；ime-eval `AbbreviationsUatTest.offNoKeyboardOffersAWordByItsInitials`（:lib:ime-eval:uatTest，真数据，全拼、九键、18 键、自然码、小鹤 18 键和九键、乱序17）；设备上不跑。
 
 ### PY-46 [P1] 表情候选
 - **前提**：B0。
@@ -532,7 +562,7 @@
 - **操作**：长按 B，选 **不再联想**；点 **。**，再点 n i h a o 空格；点 **。**，点 B 的拼音看候选；打开 **用户词库** 的"屏蔽的词"，点页顶那一行。
 - **预期**：「你好」后面的联想里不再有 B；打 B 的拼音时 B 照常在候选里；"屏蔽的词"页顶有"不再联想的搭配：1 个 ›"，点进去列着这一对，记在模型切出的最后一词下面：「你好」没被切开时是 你好 → B，列表写「不再跟在「你好」后面联想」；被切成 你|好 时是 好 → B，列表写「不再跟在「好」后面联想」。两种切法都算对，点一下能恢复；"不再联想的搭配"在用户词库里紧挨着"屏蔽的词"。
   因为选过又出现的联想（整词打出后选过、已掉出联想前 30 的）再关掉，手工难造，由单元测试 `PredictionOrderTest.aWordPutBackAfterTheWholeWordIsTurnedOffAfterIt` 管。
-- **JVM**：`PinyinUatTest.aWordNoLongerOfferedAfterAnother`（:lib:ime-eval:uatTest，真数据：联想里没了、照常能打、记下了一对）、`SettingsPagesUatTest.aPredictionTurnedOffListedUnderBlockedAndTakenBack`（"屏蔽的词"页顶"不再联想的搭配：1 个 ›"，点进去写「不再跟在「你好」后面联想」，点一下恢复；用户词库里紧挨着"屏蔽的词"）；设备上不跑。
+- **JVM**：`PinyinUatTest.aWordNoLongerOfferedAfterAnother`（:lib:ime-eval:uatTest，真数据：联想里没了、照常能打、记下了一对）、`WordsPagesUatTest.aPredictionTurnedOffListedUnderBlockedAndTakenBack`（"屏蔽的词"页顶"不再联想的搭配：1 个 ›"，点进去写「不再跟在「你好」后面联想」，点一下恢复；用户词库里紧挨着"屏蔽的词"）；设备上不跑。
 
 ### PY-73 [P1] 框里原来就有的字也算前文
 <!-- learning: U-50 -->
@@ -628,7 +658,7 @@
 - **前提**：B0-14键。点 AS GH UI，长按第五个候选选 **固定首位**。
 - **操作**：打开 **用户词库** 的"固定的词"。
 - **预期**：那一条写着「14 键」，按键显示成 `as gh ui`，不是键盘内部的码（私用区字符）。
-- **JVM**：`WordsUatTest.aPinOnTheFourteenKeysIsListedUnderItsKeys`（:lib:ime-eval:uatTest，真数据：AS GH UI 上固定首位，记成 14 键的码）、`SettingsPagesUatTest.aPinOnTheFourteenKeysSaysSoAndShowsItsLetters`（"固定的词"那一条写「14 键」、按键 `as gh ui`）；设备上不跑。
+- **JVM**：`WordsUatTest.aPinOnTheFourteenKeysIsListedUnderItsKeys`（:lib:ime-eval:uatTest，真数据：AS GH UI 上固定首位，记成 14 键的码）、`WordsPagesUatTest.aPinOnTheFourteenKeysSaysSoAndShowsItsLetters`（"固定的词"那一条写「14 键」、按键 `as gh ui`）；设备上不跑。
 
 ### PY-95 [P1] 14 键上的自带短语和自定义短语
 - **前提**：B0-14键。
@@ -738,6 +768,7 @@
 - **预期**：每一笔编码行后面多一个笔画（`shi 丨一丿`），候选按笔画筛，这一页一直开着、留在第一页，划的时候候选区上画出线（和键上的一样颜色）；没有选上任何候选。往上拖不翻页、不发笔画也不选；↓ ↑ 照常翻页。
 - **再试**：**输入法 → 拼音 → 键盘** 依次换成 14 键、18 键、九键，各打 shi 展开候选划一竖：和全键盘一样筛、页留着；换成注音键盘（它的键上本来就不画笔画），展开候选往下划是照常拖着翻页，不发笔画。
 - **JVM**：`StrokePageUatTest.aStrokeDrawnOnThePageIsSentAndThePageStaysAndScrollsNot`、`thePageDrawsOverEachKeyboardAsItsKeysDo`（全键盘、14、18、九键画，注音不画，和键上一致）；手势的规则 ime-core `PageStrokeTouchTest`（`Draws` 各键盘的输入法、键和页同一条规则）；设备上不跑（线的样子和拖动翻页由这几条 JVM 测试查，没有设备脚本，也不在手工列表里）。
+- **iOS**：`ios/tools/sim-test.sh` 的 testStrokePage（展开页上画丿筛候选、不选不滚，再点照旧选）；`ffi-ios` 的 `page_stroke_door` 单测。
 
 ### PY-146 [P1] 展开候选上：点照旧选、长按照旧弹菜单；划一点或划短了什么也不发生
 - **前提**：同 PY-145；长按那几步 **长按延迟** 依次试三档。
@@ -879,6 +910,7 @@
 - **操作**：打 yinhang，长按候选「银行」；点最上面一行；点「行」那一行；点「‹ 银行」；点 **上屏**。
 - **预期**：菜单第一行是「银行　yín háng　›」，下面 **屏蔽**、**固定首位**、**为什么排在这** 和以前一样多、一样的顺序；点开后是词卡：大字「银行」、yín háng、ㄧㄣˊ ㄏㄤˊ，银、行各一行（读音、注音、部首、笔画、›），下面 **上屏**、**复制**；点「行」是行的字卡，háng 在第一行（强调色），最上面「‹ 银行　yín háng」，下面只有 **复制「行」**；返回后又是词卡；点上屏，框里是「银行」。
 - **JVM**：app `CandidateMenuUatTest.aHeldWordShowsItsReadingThenItsCardAndEachCharacters`（图 `reading_line`、`word_card_port`、`char_of_word`）、`CandidateMenuUatTest.copyFromAWordCardAndFromItsCharacter`、`CandidateMenuUatTest.theSameFromTheExpandedGrid`（展开的候选网格）；ime-core `EnginesWordCardTest`（全拼、简拼、双拼、九键、14/18 键、滑行、注音键盘各打一次「银行」，卡上读音和候选栏一样）；`:lib:ime-eval:uatTest` 的 `WordCardUatTest`（真数据：银行的读音和部首；聊天词前 100 个和全部常读错的词，卡上读音 == 候选栏读音，拼音、注音两种）；设备上照跑。
+- **iOS**：`ios/tools/sim-test.sh` 的 testWordCard（你好：读音行 → 词卡 → 「你」的字卡 → ‹ 返回 → 上屏）。
 
 ### PY-144 [P1] 词卡点字、返回：整张卡在原处换，不闪、不从候选重新长出来，弹窗贴候选栏的边不动
 - **前提**：B0，「普通文本」框。
@@ -945,3 +977,23 @@
 - **操作**：打一整句（比如 womenjintianxiawuquyinhangbanshi），长按整句候选；点第一行。
 - **预期**：第一行是整句，下面是它的读音，折行，最多 4 行；没有 ›，点了不变；读屏读成文字，不是按钮；菜单项照旧。8 个字以内的候选照常有词卡。
 - **JVM**：app `CandidateMenuUatTest.aLongCandidateHasItsReadingAloneWrapped`（图 `long_line`）；ime-core `EnginesWordCardTest`（9 个字是 Line，8 个字是 Word）、`CardNavTest`；设备上不跑。
+
+### PY-184 [P1] 鸿蒙：长按候选的菜单，固定首位、屏蔽和撤销
+- **前提**：B0，鸿蒙。
+- **操作**：打 shi，长按第二个候选；点 **固定首位**，点提示里的 **撤销**；再长按第二个，点 **屏蔽**，点 **确定屏蔽**，点 **撤销**。
+- **预期**：菜单有固定首位、往后排、屏蔽、为什么排在这；固定后它排第一，码行右边提示「已固定「…」」和撤销，撤销后次序照旧；点屏蔽先说范围，确定后它不再出现，撤销后回来。
+
+### PY-200 [P1] iOS：长按候选的菜单，展开候选
+- **前提**：B0，iOS。
+- **操作**：打 shi，长按第三个候选，点 **固定首位**，点提示里的 **撤销**；再长按它，点卡片旁边；点 ⌄，长按表格里第一个；点卡片旁边；长按表格第五个，点 **屏蔽**、**确定屏蔽**，再点这一格；再打 shi，长按第一个候选，点栏上的第二个；点 ⌄，点「事」；再打 shi，点 ⌄，点右边的向下翻页，点一个词；再打 shi，长按 ⌄。
+- **预期**：菜单盖在键上；固定后栏上提示带撤销，撤销后次序照旧；点旁边菜单收起，什么也没上屏；⌄ 展开前后在同一处，表格从栏上的候选之后接着排，在最上面时向上翻页是灰的；屏蔽后这一格马上换成下一个词，点它上屏的就是它；菜单开着时点栏上的候选只关菜单，不上屏；移了光标菜单也收起；点的词上屏，键盘回来，后面有联想时也一样；长按 ⌄ 收起键盘。
+- **iOS**：`ios/tools/sim-test.sh` 的 testCandidateMenu、testMenuGoes、testExpanded、testExpandedBlocked、testExpandedPredicting；长按 ⌄ 手工看。
+### PY-185 [P1] 鸿蒙：长按候选的读音行，点开是词卡、字卡
+- **前提**：B0，鸿蒙。
+- **操作**：打 yinhang，长按「银行」；点第一行；点「行」；点最上面的「‹ 银行」；点 **上屏**。清空，打 yinhang，长按第二个候选，点第一行，点 **上屏**。清空，打 yinhang，点 ⌄ 展开，长按候选栏上没有的一个（多是单字），点第一行，点 **上屏**。
+- **预期**：菜单第一行是「银行　yín háng　›」，下面的菜单项照旧；点开是词卡（拼音、注音，银、行各一行）；点「行」是行的字卡，háng 在第一行（强调色），下面是部首、笔画、拆字、笔顺和 **复制「行」**；返回是词卡；上屏后框里是「银行」，菜单关了。后两次上屏的是长按的那个（第二个候选；展开页里的单字上屏后拼音行以它开头，剩下的拼音接着打），不是第一个。不学习的框里只有读音行和卡片，没有菜单项（脚本不测）。
+
+### PY-301 [P1] 鸿蒙：展开候选上画一笔：筛候选，这一页留着
+- **前提**：B0，鸿蒙，**按键手势** 选「笔画筛选」。
+- **操作**：打 shi，点 ⌄ 展开候选；在候选区中间往下划一竖；再点「是」。
+- **预期**：同 PY-145：拼音行后面多一个笔画，候选按笔画筛（「十」没了，「是」还在），这一页还开着，没有选上候选；划的时候候选区上画出线；上下拖不翻页（翻页用右边 ↑↓）。之后点候选照常上屏。头三次打开展开页时提示「这里划笔画，翻页用右边 ↑↓」。

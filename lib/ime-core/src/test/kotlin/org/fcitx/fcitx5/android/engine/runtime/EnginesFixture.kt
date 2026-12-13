@@ -17,6 +17,7 @@ import org.fcitx.fcitx5.android.engine.learn.Mine
 import org.fcitx.fcitx5.android.engine.phrase.Chaizi
 import org.fcitx.fcitx5.android.engine.phrase.EmojiData
 import org.fcitx.fcitx5.android.engine.pinyin.Syllables
+import org.fcitx.fcitx5.android.engine.platform.Clock
 import org.fcitx.fcitx5.android.engine.platform.UserFiles
 import org.fcitx.fcitx5.android.engine.data.Misreadings
 import org.fcitx.fcitx5.android.engine.rerank.TinyModel
@@ -70,6 +71,20 @@ open class EnginesFixture {
         .build()
         .toByteArray()
 
+    // 98's: codes 86 has not (年 tgj, 我 trny) and 86's 重码 kkkk, whose learning is each version's
+    protected var wubi98Data: ByteArray? = CodeTable.Builder()
+        .header("键码", "abcdefghijklmnopqrstuvwxy")
+        .header("码长", "4")
+        .rule("e2", "p11+p12+p21+p22")
+        .entry("tgj", "年")
+        .entry("trny", "我")
+        // the test's own code for 你, so a lookup's hint tells which table gave it
+        .entry("wqi", "你")
+        .entry("kkkk", "叫")
+        .entry("kkkk", "员")
+        .build()
+        .toByteArray()
+
     protected var english: ByteArray = englishWith()
 
     // English's data of the two words, and [more]
@@ -104,7 +119,7 @@ open class EnginesFixture {
     protected val inPlace = Executor { it.run() }
 
     // 调频 [on] for Wubi, what kkkk shows then
-    protected fun byUse(engines: Engines, on: Boolean): List<String> {
+    protected fun byUse(engines: EngineDoors, on: Boolean): List<String> {
         engines.onEvent(InputMethodCatalog.WUBI, EngineEvent.RESET, 0)
         engines.settings = EngineSettings(pageSize = 3, tables = mapOf("Wubi" to TableSettings(orderByUse = on)))
         return engines.type(InputMethodCatalog.WUBI, "kkkk").candidates.also { engines.onEvent(InputMethodCatalog.WUBI, EngineEvent.RESET, 0) }
@@ -118,11 +133,20 @@ open class EnginesFixture {
             it.context(im, "")
         }
 
+    /**
+     * An engine over [load]'s data, [files] and [additions], warm-ups in place: Kotlin's, or the one the class
+     * `youmo.engines.doors` makes, a `(load, with user files, clock, additions) -> EngineDoors` (the Rust engine's,
+     * lib/engine-binding's hostCoreOnRust).
+     */
+    protected fun engines(files: UserFiles?, clock: Clock, additions: () -> Engines.Additions? = { null }): EngineDoors =
+        otherDoors?.invoke(::load, files != null, clock, additions) ?: Engines(::load, files, additions = additions, warmUps = inPlace, clock = clock)
+
     protected fun load(path: String): ByteBuffer {
         loaded += path
         val bytes = when (path) {
             InputMethodCatalog.PINYIN_DATA -> pinyin
             "${InputMethodCatalog.TABLE_DIR}/wbx.data" -> wubiData
+            "${InputMethodCatalog.TABLE_DIR}/wbx98.data" -> wubi98Data
             InputMethodCatalog.SENTENCE_MODEL -> model
             InputMethodCatalog.LARGE_MODEL -> large
             InputMethodCatalog.STROKE_DATA -> strokes
@@ -156,7 +180,14 @@ internal fun records(dir: UserFiles): List<LearnRecord> {
     return records
 }
 
-internal fun Engines.type(im: String, keys: String) = keys.map { onEvent(im, EngineEvent.CHAR, it.code) }.last()
+internal fun EngineDoors.type(im: String, keys: String) = keys.map { onEvent(im, EngineEvent.CHAR, it.code) }.last()
 
 // 五笔 shown, not a code's one candidate committing itself and leaving none to look at
 internal val wubiShown = EngineSettings(tables = mapOf("Wubi" to TableSettings(autoSelect = false)))
+
+private typealias OtherDoors = ((String) -> ByteBuffer, Boolean, Clock, () -> Engines.Additions?) -> EngineDoors
+
+private val otherDoors: OtherDoors? by lazy {
+    @Suppress("UNCHECKED_CAST")
+    System.getProperty("youmo.engines.doors")?.let { Class.forName(it).getDeclaredConstructor().newInstance() as OtherDoors }
+}

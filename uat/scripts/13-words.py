@@ -544,7 +544,6 @@ def wd14h(d):
     return f"合成前 nihao {words(early)[:2]}；空闲栏 {bar!r}；提示 {'看到' if said else '没赶上'}；合成 {compiled.group(1) if compiled else None} 词；目录 {files}；Java 堆 {base} → {heap} KB；abazhou {c[:3]}；gennishuo {words(g)[:3]}"
 
 
-case("WD-14v", needs="release:这一版正式版并入雾凇拼音后备份，卸载装 v0.3.2 正式版恢复")(lambda d: None)
 
 
 
@@ -767,7 +766,7 @@ case("WD-46", needs="jvm:StatusAreaNotSavingTest.thePanelSaysLearningIsNotSavedO
      "BackupControlTest.aRecordThatStoppedTakingWritesIsNeitherRestoredToNorRevertedAndAStashWaits、"
      "LearningClearedTest.aBackupActThatFailedSaysToRestartOnlyIfItRewritesTheRecord、"
      "CandidateMenuUatTest.anUndoThatFailedSaysWhatToDo、"
-     "SettingsPagesUatTest.anUndoOfARemovalNotTakenBackSaysWhy、"
+     "WordsPagesUatTest.anUndoOfARemovalNotTakenBackSaysWhy、"
      "UnwrittenLearningControlTest.aForgetOnARecordThatDidNotOpenIsNoLongerTakenBack、"
      "UnwrittenLearningControlTest.aPinOrANoPredictIsTakenBackByItsOppositeWhateverIsUnwritten、"
      "UnwrittenLearningControlTest.whatIsUnwrittenIsCountedARecordAndAnewOnceTheStateIsTheFiles、"
@@ -1051,3 +1050,7 @@ def wd66(d):
     check(hint, "加词框里没有码表的说明")
     d.back(after=0.6)
     return f"菜单 {[t for t in menu if len(t) < 6][:6]}；说明 {hint}"
+case("WD-71", platforms="ios", needs="ios:ios/tools/sim-test.sh 的 testBaseDictionaries")(lambda d: None)
+case("WD-75", platforms="ios", needs="ios:ios/tools/sim-test.sh 的 testImportTargets")(lambda d: None)
+case("WD-76", platforms="ios,harmony", needs="manual:iOS、鸿蒙只记住了邮箱地址时导出给出文件；有没有内容由 learn_backup.rs 的 an_address_book_is_the_users_but_not_an_empty_one 断言")(lambda d: None)
+case("WD-77", platforms="ios", needs="manual:iOS 清空学到的也清掉符号最近；SymbolPanelTests testAListWrittenFromBeforeTheAppClearedItIsNone")(lambda d: None)

@@ -62,8 +62,6 @@ import org.fcitx.fcitx5.android.core.EngineState
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.runtime.TableSettings
-import org.fcitx.fcitx5.android.input.keyboard.ImKeyboards
-import org.fcitx.fcitx5.android.input.keyboard.KeyDrawing
 import org.fcitx.fcitx5.android.input.keyboard.KeyMarkPosition
 import org.fcitx.fcitx5.android.input.keyboard.KeyShortcutLooks
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
@@ -80,6 +78,7 @@ import org.fcitx.fcitx5.android.input.shortcut.KeyCommand
 import org.fcitx.fcitx5.android.input.shortcut.KeyShortcutPages
 import org.fcitx.fcitx5.android.input.shortcut.KeyShortcutPreset
 import org.fcitx.fcitx5.android.input.shortcut.KeyShortcuts
+import org.fcitx.fcitx5.android.input.shortcut.PageRowPlaces
 import org.fcitx.fcitx5.android.input.shortcut.SwipeOrientation
 import org.fcitx.fcitx5.android.input.shortcut.SwipeSlot
 import org.fcitx.fcitx5.android.input.shortcut.SwipeSlots
@@ -93,7 +92,6 @@ import org.fcitx.fcitx5.android.ui.cards.CardColumns
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.settings.BoardPlaces.Companion.centredRow
 import org.fcitx.fcitx5.android.ui.main.settings.BoardPlaces.Companion.placedRow
-import org.fcitx.fcitx5.android.ui.main.settings.BoardPlaces.Companion.placedRows
 import org.fcitx.fcitx5.android.ui.main.settings.cards.AccordionLayout
 import org.fcitx.fcitx5.android.ui.main.settings.cards.CardGrid
 import org.fcitx.fcitx5.android.ui.main.settings.cards.ChoiceCard
@@ -107,6 +105,8 @@ import org.fcitx.fcitx5.android.ui.main.settings.search.SearchablePage
 import org.fcitx.fcitx5.android.utils.onPositiveButtonClick
 import org.fcitx.fcitx5.android.utils.styledColor
 import kotlin.math.roundToInt
+import org.fcitx.fcitx5.android.engine.rs.RustImKeyboards
+import org.fcitx.fcitx5.android.engine.rs.RustKeySettings
 import splitties.dimensions.dp
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.horizontalLayout
@@ -123,11 +123,16 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
 
     private val prefs get() = AppPrefs.getInstance()
 
-    /** Never written where [listsNewer]: a later version's lists are not overwritten, whoever writes. */
+    /** Nothing is written then: the keys' lists read empty, and 0.5's settings may wait for a start that can migrate them. */
+    private val unloaded: Boolean get() = !RustKeySettings.loaded
+
+    private val listsReadOnly: Boolean get() = listsNewer || unloaded
+
+    /** Never written where [listsReadOnly]: a later version's lists are not overwritten, whoever writes. */
     private var lists: KeyLists
         get() = KeyListsCache.user.current
         set(value) {
-            if (!listsNewer) prefs.internal.keyLists.setValue(value.serialize())
+            if (!listsReadOnly) prefs.internal.keyLists.setValue(value.serialize())
         }
 
     private var newerOf: Pair<String, Boolean>? = null
@@ -151,7 +156,9 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
             slotsOf?.takeIf { it.first == stored }?.let { return it.second }
             return (if (stored.isEmpty()) SwipeSlots.Default else SwipeSlots.parse(stored)).also { slotsOf = stored to it }
         }
-        set(value) = prefs.internal.keySwipes.setValue(value.serialize())
+        set(value) {
+            if (!unloaded) prefs.internal.keySwipes.setValue(value.serialize())
+        }
 
     // kept by its form: a layout's tab is made anew each rebuild
     private var page = KeyShortcutPages.Full
@@ -221,12 +228,15 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
     private fun snapshotAs(s: Snapshot) = snapshot(cards = s.scroll != null)
 
     private fun restore(s: Snapshot) = with(prefs) {
-        internal.keySwipes.setValue(s.swipes)
+        // no step changed them then, and a default stored would be taken for the user's over 0.5's
+        if (!unloaded) {
+            internal.keySwipes.setValue(s.swipes)
+            keyboard.swipeUp.setValue(s.up)
+            keyboard.swipeDown.setValue(s.down)
+            keyboard.swipeUpPosition.setValue(s.upAt)
+            keyboard.swipeDownPosition.setValue(s.downAt)
+        }
         setStoredKeyLists(s.lists)
-        keyboard.swipeUp.setValue(s.up)
-        keyboard.swipeDown.setValue(s.down)
-        keyboard.swipeUpPosition.setValue(s.upAt)
-        keyboard.swipeDownPosition.setValue(s.downAt)
         s.scroll?.let(internal.scrollLists::setValue)
         s.pet?.let(internal.petActions::setValue)
     }
@@ -266,13 +276,13 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         val ctx = context ?: return emptyList<KeyShortcutPages.Page>() to true
         val scheme = EngineState.shuangpinScheme
         // 乱序17's board is the app's but its keys its own (luan17/h): a tab while 双拼 is on with it; none known yet (fcitx starting) is no 双拼 off
-        val own = ImKeyboards.ownKeyboard(scheme)
+        val own = RustImKeyboards.ownKeyboard(scheme)
         val on = viewModel.fcitx.runImmediately { enabledImeCached }.map { it.uniqueName }
         val luan17 = (TextKeyboard.LUAN17 to getString(R.string.shuangpin_luan17))
             .takeIf { own && (on.isEmpty() || InputMethodCatalog.SHUANGPIN in on) }
         // 笔画's keys are its own too (stroke/1), a tab only while it is added
         val stroke = (KeyNames.STROKE to getString(R.string.im_stroke)).takeIf { InputMethodCatalog.STROKE in on }
-        val tabs = (listOfNotNull(luan17, stroke) + ImKeyboards.inUse(prefs.keyboard.imKeyboards(), scheme).map { it.id to it.name }).mapNotNull { (id, name) ->
+        val tabs = (listOfNotNull(luan17, stroke) + RustImKeyboards.inUse(prefs.keyboard.imKeyboards(), scheme).map { it.id to it.name }).mapNotNull { (id, name) ->
             SceneLayouts.board(ctx, id)?.let { KeyShortcutPages.of(id, name, it.layout, it.fragments) }?.takeIf { it.rows.isNotEmpty() }
         }
         return tabs to on.isNotEmpty()
@@ -312,7 +322,7 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
                     isEnabled = back
                 }.setOnMenuItemClickListener { undoLast(); true }
                 menu.add(R.string.reset_all).apply {
-                    isEnabled = !listsNewer && lists.lists.isNotEmpty() || KEYLESS.any { it.edited() > 0 }
+                    isEnabled = !listsReadOnly && lists.lists.isNotEmpty() || KEYLESS.any { it.edited() > 0 }
                 }.setOnMenuItemClickListener { confirmResetAll(); true }
             }
 
@@ -364,7 +374,8 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
                 else -> R.string.swipe_slots_hint_page
             }
             add(text(ctx, getString(hint), body = true), lParams(matchParent) { topMargin = ctx.dp(4) })
-            if (listsNewer) add(text(ctx, getString(R.string.long_press_newer), body = true), lParams(matchParent) { topMargin = ctx.dp(8) })
+            val readOnly = if (unloaded) R.string.engine_unavailable_here else R.string.long_press_newer
+            if (listsReadOnly) add(text(ctx, getString(readOnly), body = true), lParams(matchParent) { topMargin = ctx.dp(8) })
         }
         if (page.form == KeyShortcuts.FUNCTION) functionPage(ctx, box, page, stored, user) else slotPage(ctx, box, page, stored, user)
         pageNotes(ctx, box, page, stored)
@@ -446,6 +457,7 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
     }
 
     private fun applyPreset(orientation: SwipeOrientation) {
+        if (unloaded) return
         val now = slots
         slots = now.applied(orientation)
         if (orientation != now.orientation) swapPositions()
@@ -453,6 +465,7 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
 
     // the ways' switches and places swap too, so marks stay put
     private fun flipAll() {
+        if (unloaded) return
         slots = slots.flippedAll(KeyShortcutPages.FUNCTION_KEYS.map(SwipeSlots::functionKey))
         swapPositions()
         with(prefs.keyboard) {
@@ -494,7 +507,7 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
             val keyless = keyless(p)
             val rows = keyless?.let { k -> List(k.glyphRows) { 1 } } ?: p.rows.map { it.size }
             val bars = p.form == KeyShortcuts.FUNCTION
-            val placed = if (keyless != null || bars) null else placedRows(p, boardPlaces.of(ctx, boardOf(p), p.names.first())).rows
+            val placed = if (keyless != null || bars) null else PageRowPlaces.of(p, boardPlaces.of(ctx, boardOf(p), p.names.first())).rows
             val glyph = KeyboardGlyphView(ctx, rows, bars = bars, places = placed)
             val card = ChoiceCard(ctx, names[i], glyph).apply {
                 cell.tag = BOARD + p.form
@@ -546,7 +559,7 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
     /** Each key in its place on the board, a column the row lacks (笔画's fifth) a gap; a row that can't be placed centred by width. */
     private fun slotPage(ctx: Context, box: LinearLayout, page: KeyShortcutPages.Page, stored: SwipeSlots, user: KeyLists) {
         val places = boardPlaces.of(ctx, boardOf(page), page.names.first())
-        val placed = placedRows(page, places)
+        val placed = PageRowPlaces.of(page, places)
         val minWidth = page.rows.flatten().mapNotNull { places[KeyId.of(it.name).name] }.minOfOrNull { it.endInclusive - it.start } ?: 1.0
         fun width(name: String) = (places[KeyId.of(name).name]?.let { it.endInclusive - it.start } ?: minWidth).toFloat()
         // a centred row in the placed rows' units, never wider than the card
@@ -730,7 +743,7 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         getString(if (up) R.string.swipe_up else R.string.swipe_down).let { if (wayOn(up)) it else getString(R.string.slot_card_off, it) }
 
     private fun resetButton(builder: AlertDialog.Builder, slotKey: String, longPress: LongPress?, stored: SwipeSlots) {
-        val edited = !listsNewer && longPress?.let { lists[it.id] } != null
+        val edited = !listsReadOnly && longPress?.let { lists[it.id] } != null
         if (!edited && !stored.isSet(slotKey)) return
         builder.setNeutralButton(R.string.reset_this_key) { _, _ ->
             change {
@@ -740,14 +753,8 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
         }
     }
 
-    private fun section(ctx: Context, slotKey: String, up: Boolean): SwipeSlotSection {
-        val strokesDrawn = prefs.keyboard.keyDrawing.getValue() == KeyDrawing.StrokeFilter && startsStroke(slotKey)
-        return SwipeSlotSection(ctx, !wayOn(up), slots.resolve(slotKey, up), strokesDrawn)
-    }
-
-    // where a stroke can start (GlideInput.down): not 注音, numbers or function keys
-    private fun startsStroke(slotKey: String): Boolean =
-        listOf(KeyShortcutPages.Full, KeyShortcutPages.Nine, KeyShortcutPages.Grouped14, KeyShortcutPages.Grouped18).any { slotKey in it.names }
+    private fun section(ctx: Context, slotKey: String, up: Boolean): SwipeSlotSection =
+        SwipeSlotSection(ctx, !wayOn(up), slots.resolve(slotKey, up))
 
 
     private fun longPressViews(
@@ -767,7 +774,7 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
 
     // e.g. 首选 @ · 共 12 个, 长按不弹出字符, 只读
     private fun longPressSummary(editor: PopupEditor?): String = when {
-        listsNewer || editor == null -> getString(R.string.long_press_card_read_only)
+        listsReadOnly || editor == null -> getString(R.string.long_press_card_read_only)
         editor.items.isEmpty() -> getString(R.string.long_press_card_summary_none)
         // a key with no first: not said, since neither long press nor 长按首选 types it
         else -> editor.first?.let { getString(R.string.long_press_card_summary, it, editor.items.size) }
@@ -776,9 +783,10 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
 
     /** [title] is the key alone as its cap shows it: the dialog edits slots too, so no 长按 prefix. */
     private fun edit(title: String, slotKey: String, longPress: LongPress?, shared: String? = null) {
+        if (unloaded) return
         val ctx = requireContext()
         val resolver = longPress?.let { resolverOf(ctx, it) }
-        val start = longPress?.takeIf { !listsNewer }?.let { resolver?.edit(it.id) }
+        val start = longPress?.takeIf { !listsReadOnly }?.let { resolver?.edit(it.id) }
         val default = longPress?.let { resolver?.defaultOf(it.id) }
         val editor = start?.let { PopupEditor(it.items, it.first, it.user?.marks.orEmpty()) }
         val field = EditText(ctx).apply {
@@ -840,7 +848,7 @@ class PopupOverridesFragment : KeyCapsPageFragment(), SearchAnchors {
             .setMessage(
                 when {
                     // a later version's are left as they are: said is only what is put back
-                    listsNewer -> R.string.reset_all_scroll_lists_message
+                    listsReadOnly -> R.string.reset_all_scroll_lists_message
                     ScrollListsCard.load().newer -> R.string.reset_all_long_presses_only_message
                     else -> R.string.reset_all_long_press_message
                 },
@@ -1142,8 +1150,6 @@ private class ScrollListsCard(
             ScrollDefaults.NINE -> R.string.scroll_list_nine
             ScrollDefaults.NINE_ENGLISH -> R.string.scroll_list_nine_english
             ScrollDefaults.NUMBER -> R.string.scroll_list_number
-            ScrollDefaults.PHONE -> R.string.scroll_list_phone
-            ScrollDefaults.DATETIME -> R.string.scroll_list_datetime
             ScrollDefaults.URL -> R.string.scroll_list_url
             ScrollDefaults.EMAIL -> R.string.scroll_list_email
             else -> error("no name for the scroll list $id")

@@ -5,10 +5,12 @@
 package org.fcitx.fcitx5.android
 
 import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.fcitx.fcitx5.android.core.CpuNative
 import org.fcitx.fcitx5.android.core.HostInstance
+import org.fcitx.fcitx5.android.core.HostSeam
 import org.fcitx.fcitx5.android.core.HostConfigDir
 import org.fcitx.fcitx5.android.core.KeyState
 import org.fcitx.fcitx5.android.core.NativeMatrixKernel
@@ -36,13 +38,14 @@ import org.junit.Test
 import org.junit.rules.Timeout
 import timber.log.Timber
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 class HostTest {
 
-    // without it a broken engine interaction hangs the whole run instead of failing it
+    // without it a broken engine interaction hangs the whole run instead of failing it; past engine-phrases' 30 s idle
     @get:Rule
-    val timeout: Timeout = Timeout.seconds(30)
+    val timeout: Timeout = Timeout.seconds(60)
 
     private companion object {
 
@@ -58,6 +61,9 @@ class HostTest {
         /** Stretches pinned to the test's big core. */
         val pins = AtomicInteger()
 
+        /** The Rust host's entries ([HostSeam.Rust]'s) that made one of [pins]. */
+        val seamPins: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
         fun allowed(status: File) = status.readLines().firstOrNull { it.startsWith("Cpus_allowed_list:") }?.substringAfter(':')?.trim()
 
         /** The core [pinnedToTheLastCore] pins to; null where it could not (no native library, or a core past a mask's 64 bits). */
@@ -71,7 +77,12 @@ class HostTest {
             val possible = CpuFacts.cpuList(File("/sys/devices/system/cpu/possible").readText())
                 .fold(0L) { mask, cpu -> if (cpu < Long.SIZE_BITS) mask or (1L shl cpu) else mask }
             val counting = object : Affinity {
-                override fun set(mask: Long) = native.affinitySet(mask).also { if (mask == big && it == 0L) pins.incrementAndGet() }
+                override fun set(mask: Long) = native.affinitySet(mask).also {
+                    if (mask == big && it == 0L) {
+                        pins.incrementAndGet()
+                        Thread.currentThread().stackTrace.firstOrNull { f -> f.className == HostSeam.Rust::class.java.name }?.let { seamPins += it.methodName }
+                    }
+                }
             }
             bigCore = last
             return ThisDevice.pinned(NativeMatrixKernel, BigCorePin(counting, big, possible))
@@ -199,7 +210,20 @@ class HostTest {
         Assume.assumeTrue("no native library or no core to pin to", big != null)
         fcitx.setEnabledIme(arrayOf(InputMethodCatalog.PINYIN))
         pins.set(0)
+        seamPins.clear()
+        harness.deleteAPhraseFromTheCandidateMenu(fcitxData(), seamPins)
+        // as the service tells it: the field's text at focus, then again after the sentence's commit
+        fcitx.engineContext("今天天气很好", learning = false)
         sendString("nihaoshijie")
+        awaitQuiet()
+        val sentence = fcitx.getCandidates(0, 1).firstOrNull()?.text
+        Assert.assertNotNull("a sentence for nihaoshijie", sentence)
+        // the keys decode on the big cores as 0.7.1's Kotlin engine did, not only the context and what it queues
+        Assert.assertTrue("typing alone pinned no stretch: $seamPins", "sendKey" in seamPins)
+        fcitx.select(0)
+        Assert.assertEquals(sentence, receiveFirstCommitString()?.text)
+        Assert.assertTrue("the pick pinned no stretch: $seamPins", "select" in seamPins)
+        fcitx.engineContext("今天天气很好$sentence", learning = false)
         awaitQuiet()
         fcitx.reset()
         awaitQuiet()
@@ -208,12 +232,19 @@ class HostTest {
         val process = allowed(File("/proc/self/status")).orEmpty()
         Assume.assumeTrue("the process itself is on the pinned core alone", CpuFacts.cpuList(process) != pinned)
         // the pinned mask itself, not any mask unlike the process's: Android may put a single thread in another cpuset
-        val kept = File("/proc/self/task").listFiles().orEmpty().mapNotNull { task ->
+        fun kept() = File("/proc/self/task").listFiles().orEmpty().mapNotNull { task ->
             val mask = runCatching { allowed(File(task, "status")) }.getOrNull() ?: return@mapNotNull null
             val name = runCatching { File(task, "comm").readText().trim() }.getOrDefault(task.name)
             "$name=$mask".takeIf { CpuFacts.cpuList(mask) == pinned }
         }
-        Assert.assertEquals("threads left on the pinned core $big", emptyList<String>(), kept)
+        // a slice read ahead may still be running, pinned for its stretch: one left pinned stays so past any wait
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        var left = kept()
+        while (left.isNotEmpty() && SystemClock.uptimeMillis() < deadline) {
+            delay(50)
+            left = kept()
+        }
+        Assert.assertEquals("threads left on the pinned core $big", emptyList<String>(), left)
     }
 
     /** The long press sends the letter past the BMP (Keyboard.letterKey), which fcitx must pass whole: m then 4 is mi, never ni. */
@@ -768,5 +799,39 @@ class HostTest {
         Assert.assertEquals('中'.code, receiveFirst<HostEvent.Key>()?.unicode)
         fcitx.reset()
     }
-
 }
+
+private const val PIN_PHRASE = "钉核短语"
+
+/** A phrase deleted from the candidate menu is saved on engine-phrases, made again within that pinned stretch once idled out. */
+private suspend fun TestHost.deleteAPhraseFromTheCandidateMenu(data: File, seamPins: Set<String>) {
+    val file = File(data, "pinyin/customphrase")
+    val had = file.takeIf { it.isFile }?.readBytes()
+    fun phraseThread() = File("/proc/self/task").listFiles().orEmpty().any { runCatching { File(it, "comm").readText().trim() }.getOrNull() == "engine-phrases" }
+    try {
+        file.parentFile!!.mkdirs()
+        file.writeText("zzdingh,1=$PIN_PHRASE\n")
+        fcitx.reloadEngine()
+        // reading the phrases made it, unpinned: only one made by the deletion tells
+        val deadline = SystemClock.uptimeMillis() + 40_000
+        while (phraseThread() && SystemClock.uptimeMillis() < deadline) delay(200)
+        Assert.assertFalse("engine-phrases did not idle out within 40 s", phraseThread())
+        "zzdingh".forEach { fcitx.sendKey(it); delay(50) }
+        awaitQuiet()
+        val index = fcitx.getCandidates(0, 16).map { it.text }.indexOf(PIN_PHRASE)
+        Assert.assertTrue("$PIN_PHRASE among the candidates", index >= 0)
+        val delete = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.host_offer_delete_phrase)
+        val actions = fcitx.getCandidateActions(index)
+        val action = checkNotNull(actions.firstOrNull { it.text == delete }) { "no $delete among ${actions.map { it.text }}" }
+        fcitx.triggerCandidateAction(index, action.id, PIN_PHRASE)
+        awaitQuiet()
+        Assert.assertTrue("the deletion pinned no stretch: $seamPins", "triggerCandidateAction" in seamPins)
+        Assert.assertTrue("engine-phrases made by the deletion", phraseThread())
+        fcitx.reset()
+        awaitQuiet()
+    } finally {
+        if (had != null) file.writeBytes(had) else file.delete()
+        fcitx.reloadEngine()
+    }
+}
+

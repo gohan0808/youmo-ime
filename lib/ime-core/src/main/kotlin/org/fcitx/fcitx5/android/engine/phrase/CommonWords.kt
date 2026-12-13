@@ -121,27 +121,28 @@ class CommonWords private constructor(
 
         operator fun contains(key: String) = key in byKey
 
-        // asked on every grouped-keys key: keys by length, once
-        private val keysByLength by lazy { byKey.keys.groupBy { it.length } }
+        // asked on every grouped-keys key: keys by length, once; sorted, as the hash map's order is no order
+        private val keysByLength by lazy { byKey.keys.groupBy { it.length }.mapValues { (_, keys) -> keys.sorted() } }
 
         fun keysRead(typed: PhraseKeys): List<String> = typed.lengths.flatMap { keysByLength[it].orEmpty() }.filter(typed::reads)
 
-        /** Replacements under [keys], each text once: by [Kind], then word order, then each word's own order. */
-        fun found(keys: List<String>): List<Found> = ofHits(keys.flatMap { byKey[it].orEmpty() })
+        /** Replacements under [keys], each text once: by [Kind], then word order, then each word's own order; [initials] off, none by [Kind.INITIALS]. */
+        fun found(keys: List<String>, initials: Boolean = true): List<Found> = ofHits(keys.flatMap { byKey[it].orEmpty() }, initials)
 
         /** As [found], typed in letters with any `'` at the word's syllable ends (`xi'an` 西安, not 先). */
-        fun foundTyped(typed: String): List<Found> {
+        fun foundTyped(typed: String, initials: Boolean = true): List<Found> {
             val key = typed.filter { it != SEPARATOR }
             val hits = byKey[key] ?: return emptyList()
             var at = 0
             val apart = ArrayList<Int>()
             for (c in typed) if (c == SEPARATOR) apart += at else at++
-            return ofHits(hits.filter { h -> apart.all { it == 0 || it == key.length || it in h.ends } })
+            return ofHits(hits.filter { h -> apart.all { it == 0 || it == key.length || it in h.ends } }, initials)
         }
 
-        private fun ofHits(hits: List<Hit>): List<Found> {
+        private fun ofHits(hits: List<Hit>, initials: Boolean): List<Found> {
             val byText = LinkedHashMap<String, MutableList<String>>()
-            for (h in hits.distinctBy { it.word }.sortedWith(compareBy({ it.kind }, { it.word }))) {
+            // sorted first: a word under several keys counts at its best kind, whichever key came first
+            for (h in hits.filter { initials || it.kind != Kind.INITIALS }.sortedWith(compareBy({ it.kind }, { it.word })).distinctBy { it.word }) {
                 val w = of.words[h.word]
                 for (r in w.replacements) byText.getOrPut(r) { ArrayList(1) }.add(w.text)
             }

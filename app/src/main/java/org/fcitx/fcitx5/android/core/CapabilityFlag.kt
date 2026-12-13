@@ -8,7 +8,6 @@ import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.host.Capability
-import org.fcitx.fcitx5.android.input.FieldPolicy
 import splitties.bitflags.hasFlag
 
 /**
@@ -59,7 +58,7 @@ value class CapabilityFlags constructor(val flags: ULong) {
 
         /** A field of this app's own package is Sensitive: it learns nothing, as a 无痕 field. */
         fun forField(info: EditorInfo, ownPackage: String): CapabilityFlags = fromEditorInfo(info).let {
-            val own = FieldPolicy.ownApp(info.packageName, ownPackage) &&
+            val own = info.packageName == ownPackage &&
                 !(BuildConfig.DEBUG && info.privateImeOptions == TEST_HOST_FIELD)
             if (own) CapabilityFlags(it.flags + CapabilityFlag.Sensitive) else it
         }
@@ -85,8 +84,10 @@ value class CapabilityFlags constructor(val flags: ULong) {
                     }
                     InputType.TYPE_CLASS_TEXT -> {
                         (it and InputType.TYPE_MASK_FLAGS).run {
-                            if (hasFlag(InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE) ||
-                                hasFlag(InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+                            // AUTO_COMPLETE only says the app shows its own completions; with NO_SUGGESTIONS it is
+                            // SearchView's fixed inputType, an ordinary search box, not a field asking for none
+                            if (hasFlag(InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) &&
+                                !hasFlag(InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE)
                             ) {
                                 flags += CapabilityFlag.NoSpellCheck
                             }

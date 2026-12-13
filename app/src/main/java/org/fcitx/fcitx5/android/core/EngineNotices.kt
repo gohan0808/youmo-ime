@@ -55,7 +55,20 @@ object EngineNotices {
 
     /** [failedUntilSeen], once a process: for what several places may each find; once an [id], a later one with other [args] not said. */
     fun failedOnce(@StringRes id: Int, vararg args: Any) {
-        if (saidOnce.add(id)) failedUntilSeen(id, *args)
+        if (!byPage.containsKey(id) && saidOnce.add(id)) failedUntilSeen(id, *args)
+    }
+
+    // how many changes of an id are running: two pages' at once, the first done leaves the other's still the page's to say
+    private val byPage = ConcurrentHashMap<Int, Int>()
+
+    /** While [change] runs, a [failedOnce] of [id] is the caller's to say: both would say it twice. */
+    suspend fun <T> saidByPage(@StringRes id: Int, change: suspend () -> T): T {
+        byPage.merge(id, 1) { a, b -> a + b }
+        try {
+            return change()
+        } finally {
+            byPage.computeIfPresent(id) { _, n -> if (n > 1) n - 1 else null }
+        }
     }
 
     /** [toldUntilSeen], once a process: news that may be found again and again. */
@@ -69,6 +82,9 @@ object EngineNotices {
         telling.clear()
         unseen.clear()
     }
+
+    /** [failedUntilSeen]s of [ids] still waiting for a keyboard dropped: put right before one showed (a pack imported, the engine reloaded). */
+    fun forgetUnseen(@StringRes vararg ids: Int) = ContextCompat.getMainExecutor(appContext).execute { ids.forEach { unseen.remove(it) } }
 
     fun keyboardShown() = ContextCompat.getMainExecutor(appContext).execute {
         if (unseen.isEmpty()) return@execute

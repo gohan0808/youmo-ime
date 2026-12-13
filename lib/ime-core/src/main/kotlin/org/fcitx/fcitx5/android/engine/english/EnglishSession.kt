@@ -183,7 +183,7 @@ class EnglishSession(
         is Action.Unpin -> unpin(action.index)
         is Action.Block -> block(action.index)
         Action.DropPredictions -> { unoffer(); snapshot() }
-        is Action.Ink, is Action.Stroke, is Action.Pin, is Action.Syllable, is Action.Letter, Action.LookUp, is Action.Remember, is Action.Unremember, is Action.OfferShown -> snapshot()
+        is Action.Ink, is Action.Stroke, is Action.Pin, is Action.Demote, is Action.Syllable, is Action.Letter, Action.LookUp, is Action.Remember, is Action.Unremember, is Action.OfferShown, is Action.Shown -> snapshot()
     }
 
     private fun commitRaw() = if (input.isEmpty()) snapshot(handled = false) else commit(typed(), space = false, learned = false).copy(handled = false)
@@ -575,7 +575,8 @@ class EnglishSession(
             if (id != NgramModel.NO_WORD) ids += id else if (data.id(word.replaceFirstChar(Char::lowercaseChar)) == NgramModel.NO_WORD) only += word
         }
         userIds = ids.toIntArray().apply { sort() }
-        userOnly = only
+        // sorted: user.words is a hash set, and its order would rank equal scores differently in each engine
+        userOnly = only.sorted()
     }
 
     private var scoredPrev: String? = null

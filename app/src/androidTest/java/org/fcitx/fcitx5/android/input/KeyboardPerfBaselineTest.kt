@@ -66,7 +66,7 @@ class KeyboardPerfBaselineTest {
     @get:Rule
     val timeout: Timeout = Timeout.seconds(1_800)
 
-    private lateinit var scenario: ActivityScenario<TypingHostActivity>
+    internal lateinit var scenario: ActivityScenario<TypingHostActivity>
     internal lateinit var service: FcitxInputMethodService
     internal lateinit var frames: KeyboardFrames
 
@@ -92,10 +92,15 @@ class KeyboardPerfBaselineTest {
     fun keyboardDrawingBaseline() {
         val sdk = android.os.Build.VERSION.SDK_INT
         log("device ${android.os.Build.MODEL} sdk $sdk runs $runs warm-up $warmUp")
+        // before anything connects: this process's host started from cold
+        val ready = if (only != null && "cold" in only) hostReady() else null
         selectThisInputMethod()
         if (only != null) {
-            // perfOnly=theme,shift,build,press,popup,anim,picture: those parts alone, for a short trace or an A/B
+            // perfOnly=theme,shift,build,press,popup,anim,picture,engine,cold,g12: those parts alone, for a short trace or an A/B
             launch()
+            ready?.let(::coldRows)
+            if ("engine" in only) engineRows()
+            if ("g12" in only) g12Rows()
             if ("theme" in only) switchThemes()
             if ("shift" in only) sceneCosts()
             if ("build" in only) buildEachKeyboard()
@@ -220,6 +225,7 @@ class KeyboardPerfBaselineTest {
         repeat(warmUp + runs) {
             fresh()
             record(Board.NUMBER, tapTo(number, Board.NUMBER))
+            backToLetters()
             fresh()
             record(Board.SYMBOLS, tapTo(symbols, Board.SYMBOLS))
         }
@@ -267,6 +273,20 @@ class KeyboardPerfBaselineTest {
             throw IllegalStateException("$board not shown after the tap at $key: the keyboard's frame holds $shown", it)
         }
         return sample.also { settle() }.heap(Heap.now() - heap)
+    }
+
+    // the number keyboard stays through the keyboards remade (as it does from field to field), so picking a board shows no other
+    private fun backToLetters() {
+        val back = keyAt(onKeyboard().text("返回"))
+        val down = SystemClock.uptimeMillis()
+        inject(MotionEvent.ACTION_DOWN, back, down, down)
+        inject(MotionEvent.ACTION_UP, back, down, SystemClock.uptimeMillis())
+        val until = SystemClock.uptimeMillis() + LETTERS_WAIT_MS
+        while (!onMain { shows(keyboardFrame(), Board.FULL) }) {
+            check(SystemClock.uptimeMillis() < until) { "the letters not back from the number keyboard" }
+            SystemClock.sleep(2)
+        }
+        settle()
     }
 
     /** The symbols are a window of their own, so they show as the keyboard's frame gone. */
@@ -726,6 +746,7 @@ class KeyboardPerfBaselineTest {
         const val KIB = 1024.0
         const val FAST_GAP_MS = 80L
         const val SETTLE_MS = 150L
+        const val LETTERS_WAIT_MS = 5_000L
         const val SCREENSHOT_WAIT_MS = 1_000L
         const val IDLE_LEAD_MS = 300L
         const val IDLE_AFTER_MS = 2_000L

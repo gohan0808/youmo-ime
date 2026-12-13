@@ -10,6 +10,8 @@ import org.fcitx.fcitx5.android.engine.learn.LearnRecord.BatchRow
 import org.fcitx.fcitx5.android.engine.learn.LearnRecord.Commit
 import org.fcitx.fcitx5.android.engine.learn.LearnRecord.Cut
 import org.fcitx.fcitx5.android.engine.learn.LearnRecord.DateRow
+import org.fcitx.fcitx5.android.engine.learn.LearnRecord.Demote
+import org.fcitx.fcitx5.android.engine.learn.LearnRecord.DemoteRow
 import org.fcitx.fcitx5.android.engine.learn.LearnRecord.EnAdd
 import org.fcitx.fcitx5.android.engine.learn.LearnRecord.EnCorrect
 import org.fcitx.fcitx5.android.engine.learn.LearnRecord.EnCommit
@@ -74,8 +76,9 @@ class LearnState {
     var restoredMinute = -1
 
     private val statMap = HashMap<StatKey, Stat>()
-    // statMap by code, for a code's used words: kept in step with statMap, as only this class changes it
-    private val statsByCode = HashMap<Code, HashMap<StatKey, Stat>>()
+    // statMap by code, for a code's used words: kept in step with statMap, as only this class changes it. Linked here
+    // and below, as their order reaches what sessions inject: a hash order would be the JVM's, no other engine's
+    private val statsByCode = HashMap<Code, LinkedHashMap<StatKey, Stat>>()
     val stats: Map<StatKey, Stat> get() = statMap
 
     /** The rows of what was used under [code]. */
@@ -83,8 +86,8 @@ class LearnState {
 
     // rows spelling their words in full or by 简拼, by word and by keyboard and first key
     // ([SpelledForm.filedUnder]): counts at a key with no pass over every row after each commit; kept in step with statMap
-    private val statsByWord = HashMap<Pair<String, String>, HashMap<StatKey, Stat>>()
-    private val spelledByFirst = HashMap<Pair<String, Char>, HashMap<StatKey, Stat>>()
+    private val statsByWord = HashMap<Pair<String, String>, LinkedHashMap<StatKey, Stat>>()
+    private val spelledByFirst = HashMap<Pair<String, Char>, LinkedHashMap<StatKey, Stat>>()
 
     /** Rows of [text] read [reading] under codes spelling it in full or by 简拼 ([SpelledForm]), on any keyboard. */
     fun statsOf(text: String, reading: String): Map<StatKey, Stat> = statsByWord[text to reading].orEmpty()
@@ -94,13 +97,20 @@ class LearnState {
 
     /** Words of whole commits by text, then reading: when each was used ([WordUseRow]). */
     val wordUses = HashMap<String, HashMap<String, DayCounts>>()
-    val firsts = HashMap<FirstKey, First>()
+    val firsts = LinkedHashMap<FirstKey, First>()
     val pending = HashMap<String, Pending>()
     val mine = HashMap<String, Mine>()
     val pairs = HashMap<PairKey, Counted>()
     /** Whole commits of [Phrases] by text, and the 联想 picks continued with one. */
     val phrases = HashMap<String, Counted>()
-    val pins = HashMap<Code, Words>()
+    val pins = LinkedHashMap<Code, Words>()
+
+    /** 往后排: words put past the first page under each code. */
+    val demoted = HashMap<Code, MutableSet<Words>>()
+
+    // a demotion a commit's pick lifted, by the commit's seq: its undo puts it back. Only the tail's commits can be
+    // undone and the tail is replayed at each open, so this needs no row
+    private val liftedBy = LinkedHashMap<Pair<Code, Words>, Long>()
     val bars = HashMap<Take, Counted>()
     val enWords = HashMap<String, EnWord>()
     val enPairs = HashMap<Pair<String, String>, Counted>()
@@ -147,8 +157,9 @@ class LearnState {
         companion object {
             /** From [was] to [now], a state rebuilt (a log rewritten): user words that came and went, every count anew. */
             fun between(was: LearnState, now: LearnState) = Changes().also { c ->
-                for ((text, m) in was.mine) if (now.mine[text]?.reading != m.reading) c.removed[text] = m.reading
-                for ((text, m) in now.mine) if (was.mine[text]?.reading != m.reading) c.formed[text] = m.reading
+                // by text, as the Rust engine: the order formed words get their ids in (HabitCounts.apply)
+                for ((text, m) in was.mine.entries.sortedBy { it.key }) if (now.mine[text]?.reading != m.reading) c.removed[text] = m.reading
+                for ((text, m) in now.mine.entries.sortedBy { it.key }) if (was.mine[text]?.reading != m.reading) c.formed[text] = m.reading
                 c.recount = true
                 // the imports rebuilt too: whatever keeps their places (a table's codes) recodes them
                 c.imports = true
@@ -162,7 +173,7 @@ class LearnState {
     fun takeChanges(): Changes = changes.also { changes = Changes() }
 
     /** Nothing learned: a log holding an empty snapshot, as a first start leaves it, counts as empty. */
-    fun isEmpty() = stats.isEmpty() && wordUses.isEmpty() && firsts.isEmpty() && pending.isEmpty() && mine.isEmpty() && pairs.isEmpty() && phrases.isEmpty() && pins.isEmpty() &&
+    fun isEmpty() = stats.isEmpty() && wordUses.isEmpty() && firsts.isEmpty() && pending.isEmpty() && mine.isEmpty() && pairs.isEmpty() && phrases.isEmpty() && pins.isEmpty() && demoted.isEmpty() &&
         bars.isEmpty() && enWords.isEmpty() && enPairs.isEmpty() && tableWords.isEmpty() && noPredict.isEmpty() && tableBlocks.isEmpty() &&
         imports.isEmpty() && kept.isEmpty()
 
@@ -197,6 +208,7 @@ class LearnState {
             is Commit -> return commit(record)
             is Undo -> undo(record)
             is Pin -> pin(record)
+            is Demote -> demote(record.code, Words.of(record.text, record.reading), record.on)
             is Forget, is PhraseForget -> forgotten(record)
             is NoPredict -> if (record.on) noPredict += record.prev to record.text else noPredict -= record.prev to record.text
             is TableOrderReset, is TableForget, is TableBlock -> table(record)
@@ -238,6 +250,27 @@ class LearnState {
         changes.pins = true
     }
 
+    private fun demote(code: Code, words: Words, on: Boolean) {
+        if (on) {
+            demoted.getOrPut(code) { LinkedHashSet(2) } += words
+        } else {
+            val set = demoted[code] ?: return
+            set -= words
+            if (set.isEmpty()) demoted.remove(code)
+        }
+        liftedBy.remove(code to words)
+    }
+
+    // a word picked where it was demoted is wanted there again; only a pick, not a sentence or word holding it
+    private fun lift(row: Row, seq: Long) {
+        if (row.flags and Row.PICK == 0) return
+        val set = demoted[row.code] ?: return
+        for (w in set.filter { HabitRanker.matches(row.words, it) }) {
+            demote(row.code, w, on = false)
+            liftedBy[row.code to w] = seq
+        }
+    }
+
     // a snapshot's row, or a record kept as it is
     private fun row(record: LearnRecord) {
         when (record) {
@@ -262,8 +295,13 @@ class LearnState {
             is DateRow -> dates[record.day] = record.localDay
             is BatchRow, is ImportedRow -> noteImports(imports.apply(record))
             is Cut -> Unit
-            else -> kept += record
+            else -> laterRow(record)
         }
+    }
+
+    // rows added since the first format, and a later build's, kept as they are
+    private fun laterRow(record: LearnRecord) {
+        if (record is DemoteRow) demote(record.code, Words.of(record.text, record.reading), on = true) else kept += record
     }
 
     private fun head(h: Head) {
@@ -330,6 +368,7 @@ class LearnState {
         dates.getOrPut(c.day) { c.localDay }
         val befores = LinkedHashMap<Any, Before>()
         changes.commits += c
+        for (row in c.rows) lift(row, c.seq)
         for (row in c.rows) {
             if (!keyed(row)) continue
             val key = StatKey(row.code, row.words.text, row.words.reading)
@@ -436,11 +475,11 @@ class LearnState {
 
     private fun putStat(key: StatKey, stat: Stat) {
         statMap[key] = stat
-        statsByCode.getOrPut(key.code) { HashMap() }[key] = stat
+        statsByCode.getOrPut(key.code) { LinkedHashMap() }[key] = stat
         // only rows the cross-spelling counts use: words of two+ syllables spelt in full or by 简拼
         val spelled = spelledKey(key) ?: return
-        statsByWord.getOrPut(key.text to key.reading) { HashMap(2) }[key] = stat
-        spelledByFirst.getOrPut(spelled) { HashMap() }[key] = stat
+        statsByWord.getOrPut(key.text to key.reading) { LinkedHashMap(2) }[key] = stat
+        spelledByFirst.getOrPut(spelled) { LinkedHashMap() }[key] = stat
     }
 
     private fun spelledKey(key: StatKey): Pair<String, Char>? {
@@ -450,7 +489,7 @@ class LearnState {
         return SpelledForm.filedUnder(kind, key.code.keys, key.reading)?.let { kind to it }
     }
 
-    private fun <K> HashMap<K, HashMap<StatKey, Stat>>.drop(at: K, key: StatKey) {
+    private fun <K> HashMap<K, LinkedHashMap<StatKey, Stat>>.drop(at: K, key: StatKey) {
         val of = this[at] ?: return
         of.remove(key)
         if (of.isEmpty()) remove(at)
@@ -505,6 +544,7 @@ class LearnState {
             else -> Unit
         }
         for (b in u.befores) restore(b, u.undoneSeq)
+        for ((key, _) in liftedBy.entries.filter { it.value == u.undoneSeq }) demote(key.first, key.second, on = true)
     }
 
     // a use of [w] on [day] taken back
@@ -563,7 +603,10 @@ class LearnState {
         if (record is PhraseForget) phrases.remove(record.text)
     }
 
-    /** Forgets [text] under every code and after every word; no undo restores its firsts. */
+    /**
+     * Forgets [text] under every code and after every word, and its pieces' habits of following each other in it;
+     * no undo restores its firsts.
+     */
     private fun forget(text: String) {
         changes.recount = true
         changes.forgotten += text
@@ -576,13 +619,15 @@ class LearnState {
                 firsts.remove(key)
                 continue
             }
-            val first = f.first?.takeIf { it.text != text }
-            val set = f.set.filter { it.text != text }
+            // a piece picked after the piece before it in [text] would rank the deleted word first again
+            fun gone(w: Words) = w.text == text || within(text, key.prev, w.text)
+            val first = f.first?.takeUnless(::gone)
+            val set = f.set.filterNot(::gone)
             if (first != f.first || set.size != f.set.size) firsts[key] = First(first, set, f.lastDay, FORGOTTEN)
         }
         pending.remove(text)
         dropMine(text)
-        pairs.keys.removeAll { it.prev == text || it.next == text }
+        pairs.keys.removeAll { it.prev == text || it.next == text || within(text, it.prev, it.next) }
         // not a whole phrase of the same text (PhraseForget), nor a table's remembered word: that table's to delete
         // a deleted imported word is gone
         noteImports(imports.forget(text))
@@ -685,6 +730,9 @@ class LearnState {
         }
         for ((t, c) in phrases.entries.sortedBy { it.key }) add(PhraseRow(t, c.count, c.lastDay))
         for ((code, w) in pins.entries.sortedWith(compareBy({ it.key.kind }, { it.key.keys }))) add(PinRow(code, w.text, w.reading))
+        for ((code, set) in demoted.entries.sortedWith(compareBy({ it.key.kind }, { it.key.keys }))) {
+            for (w in set.sortedWith(compareBy({ it.text }, { it.reading }))) add(DemoteRow(code, w.text, w.reading))
+        }
         for ((t, c) in bars.entries.sortedWith(compareBy({ it.key.layout }, { it.key.digits }, { it.key.syllable }))) add(BarRow(t, c.count, c.lastDay))
         for ((word, w) in enWords.entries.sortedBy { it.key }) add(EnWordRow(word, w.flags, w.uses))
         for ((k, c) in enPairs.entries.sortedWith(compareBy({ it.key.first }, { it.key.second }))) add(EnPairRow(k.first, k.second, c.count, c.lastDay))
@@ -749,5 +797,9 @@ class LearnState {
 
         /** A first's last change by a [Forget]: no undo restores it. */
         const val FORGOTTEN = -1L
+
+        /** Whether [prev] then [next], neither empty, is a stretch of [text]: two of its pieces one after the other. */
+        internal fun within(text: String, prev: String, next: String): Boolean =
+            prev.isNotEmpty() && next.isNotEmpty() && text.contains(prev + next)
     }
 }

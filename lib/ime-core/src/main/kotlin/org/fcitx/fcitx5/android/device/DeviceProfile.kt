@@ -38,6 +38,9 @@ data class DeviceProfile(
     val bigCores: Int get() = java.lang.Long.bitCount(bigMask)
     val unread: Int get() = midrs.count { it.second == null }
 
+    /** The kernel the Rust engine is told; null (the best its CPU reports) for SDOT whose trial has not passed. */
+    val rustKernel: String? get() = kernel.name.takeUnless { kernel == Kernel.SDOT && trial != SdotTrial.PASSED }
+
     /** Every possible core, what a pinned thread is put back on. */
     val possibleMask: Long get() = midrs.fold(0L) { mask, (cpu, _) -> if (cpu < Long.SIZE_BITS) mask or (1L shl cpu) else mask }
 
@@ -57,7 +60,7 @@ data class DeviceProfile(
         const val HWCAP_ASIMDDP = 1L shl 20
         const val HWCAP2_I8MM = 1L shl 13
 
-        /** What a stored [encode] says; null for anything else, which is decided anew. */
+        /** What a stored [encode] says; null for anything else (a core without `:`, a negative number), which is decided anew. */
         fun decode(text: String): DeviceProfile? = runCatching {
             val map = text.lineSequence().filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
             if (map["version"] != VERSION) return null
@@ -69,10 +72,11 @@ data class DeviceProfile(
                 complete = map.getValue("complete").toBooleanStrict(),
                 reason = LevelReason.valueOf(map.getValue("reason")),
                 midrs = map.getValue("midr").split(',').filter { it.isNotEmpty() }.map { core ->
-                    core.substringBefore(':').toInt() to core.substringAfter(':').takeIf { it.isNotEmpty() }?.toLong()
+                    val (cpu, midr) = core.split(':', limit = 2).also { require(it.size == 2) }
+                    cpu.toInt().also { require(it >= 0) } to midr.takeIf { it.isNotEmpty() }?.toLong()?.also { require(it >= 0) }
                 },
                 trial = SdotTrial.valueOf(map.getValue("trial")),
-                untested = map.getValue("untested").toInt(),
+                untested = map.getValue("untested").toInt().also { require(it >= 0) },
             )
         }.getOrNull()
 

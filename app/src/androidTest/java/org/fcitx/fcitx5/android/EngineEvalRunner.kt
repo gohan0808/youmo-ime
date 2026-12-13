@@ -76,7 +76,7 @@ class EngineEvalRunner {
         val args = InstrumentationRegistry.getArguments()
         val set = args.getString("evalSet")
         assumeTrue("pass -e evalSet <name> to run", set != null)
-        checkThisInputMethodIsNotBound()
+        unbindThisInputMethod()
         val history = args.getString("evalHistory")
         val ime = args.getString("evalIme") ?: InputMethodCatalog.PINYIN
         nine = args.getString("evalNine") == "true"
@@ -179,7 +179,7 @@ class EngineEvalRunner {
         val back = {
             BigCorePin.enabled = pinBefore
             // as ThisDevice chose it: the name it reports may match no Kernel
-            if (portable) NativeMatrixKernel.useKernel(ThisDevice.kind(ThisDevice.profile.kernel), ThisDevice.profile.trial == SdotTrial.PASSED)
+            if (portable) NativeMatrixKernel.useKernel(ThisDevice.kind(ThisDevice.profile!!.kernel), ThisDevice.profile?.trial == SdotTrial.PASSED)
         }
         try {
             BigCorePin.enabled = !unpinned

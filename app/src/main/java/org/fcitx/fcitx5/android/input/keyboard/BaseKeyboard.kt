@@ -29,8 +29,11 @@ import org.fcitx.fcitx5.android.data.theme.ThemePackFiles
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.glide.GlideLayout
 import org.fcitx.fcitx5.android.engine.handwriting.InkReading
+import org.fcitx.fcitx5.android.engine.rs.RustBackspaceHold
+import org.fcitx.fcitx5.android.engine.rs.RustBoardTouch
+import org.fcitx.fcitx5.android.engine.rs.RustKeyResolver
 import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyAppearance
-import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.GestureType
+import org.fcitx.fcitx5.android.input.keyboard.KeyGesture.GestureType
 import org.fcitx.fcitx5.android.input.keyboard.canvas.BuiltInLayouts
 import org.fcitx.fcitx5.android.input.keyboard.canvas.KeyboardCanvasView
 import org.fcitx.fcitx5.android.input.keyboard.canvas.SceneBoard
@@ -41,7 +44,6 @@ import org.fcitx.fcitx5.android.input.keyboard.canvas.SceneLayout
 import org.fcitx.fcitx5.android.input.keyboard.canvas.SceneLayouts
 import org.fcitx.fcitx5.android.input.keyboard.canvas.ScenePanels
 import org.fcitx.fcitx5.android.input.keyboard.canvas.SceneTouch
-import org.fcitx.fcitx5.android.input.keys.KeyResolver
 import org.fcitx.fcitx5.android.input.keys.KeyState
 import org.fcitx.fcitx5.android.input.learning.UndoChip
 import org.fcitx.fcitx5.android.input.popup.PopupAction
@@ -153,15 +155,6 @@ abstract class BaseKeyboard(
 
     protected open fun onAddressChanged() {}
 
-    /** The field's pad (`phone`, `datetime`) or null, for the scroll lists on every keyboard (NumberPad.fieldOf). */
-    var fieldPad: String? = null
-        set(value) {
-            if (field == value) return
-            field = value
-            canvas?.invalidateScene()
-            columns.update()
-        }
-
     /** A panel lock's state (`panel-lock`, tapped or held): the symbol panel's, and the number pad's (返回 held). */
     var locked = false
         set(value) {
@@ -189,6 +182,11 @@ abstract class BaseKeyboard(
 
     /** Whether the keys take handwriting now. */
     val writes: Boolean get() = keyWriting?.now == true
+
+    protected open fun onWritesChanged() {}
+
+    /** Told as [writes] changes. */
+    var writesChanged: (() -> Unit)? = null
 
     private var letterArea: LetterArea? = null
 
@@ -225,7 +223,10 @@ abstract class BaseKeyboard(
             deliver = { reading, piece -> inkSink?.invoke(reading, piece) },
         ).also { keyInk = it }
         val area = LetterArea(letters, writesAlso).also { letterArea = it }
-        keyWriting = KeyWriting(this, ink, area, prefs.internal.handwritingOpen, { canvas }, { keysIm }, { inPasswordField }, { tempMode })
+        keyWriting = KeyWriting(this, ink, area, prefs.internal.handwritingOpen, { canvas }, { keysIm }, { inPasswordField }, { tempMode }) {
+            onWritesChanged()
+            writesChanged?.invoke()
+        }
         return GlideInput(
             this, theme,
             enabled = { keyDrawing.getValue() == KeyDrawing.Glide && !inPasswordField && address == AddressKeys.NONE && enabled() },
@@ -233,11 +234,13 @@ abstract class BaseKeyboard(
             longPressMillis = { longPressDelay.toLong() },
             down = down,
             strokes = ::drawsStrokes,
-            stroked = { path -> StrokeShape.classify(path)?.let { onAction(KeyAction.SymAction.stroke(it)) } },
+            stroked = { path -> RustBoardTouch.strokeOf(path)?.let { onAction(KeyAction.SymAction.stroke(it)) } },
             strokeLift = { prefs.keyboard.strokeLift.getValue().dp },
             tapKey = { x, y -> sceneKeys.touch?.find(x, y)?.takeIf { it.enabled }?.let { it.key.tap(it.cell, x, y) } },
             // the keys drawn: not a scene remade for a change not drawn yet
             strokeKeys = { canvas?.shownKeys.orEmpty().filter { it.role != SHIFT_ROLE && writesAlso(it) }.map { scenePlace(it.id, it.copy == 1) } },
+            ownWays = { x, y -> swipes.ownWays(sceneKeys.touch?.find(x, y)?.key?.def) },
+            keyHolds = { swipes.holds },
             ink = ink,
             writes = { keyWriting?.now == true },
             writingArea = { x, y -> letterArea?.at(canvas, x, y) == true },
@@ -286,9 +289,7 @@ abstract class BaseKeyboard(
         override fun onPopupChangeFocus(key: KeyRef, x: Float, y: Float) = this@BaseKeyboard.onPopupChangeFocus(key, x, y)
         override fun onPopupTrigger(key: KeyRef, cancelled: Boolean) = this@BaseKeyboard.onPopupTrigger(key, cancelled)
         override fun lines(steps: Int) = this@BaseKeyboard.lines(steps)
-        override fun marksChanged() {
-            canvas?.invalidateScene()
-        }
+        override fun marksChanged() = canvas?.invalidateScene() ?: Unit
     })
 
     protected val showLangSwitchKey = prefs.keyboard.showLangSwitchKey
@@ -315,12 +316,18 @@ abstract class BaseKeyboard(
         spaceKeys.forEach { it.keyGesture.longPressFeedbackEnabled = takes }
     }
 
-    sealed interface SwipeChoice {
-        data object BuiltIn : SwipeChoice
+    sealed interface SwipeChoice : SwipeFirst {
+        data object BuiltIn : SwipeChoice {
+            override val kind get() = SwipeFirst.Kind.BuiltIn
+        }
 
-        data object None : SwipeChoice
+        data object None : SwipeChoice {
+            override val kind get() = SwipeFirst.Kind.None
+        }
 
-        data class Output(val action: KeyAction, val shown: String, val fresh: (() -> KeyAction)? = null) : SwipeChoice
+        data class Output(val action: KeyAction, val shown: String, val fresh: (() -> KeyAction)? = null) : SwipeChoice {
+            override val kind get() = SwipeFirst.Kind.Output
+        }
 
         fun typed(builtIn: KeyAction): Pair<KeyAction, KeyActionListener.Source>? = when (this) {
             BuiltIn -> builtIn to KeyActionListener.Source.Keyboard
@@ -328,7 +335,7 @@ abstract class BaseKeyboard(
             is Output -> (fresh?.invoke() ?: action) to KeyActionListener.Source.Popup
         }
 
-        fun preview(alternative: String): String = when (this) {
+        override fun preview(alternative: String): String = when (this) {
             BuiltIn -> alternative
             None -> ""
             is Output -> shown
@@ -368,7 +375,7 @@ abstract class BaseKeyboard(
     }
 
     @VisibleForTesting
-    internal fun keyResolver(): KeyResolver? = resolving.resolver()
+    internal fun keyResolver(): RustKeyResolver? = resolving.resolver()
 
     @VisibleForTesting
     internal val resolvedKeys: KeyResolving get() = resolving
@@ -595,9 +602,8 @@ abstract class BaseKeyboard(
         columns.toFront()
     }
 
-    // every keyboard's, over what its own env says: the lock and the field's pad
+    // every keyboard's, over what its own env says: the lock
     private fun sharedEnv(env: Env): Env = env.copy(
-        input = env.input.copy(fieldPad = fieldPad),
         states = if (locked) env.states + ("lock" to env.states["lock"].orEmpty() + SceneKeyState.Locked) else env.states,
     )
 
@@ -891,7 +897,7 @@ internal fun spaceLongPressTakesTouch(behavior: SpaceLongPressBehavior, voiceRea
 }
 
 // a held ⌫ stops once what was typed as it began is all deleted, decided on the host's thread
-private fun withHold(action: KeyAction, hold: BackspaceHold): KeyAction =
+private fun withHold(action: KeyAction, hold: RustBackspaceHold): KeyAction =
     if (isBackspace(action)) (action as KeyAction.SymAction).copy(hold = hold) else action
 
 private fun isBackspace(action: KeyAction) = action is KeyAction.SymAction && action.sym.sym == FcitxKeyMapping.FcitxKey_BackSpace

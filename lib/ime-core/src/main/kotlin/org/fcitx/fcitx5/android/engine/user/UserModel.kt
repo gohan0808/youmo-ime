@@ -215,7 +215,7 @@ class UserModel(
     }
 
     /** [LongCompletions.completions]. */
-    internal fun completions(graph: SyllableGraph, max: Int, importsTyped: Int = LongWords.TYPED) = longs.completions(graph, max, importsTyped)
+    fun completions(graph: SyllableGraph, max: Int, importsTyped: Int = LongWords.TYPED) = longs.completions(graph, max, importsTyped)
 
     internal fun entryIds(): Map<Entry, Int> = ids
 
@@ -711,7 +711,8 @@ class UserModel(
             !predictionsOff("", whole) && blockedEntries.none { it.text in whole } && !held.gate.holds(whole)
         }
 
-    fun ownWords(): List<Pair<Entry, Float>> = owned.mapNotNull { id -> entries[id]?.takeIf { it !in blockedEntries }?.let { it to counts[key(NO_WORD, id)] } }
+    // by id, not the hash set's order: the settings list ties on it, and the Rust engine lists the same
+    fun ownWords(): List<Pair<Entry, Float>> = owned.sorted().mapNotNull { id -> entries[id]?.takeIf { it !in blockedEntries }?.let { it to counts[key(NO_WORD, id)] } }
 
     /** The texts of the user's dictionaries, packs and added words, blocked ones too, for the other input methods (they check blocks as they offer). */
     fun listedTexts(): List<String> {

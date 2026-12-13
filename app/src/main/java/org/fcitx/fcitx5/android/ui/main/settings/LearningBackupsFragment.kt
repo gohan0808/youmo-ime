@@ -19,6 +19,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.engineMissing
 import org.fcitx.fcitx5.android.engine.learn.backup.BackupInfo
 import org.fcitx.fcitx5.android.engine.learn.backup.LearnBackup
 import org.fcitx.fcitx5.android.engine.learn.control.BackupOp
@@ -42,6 +43,9 @@ class LearningBackupsFragment : PaddingPreferenceFragment() {
     private lateinit var saveLauncher: ActivityResultLauncher<String>
 
     private lateinit var revert: Preference
+
+    // when what 退回恢复前 goes back to was made, as the page last read it
+    private var revertTime: Long? = null
     private lateinit var kept: PreferenceCategory
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,7 +71,7 @@ class LearningBackupsFragment : PaddingPreferenceFragment() {
             isIconSpaceReserved = false
             isEnabled = false
             setOnPreferenceClickListener {
-                restore.confirm(R.string.learning_revert, getString(R.string.learning_revert_confirm)) {
+                restore.confirm(R.string.learning_revert, revertQuestion(ctx, revertTime)) {
                     restore.run(BackupOp.Revert) { ctx.toast(R.string.learning_reverted) }
                 }
                 true
@@ -91,11 +95,23 @@ class LearningBackupsFragment : PaddingPreferenceFragment() {
         refresh()
     }
 
+    private fun saidWhyNot() {
+        val why = engineMissing(context ?: return) ?: return
+        kept.removeAll()
+        kept.addPreference(Preference(requireContext()).apply {
+            setTitle(why)
+            isIconSpaceReserved = false
+            isSelectable = false
+            isSingleLineTitle = false
+        })
+    }
+
     private fun refresh() {
         lifecycleScope.launch {
-            // not readable yet (locked since boot): the list as it was
-            val result = restore.backups(BackupOp.Kept) ?: return@launch
+            // not readable (locked since boot, no engine or text pack): why said in the list
+            val result = restore.backups(BackupOp.Kept) ?: return@launch saidWhyNot()
             revert.isEnabled = result.canRevert
+            revertTime = result.revertTime
             kept.removeAll()
             if (result.backups.isEmpty()) {
                 kept.addPreference(Preference(requireContext()).apply {
@@ -134,6 +150,11 @@ class LearningBackupsFragment : PaddingPreferenceFragment() {
     private fun saveTo(uri: Uri) = restore.saveCopy(uri, R.string.learning_saved)
 
     companion object : SearchablePage {
+        /** Its question says when the copy it goes back to was made, so a copy left by a restore long ago is not taken for the latest. */
+        internal fun revertQuestion(ctx: Context, made: Long?): String =
+            if (made == null || made <= 0) ctx.getString(R.string.learning_revert_confirm)
+            else ctx.getString(R.string.learning_revert_confirm_dated, formatDateTime(made))
+
         private const val RESTORE_KEY = "learning_restore"
         private const val SAVE_COPY_KEY = "learning_save_copy"
         // greyed while nothing has been restored, so search can still point at it

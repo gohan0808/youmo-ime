@@ -5,13 +5,16 @@
 package org.fcitx.fcitx5.android.data.quickphrase
 
 import org.fcitx.fcitx5.android.Uat
+import org.fcitx.fcitx5.android.engine.assertRows
 import org.fcitx.fcitx5.android.host.QuickPhraseBook
 import org.fcitx.fcitx5.android.host.QuickPhraseEntry
 import org.fcitx.fcitx5.android.host.QuickPhraseFiles
 import org.fcitx.fcitx5.android.host.QuickPhraseMine
+import org.fcitx.fcitx5.android.host.QuickPhraseStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -69,25 +72,25 @@ class QuickPhraseManagerTest {
         // a key over MAX_KEY: counted for the toast, not dropped unsaid
         val badKey = "k".repeat(QuickPhraseBook.MAX_KEY + 1) + " x\n"
         val file = QuickPhraseFiles.formatMine(listOf(gh, addr, long)) + "bad\n" + badKey
-        assertEquals(QuickPhraseManager.Imported(1, 1, 1, badKey = 1), QuickPhraseManager.import(file.toByteArray(), dir = dir))
+        assertEquals(QuickPhraseStore.Imported(1, 1, 1, badKey = 1), QuickPhraseManager.import(file.toByteArray(), dir = dir))
         assertEquals(setOf(gh, addr), QuickPhraseManager.load(dir).toSet())
-        assertEquals(QuickPhraseManager.Imported(0, 2, 1, badKey = 1), QuickPhraseManager.import(file.toByteArray(), dir = dir))
+        assertEquals(QuickPhraseStore.Imported(0, 2, 1, badKey = 1), QuickPhraseManager.import(file.toByteArray(), dir = dir))
         // only bad keys is told as such, not as "not a .mb file"
-        assertEquals(QuickPhraseManager.Imported(0, 0, 0, badKey = 1), QuickPhraseManager.import(badKey.toByteArray(), dir = dir))
+        assertEquals(QuickPhraseStore.Imported(0, 0, 0, badKey = 1), QuickPhraseManager.import(badKey.toByteArray(), dir = dir))
     }
 
     @Test
     fun anImportFillsTheListToItsLimitAndCountsTheRest() {
-        val max = QuickPhraseManager.MAX_ENTRIES
+        val max = QuickPhraseStore.MAX_ENTRIES
         val file = QuickPhraseFiles.formatMine((1..max + 3).map { QuickPhraseEntry("k$it", "c$it") })
-        assertEquals(QuickPhraseManager.Imported(max, 0, 0, overLimit = 3), QuickPhraseManager.import(file.toByteArray(), dir = dir))
+        assertEquals(QuickPhraseStore.Imported(max, 0, 0, overLimit = 3), QuickPhraseManager.import(file.toByteArray(), dir = dir))
         assertEquals(max, QuickPhraseManager.load(dir).size)
         // the file's first ones kept
         assertTrue(QuickPhraseManager.load(dir).any { it.key == "k1" })
         assertFalse(QuickPhraseManager.load(dir).any { it.key == "k${max + 1}" })
         // full: none added, the new ones counted, existing ones still duplicates
         val more = QuickPhraseFiles.formatMine(listOf(gh, QuickPhraseEntry("k1", "c1")))
-        assertEquals(QuickPhraseManager.Imported(0, 1, 0, overLimit = 1), QuickPhraseManager.import(more.toByteArray(), dir = dir))
+        assertEquals(QuickPhraseStore.Imported(0, 1, 0, overLimit = 1), QuickPhraseManager.import(more.toByteArray(), dir = dir))
         // the limit is the import's alone: one added by hand past it is kept
         assertEquals(QuickPhraseManager.Put.Saved, QuickPhraseManager.put(null, QuickPhraseEntry("byhand", "h"), dir = dir))
         assertEquals(max + 1, QuickPhraseManager.load(dir).size)
@@ -193,6 +196,18 @@ class QuickPhraseManagerTest {
         )
     }
 
+    // the Rust store takes any name: one that would break mine's folder line is refused before it, the file as it was
+    @Test
+    fun aFolderNameWithALineBreakOrTooLongIsRefused() {
+        assertTrue(QuickPhraseManager.addFolder("网址", dir = dir))
+        val before = QuickPhraseManager.loadAll(dir)
+        assertRows(listOf("a line break" to "网\n址", "too long" to "字".repeat(QuickPhraseBook.MAX_FOLDER + 1)), { it.first }) { (_, name) ->
+            assertThrows(IllegalArgumentException::class.java) { QuickPhraseManager.addFolder(name, dir = dir) }
+            assertThrows(IllegalArgumentException::class.java) { QuickPhraseManager.renameFolder("网址", name, dir = dir) }
+            assertEquals(before, QuickPhraseManager.loadAll(dir))
+        }
+    }
+
     // an undo after its folder was deleted puts it back into that folder, remade, with its time of use
     @Test
     @Uat("QU-26")
@@ -217,7 +232,7 @@ class QuickPhraseManagerTest {
     fun anImportOfBeforeOrAComputersIsConvertedIntoItsFoldersKeylessOnesCounted() {
         QuickPhraseManager.addFolder("网址", dir = dir)
         val file = "#wz百度 www.baidu.com\n地址 北京\n【目录】网址\ngh https://github.com\n"
-        assertEquals(QuickPhraseManager.Imported(3, 0, 0, keyless = 1), QuickPhraseManager.import(file.toByteArray(), dir = dir))
+        assertEquals(QuickPhraseStore.Imported(3, 0, 0, keyless = 1), QuickPhraseManager.import(file.toByteArray(), dir = dir))
         assertEquals(
             QuickPhraseMine(
                 listOf(QuickPhraseEntry("#wz", "www.baidu.com", "百度"), QuickPhraseEntry("", "北京", "地址"), gh.copy(folder = "网址")),
@@ -226,6 +241,6 @@ class QuickPhraseManagerTest {
             QuickPhraseManager.loadAll(dir),
         )
         // our own export reimported: all there already
-        assertEquals(QuickPhraseManager.Imported(0, 3, 0), QuickPhraseManager.import(QuickPhraseManager.export(dir).toByteArray(), dir = dir))
+        assertEquals(QuickPhraseStore.Imported(0, 3, 0), QuickPhraseManager.import(QuickPhraseManager.export(dir).toByteArray(), dir = dir))
     }
 }

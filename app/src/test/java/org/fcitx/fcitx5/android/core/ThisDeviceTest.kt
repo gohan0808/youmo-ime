@@ -10,6 +10,7 @@ import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.assertRows
 import org.fcitx.fcitx5.android.device.DeviceProfiles
 import org.fcitx.fcitx5.android.device.ProfileStore
+import org.fcitx.fcitx5.android.engine.rs.RustDeviceProfiles
 import org.fcitx.fcitx5.android.uat.SettingsHarness
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,11 +39,11 @@ class ThisDeviceTest {
     private class Recorded {
         val threads: MutableList<Thread> = Collections.synchronizedList(ArrayList())
         val asked = CountDownLatch(1)
-        val profiles = DeviceProfiles(Store(), "", {
+        val profiles = RustDeviceProfiles(Store(), "", {
             threads += Thread.currentThread()
             asked.countDown()
             ThisDevice.TEST_FACTS
-        }, null)
+        }, null)::get
     }
 
     @After
@@ -82,7 +83,25 @@ class ThisDeviceTest {
     @Test
     fun theKernelNamedIsTheJvmsWithoutTheLibrary() {
         ThisDevice.profiles = Recorded().profiles
+        // an earlier test's engine of this JVM would be named
+        RustEngineSetup.countPanicsAfresh()
         assertEquals("JVM", ThisDevice.kernelName)
+    }
+
+    // the about page names the kernel the engine in use runs: the Rust engine's own pick while it is that one
+    @Test
+    fun theKernelNamedIsTheRustEnginesWhileItIsInUse() {
+        ThisDevice.profiles = Recorded().profiles
+        // RustEngineSetup's hook, set once a sandbox: put back, not left as none
+        val hook = ThisDevice.rustKernel
+        try {
+            ThisDevice.rustKernel = { "MLAL" }
+            assertEquals("MLAL", ThisDevice.kernelName)
+            ThisDevice.rustKernel = { null }
+            assertEquals("JVM", ThisDevice.kernelName)
+        } finally {
+            ThisDevice.rustKernel = hook
+        }
     }
 
     @Test

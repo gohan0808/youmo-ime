@@ -28,6 +28,9 @@ import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.glide.Glide
 import org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters
 import org.fcitx.fcitx5.android.engine.pinyin.Touch
+import org.fcitx.fcitx5.android.engine.rs.RustImKeyboards
+import org.fcitx.fcitx5.android.engine.rs.RustMultiTap
+import org.fcitx.fcitx5.android.engine.rs.RustNineKeyShift
 import org.fcitx.fcitx5.android.engine.runtime.Keyboard
 import org.fcitx.fcitx5.android.input.keyboard.canvas.SceneEnvs
 import org.fcitx.fcitx5.android.input.keyboard.canvas.SceneLayout
@@ -87,27 +90,21 @@ class T9Keyboard(
 
         private fun T9State.offersSyllables() = composing && syllables.isNotEmpty()
 
-        private fun sideShown(state: T9State, english: Boolean, address: AddressKeys, fieldPad: String?) = ScrollLists.shown(
+        private fun sideShown(state: T9State, english: Boolean, address: AddressKeys) = ScrollLists.shown(
             kind = ScrollLists.NINE_SIDE,
             list = null,
             field = ScrollColumn.fieldOf(address),
-            fieldPad = fieldPad,
-            pad = null,
             ime = if (english) "english" else "pinyin",
             composing = !english && state.offersSyllables(),
         )
 
-        /**
-         * The side column as the defaults have it, for tests: the keyboard's reads the user's lists (ScrollColumns).
-         * [fieldPad]: a phone's or a date's field, back on the nine keys from its pad.
-         */
+        /** The side column as the defaults have it, for tests: the keyboard's reads the user's lists (ScrollColumns). */
         internal fun labels(
             state: T9State,
             english: Boolean = false,
             address: AddressKeys = AddressKeys.NONE,
             marks: Map<String, String> = emptyMap(),
-            fieldPad: String? = null,
-        ): List<String> = when (val shown = sideShown(state, english, address, fieldPad)) {
+        ): List<String> = when (val shown = sideShown(state, english, address)) {
             ScrollLists.Shown.Syllables -> state.syllables
             is ScrollLists.Shown.Category -> ScrollDefaults.of(shown.id).orEmpty().map { ScrollColumn.text(shown.id, it as ScrollItem.Text, english, marks) }
         }
@@ -118,8 +115,7 @@ class T9Keyboard(
             english: Boolean = false,
             address: AddressKeys = AddressKeys.NONE,
             marks: Map<String, String> = emptyMap(),
-            fieldPad: String? = null,
-        ): KeyAction = when (val shown = sideShown(state, english, address, fieldPad)) {
+        ): KeyAction = when (val shown = sideShown(state, english, address)) {
             ScrollLists.Shown.Syllables -> syllable(state, i)
             is ScrollLists.Shown.Category -> ScrollColumn.typed(shown.id, ScrollDefaults.of(shown.id).orEmpty()[i], english, marks)!!
         }
@@ -134,7 +130,7 @@ class T9Keyboard(
         internal fun resolveShuangpin(
             action: KeyAction,
             source: KeyActionListener.Source,
-            tap: MultiTap,
+            tap: RustMultiTap,
             time: Long,
             composing: Boolean,
             semicolon: Boolean,
@@ -178,7 +174,7 @@ class T9Keyboard(
         internal fun resolve(
             action: KeyAction,
             source: KeyActionListener.Source,
-            tap: MultiTap,
+            tap: RustMultiTap,
             time: Long,
             composing: Boolean = false,
             letters: NineKeyLetters = NineKeyLetters.STANDARD,
@@ -216,7 +212,7 @@ class T9Keyboard(
         internal fun resolveEnglish(
             action: KeyAction,
             source: KeyActionListener.Source,
-            tap: MultiTap,
+            tap: RustMultiTap,
             time: Long,
             composing: Boolean,
             spells: Boolean,
@@ -254,7 +250,7 @@ class T9Keyboard(
             return cycled(tap, next, keyLetters) { cased(it, if (next == null) upper else runUpper) }
         }
 
-        private fun one(tap: MultiTap, time: Long, marks: Map<String, String>): KeyAction.CommitAction {
+        private fun one(tap: RustMultiTap, time: Long, marks: Map<String, String>): KeyAction.CommitAction {
             val next = tap.press('1', ONE, time)
             if (next == null) tap.marks = marks
             val run = tap.marks
@@ -262,7 +258,7 @@ class T9Keyboard(
         }
 
         // [next] replaces what the run's last press committed ([MultiTap.typed]), not the letter before mapped anew
-        private fun cycled(tap: MultiTap, next: Char?, run: String, punctuation: Boolean = false, text: (Char) -> String): KeyAction.CommitAction {
+        private fun cycled(tap: RustMultiTap, next: Char?, run: String, punctuation: Boolean = false, text: (Char) -> String): KeyAction.CommitAction {
             val action = if (next == null) {
                 KeyAction.CommitAction(text(run[0]), punctuation = punctuation)
             } else {
@@ -281,7 +277,7 @@ class T9Keyboard(
             else -> false
         }
 
-        internal fun multiTapOf(setting: T9MultiTap) = MultiTap(setting.timeout)
+        internal fun multiTapOf(setting: T9MultiTap) = RustMultiTap(setting.timeout)
     }
 
     override fun scrollInput() = Input(ime = if (english) "english" else "pinyin", composing = !english && columnState.offersSyllables())
@@ -327,7 +323,7 @@ class T9Keyboard(
     private val multiTapPref = AppPrefs.getInstance().keyboard.t9MultiTap
 
     private fun tapOf(setting: T9MultiTap) =
-        if (english) MultiTap(setting.timeout.takeIf { it > 0 } ?: ENGLISH_TAP_MILLIS) else multiTapOf(setting)
+        if (english) RustMultiTap(setting.timeout.takeIf { it > 0 } ?: ENGLISH_TAP_MILLIS) else multiTapOf(setting)
 
     private var multiTap = tapOf(multiTapPref.getValue())
 
@@ -340,7 +336,7 @@ class T9Keyboard(
 
     var noSuggestions = false
 
-    private val shift = NineKeyShift()
+    private val shift = RustNineKeyShift()
 
     private var runUpper = false
 
@@ -426,7 +422,7 @@ class T9Keyboard(
             super.onAction(action, source)
             return
         }
-        val spells = ImKeyboards.spellsWords(
+        val spells = RustImKeyboards.spellsWords(
             predictive = englishTyping.getValue() == T9EnglishTyping.Predictive,
             suggests = EngineState.englishSuggests.value,
             password = inPasswordField,

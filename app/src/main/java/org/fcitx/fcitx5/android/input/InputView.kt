@@ -43,6 +43,8 @@ import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.data.punctuation.PunctuationStartKeys
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.engine.rs.RustFloating
+import org.fcitx.fcitx5.android.engine.rs.RustNoticePlace
 import org.fcitx.fcitx5.android.host.HostEvent
 import org.fcitx.fcitx5.android.input.bar.BarIconDrawables
 import org.fcitx.fcitx5.android.input.bar.BarIcons
@@ -62,7 +64,6 @@ import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateC
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardWindow
 import org.fcitx.fcitx5.android.input.dependency.TypedComponent
 import org.fcitx.fcitx5.android.input.floating.BoardFollowers
-import org.fcitx.fcitx5.android.input.floating.BoardMove
 import org.fcitx.fcitx5.android.input.floating.BoardMover
 import org.fcitx.fcitx5.android.input.floating.FloatingController
 import org.fcitx.fcitx5.android.input.floating.FloatingHandle
@@ -77,6 +78,7 @@ import org.fcitx.fcitx5.android.input.pet.PetHost
 import org.fcitx.fcitx5.android.input.pet.PetSpotStore
 import org.fcitx.fcitx5.android.input.keyboard.OneHanded
 import org.fcitx.fcitx5.android.input.keyboard.SplitDock
+import org.fcitx.fcitx5.android.input.preedit.CodeStripPlacement
 import org.fcitx.fcitx5.android.scene.rules.SplitKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.canvas.PackIcons
@@ -88,7 +90,6 @@ import org.fcitx.fcitx5.android.input.picker.emojiPicker
 import org.fcitx.fcitx5.android.input.picker.emoticonPicker
 import org.fcitx.fcitx5.android.input.picker.symbolPicker
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
-import org.fcitx.fcitx5.android.input.preedit.CodeStripPlacement
 import org.fcitx.fcitx5.android.input.preedit.FloatingCodeStrip
 import org.fcitx.fcitx5.android.input.preedit.PreeditComponent
 import org.fcitx.fcitx5.android.input.theme.ThemeColors
@@ -400,7 +401,7 @@ class InputView(
         val look = ThemeManager.shownLook(theme)
         customBackground.background = ThemePictureDrawable.board(look)
         val pictureHost = look.picture?.let {
-            PictureHost(look, customBackground, KeyboardArea.landscape(context))
+            PictureHost(look, customBackground, KeyboardArea.landscape(context)) { post { service.navbarPicture(theme, it) } }
         }
         // decoded off the main thread, the still picture till then; stopped as the keyboard hides
         val animated = look.picture?.takeIf { look.base == BoardBase.Picture }
@@ -419,12 +420,6 @@ class InputView(
             add(customBackground, lParams {
                 centerVertically()
                 centerHorizontally()
-            })
-            add(navbarStrip, lParams(0, 0) {
-                leftToLeft = LayoutParams.PARENT_ID
-                rightToRight = LayoutParams.PARENT_ID
-                topToBottom = bottomPaddingSpace.existingOrNewId
-                bottomOfParent()
             })
             add(barBackground, lParams(0, 0) {
                 topOfParent()
@@ -469,6 +464,13 @@ class InputView(
             add(bottomPaddingSpace, lParams {
                 leftToRight = leftPaddingSpace.existingOrNewId
                 rightToLeft = rightPaddingSpace.existingOrNewId
+                bottomOfParent()
+            })
+            // over the side paddings' corners, which reach the bottom: the theme's own bar colour goes the whole width
+            add(navbarStrip, lParams(0, 0) {
+                leftToLeft = LayoutParams.PARENT_ID
+                rightToRight = LayoutParams.PARENT_ID
+                topToBottom = bottomPaddingSpace.existingOrNewId
                 bottomOfParent()
             })
         }
@@ -545,7 +547,7 @@ class InputView(
         placeScenes(if (floating) emptySet() else SceneWindow.placement(oneHandedPlaced, floatingController.splitsBuilt))
         val placing = listOf(boardHeight, bottomPadding, sidePadding, placement?.side?.ordinal, placement?.widthDp, if (oneHandedPlaced) 1 else 0)
         if (placing == placed) return
-        boardMover.move(BoardMove.kind(slide, placed != null, placedSide, placement?.side))
+        boardMover.move(RustFloating.boardMove(slide, placed != null, placedSide, placement?.side))
         placed = placing
         placedSide = placement?.side
         windowManager.view.updateLayoutParams {
@@ -669,14 +671,13 @@ class InputView(
         }
         dockedRoom.check()
         paintNavbar()
+        // a bar shown or hidden, gestures or buttons: whether the system paints it, and so its colour, may change
+        placedScenes?.let(service::boardPlaced)
         return insets
     }
 
-    private fun paintNavbar() {
-        val navbar = if (floating) null else SceneWindow.navbar(theme, windowScenes())
-        navbarStrip.isVisible = navbar != null
-        navbar?.let(navbarStrip::setBackgroundColor)
-    }
+    private fun paintNavbar() =
+        SceneWindow.paintUnderKeys(theme, windowScenes().takeUnless { floating }, listOf(bottomPaddingSpace, leftPaddingSpace, rightPaddingSpace), navbarStrip)
 
     fun floatingRegion(out: Rect): Boolean = floatingController.region(out)
 
@@ -710,11 +711,11 @@ class InputView(
         keyboardView.getLocationInWindow(keyboardAt)
         getLocationInWindow(viewAt)
         // beside a pet standing on the board's top, which the strip there would cover
-        val (l, r) = pet?.boxAbove()?.takeIf { it.bottom > keyboardAt[1] - strip.height }?.let { CodeStripPlacement.beside(left, right, it.left, it.right) } ?: (left to right)
+        val (l, r) = pet?.boxAbove()?.takeIf { it.bottom > keyboardAt[1] - strip.height }?.let { RustNoticePlace.stripBeside(left, right, it.left, it.right) } ?: (left to right)
         val board = UndoChipPlacement.Box(l, keyboardAt[1], r, keyboardAt[1] + keyboardView.height)
         val room = UndoChipPlacement.Box(viewAt[0], viewAt[1] + (floatingPlacer?.topInset ?: 0), viewAt[0] + width, viewAt[1] + height)
         strip.maxWidth = r - l
-        val place = CodeStripPlacement.place(board, room, strip.width, strip.height)
+        val place = RustNoticePlace.strip(board, room, strip.width, strip.height)
         strip.below = place.below
         val x = (place.x - viewAt[0]).toFloat()
         val y = (place.y - viewAt[1]).toFloat()
@@ -834,7 +835,7 @@ class InputView(
         return kawaiiBar.handleInlineSuggestions(response)
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = pet?.around(ev) { super.dispatchTouchEvent(it) } ?: super.dispatchTouchEvent(ev)
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean = BoardLog.touched(this, e).let { ev -> pet?.around(ev) { super.dispatchTouchEvent(it) } ?: super.dispatchTouchEvent(ev) }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) FloatingHandoff.newTouch(parent)

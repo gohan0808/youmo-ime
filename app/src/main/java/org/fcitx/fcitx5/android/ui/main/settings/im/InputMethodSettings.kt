@@ -8,6 +8,7 @@ import android.content.Context
 import android.widget.ArrayAdapter
 import android.widget.ListView
 import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -22,12 +23,15 @@ import org.fcitx.fcitx5.android.core.HostApi
 import org.fcitx.fcitx5.android.core.InputMethodNames
 import org.fcitx.fcitx5.android.core.ShuangpinNames
 import org.fcitx.fcitx5.android.core.ThisDevice
+import org.fcitx.fcitx5.android.core.engineMissing
 import org.fcitx.fcitx5.android.data.layout.CustomKeyboards
+import org.fcitx.fcitx5.android.data.pack.PackStore
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.EnglishKeyboard
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceEnum
 import org.fcitx.fcitx5.android.data.prefs.PinyinKeyboard
+import org.fcitx.fcitx5.android.data.prefs.SettingConditions
 import org.fcitx.fcitx5.android.data.prefs.ShuangpinKeyboard
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.learn.control.LearningOp
@@ -35,6 +39,7 @@ import org.fcitx.fcitx5.android.engine.learn.control.LearningResult
 import org.fcitx.fcitx5.android.engine.pinyin.Fuzzy
 import org.fcitx.fcitx5.android.engine.pinyin.ShuangpinScheme
 import org.fcitx.fcitx5.android.engine.reading.ReadingStyle
+import org.fcitx.fcitx5.android.engine.rs.RustImKeyboards
 import org.fcitx.fcitx5.android.engine.runtime.EngineSettings
 import org.fcitx.fcitx5.android.engine.runtime.TableSettings
 import org.fcitx.fcitx5.android.engine.runtime.UserWord
@@ -48,7 +53,6 @@ import org.fcitx.fcitx5.android.input.keyboard.ImKeyboards
 import org.fcitx.fcitx5.android.input.keyboard.KeyDrawing
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardLabels
 import org.fcitx.fcitx5.android.input.keyboard.StrokeLift
-import org.fcitx.fcitx5.android.input.keyboard.SwipeSlotsCache
 import org.fcitx.fcitx5.android.input.keyboard.T9EnglishTyping
 import org.fcitx.fcitx5.android.input.keyboard.T9MultiTap
 import org.fcitx.fcitx5.android.ui.main.levelText
@@ -86,7 +90,13 @@ object InputMethodSettings {
         val read: (String) -> Boolean = { it == "True" },
         val write: (Boolean) -> String = { if (it) "True" else "False" },
         val notFor: List<String> = emptyList(),
+        val unless: Unless? = null,
     ) : Item
+
+    /** A toggle greyed and shown off, its value kept, while the schema's condition for [setting] fails; [key] (another page's) is watched for it, [why] said under it then. */
+    class Unless(val key: String, val setting: String, @StringRes val why: Int) {
+        fun holds(options: Map<String, String>) = !SettingConditions.enabledIn(setting, options)
+    }
 
     /** A stored value not among [values] shows as the one [nearest] to it. */
     class Choice(
@@ -99,6 +109,8 @@ object InputMethodSettings {
         override val notFor: List<String> = emptyList(),
         val shown: (Map<String, String>) -> Boolean = { true },
         override val via: String? = null,
+        /** Why a value cannot be picked now (told, the pick refused); null where it can. */
+        val refused: (String) -> Int? = { null },
     ) : Titled
 
     class Flags(
@@ -180,8 +192,6 @@ object InputMethodSettings {
 
     private val STROKE_SINGLES = StrokeFilter.SINGLES_RANGE.map { it.toString() }
 
-    private fun strokesDrawn() = AppPrefs.getInstance().keyboard.keyDrawing.getValue() == KeyDrawing.StrokeFilter
-
     private val READING_STYLES = mapOf(
         ReadingStyle.OFF to R.string.im_candidate_reading_off,
         ReadingStyle.PINYIN to R.string.im_candidate_reading_pinyin,
@@ -195,7 +205,7 @@ object InputMethodSettings {
     )
 
     internal fun modelLevelLabel(context: Context, value: String): String = when (val choice = ModelChoice.of(value)) {
-        ModelChoice.AUTO -> context.getString(R.string.im_model_level_auto, levelText(context, ThisDevice.profile.autoLevel))
+        ModelChoice.AUTO -> context.getString(R.string.im_model_level_auto, ThisDevice.profile?.let { levelText(context, it.autoLevel) } ?: context.getString(R.string.tier_engine_failed))
         else -> context.getString(MODEL_LEVELS.getValue(choice))
     }
 
@@ -222,7 +232,7 @@ object InputMethodSettings {
             R.string.shared_section_all, listOf(
                 AppChoice(AppPrefs.KEY_DRAWING, R.string.key_drawing, 0, KeyDrawing.entries) { AppPrefs.getInstance().keyboard.keyDrawing },
                 // 首页单字 also shows where a swipe is set to a stroke, which the filter reorders the same
-                AppChoice(AppPrefs.STROKE_LIFT, R.string.stroke_lift, R.string.stroke_lift_summary, StrokeLift.entries, shown = { strokesDrawn() },
+                AppChoice(AppPrefs.STROKE_LIFT, R.string.stroke_lift, R.string.stroke_lift_summary, StrokeLift.entries, shown = SettingConditions.shown(AppPrefs.STROKE_LIFT),
                     via = AppPrefs.KEY_DRAWING) {
                     AppPrefs.getInstance().keyboard.strokeLift
                 },
@@ -230,7 +240,7 @@ object InputMethodSettings {
                     EngineSettings.STROKE_SINGLES, R.string.stroke_singles, STROKE_SINGLES, R.string.stroke_singles_summary,
                     label = { ctx, v -> if (v == "0") ctx.getString(R.string.swipe_off) else v },
                     nearest = numbers(StrokeFilter.SINGLES_RANGE),
-                    shown = { strokesDrawn() || SwipeSlotsCache.current.strokes },
+                    shown = SettingConditions.shown(EngineSettings.STROKE_SINGLES),
                     via = AppPrefs.KEY_DRAWING,
                 ),
                 AppToggle(AppPrefs.AUTO_PAIRS, R.string.auto_pairs, 0) { AppPrefs.getInstance().keyboard.autoPairs },
@@ -273,6 +283,7 @@ object InputMethodSettings {
                 Toggle("${EngineSettings.FUZZY}/${EngineSettings.TYPOS}", text(R.string.im_typos), R.string.im_typos_summary),
                 Toggle(EngineSettings.LATIN_WORDS, text(R.string.im_latin_words), R.string.im_latin_words_summary, notFor = zhuyin),
                 Toggle(EngineSettings.CHAIZI, text(R.string.im_chaizi), R.string.im_chaizi_summary, notFor = zhuyin),
+                Toggle(EngineSettings.ABBREVIATIONS, text(R.string.im_abbreviations), R.string.im_abbreviations_summary),
                 // u and v share pinyin's nine-key 8; zhuyin keeps ㄨ and ㄩ apart
                 Flags(EngineSettings.FUZZY, R.string.im_fuzzy, R.string.im_fuzzy_none, FUZZY, notFor = mapOf(Fuzzy.V_U.name to listOf(InputMethodCatalog.T9, InputMethodCatalog.SHUANGPIN_NINE))),
             )
@@ -286,8 +297,9 @@ object InputMethodSettings {
 
     private val sharedLink = Page(SHARED_LINK, R.string.shared_input_link, R.string.shared_input_link_summary, SettingsRoute.SharedInput)
 
-    private fun nineKeysSection(items: List<Item>, keyboard: String, chosen: () -> Boolean) =
-        Section(R.string.keyboard_nine, items, shown = { chosen() }, via = keyboard)
+    /** [row]: the schema's key for the section, shown while [fact] (the keyboard draws as the nine keys, [chosen]) holds. */
+    private fun nineKeysSection(items: List<Item>, keyboard: String, row: String, fact: String, chosen: () -> Boolean) =
+        Section(R.string.keyboard_nine, items, shown = { SettingConditions.shown(row, it, mapOf(fact to chosen())) }, via = keyboard)
 
     private val multiTap = AppChoice(AppPrefs.T9_MULTI_TAP, R.string.t9_multi_tap, R.string.t9_multi_tap_summary, T9MultiTap.entries) {
         AppPrefs.getInstance().keyboard.t9MultiTap
@@ -302,7 +314,7 @@ object InputMethodSettings {
         AppChoice(AppPrefs.PINYIN_KEYBOARD, R.string.pinyin_keyboard, R.string.pinyin_keyboard_summary, PinyinKeyboard.entries, customIm = InputMethodCatalog.PINYIN) {
             AppPrefs.getInstance().keyboard.pinyinKeyboard
         },
-        nineKeysSection(NINE_KEYS, AppPrefs.PINYIN_KEYBOARD) { drawn(InputMethodCatalog.PINYIN) == ImKeyboards.Layout.PINYIN_NINE },
+        nineKeysSection(NINE_KEYS, AppPrefs.PINYIN_KEYBOARD, "pinyin_nine_keys", "pinyin_nine_drawn") { drawn(InputMethodCatalog.PINYIN) == ImKeyboards.Layout.PINYIN_NINE },
     )
 
     private fun schemeOf(options: Map<String, String>) =
@@ -321,11 +333,11 @@ object InputMethodSettings {
                 AppChoice(
                     AppPrefs.SHUANGPIN_KEYBOARD, R.string.shuangpin_keyboard, R.string.shuangpin_keyboard_summary, ShuangpinKeyboard.entries,
                     offered = { options ->
-                        val offered = ImKeyboards.choices(InputMethodCatalog.SHUANGPIN, schemeOf(options))
+                        val offered = RustImKeyboards.choices(InputMethodCatalog.SHUANGPIN, schemeOf(options))
                         ShuangpinKeyboard.entries.filter { it.keyboard in offered }
                     },
                     // 14 keys under 微软 show as 18, as the keyboard types and stores them
-                    instead = { chosen, options -> ShuangpinKeyboard.of(ImKeyboards.effective(InputMethodCatalog.SHUANGPIN, chosen.keyboard, schemeOf(options))) },
+                    instead = { chosen, options -> ShuangpinKeyboard.of(RustImKeyboards.effective(InputMethodCatalog.SHUANGPIN, chosen.keyboard, schemeOf(options))) },
                     customIm = InputMethodCatalog.SHUANGPIN,
                 ) {
                     AppPrefs.getInstance().keyboard.shuangpinKeyboard
@@ -335,6 +347,11 @@ object InputMethodSettings {
         Section(
             R.string.im_section_typing, listOf(
                 Toggle(EngineSettings.SHUANGPIN_KEYS_SHOWN, text(R.string.im_shuangpin_keys_shown), R.string.im_shuangpin_keys_shown_summary),
+                // with 简拼 two keys that make no syllable are two initials: the engine reads none mid-key then, whatever is stored
+                Toggle(
+                    EngineSettings.SHUANGPIN_UNPAIRED_SLIPS, text(R.string.im_shuangpin_unpaired_slips), R.string.im_shuangpin_unpaired_slips_summary,
+                    unless = Unless(EngineSettings.ABBREVIATIONS, EngineSettings.SHUANGPIN_UNPAIRED_SLIPS, R.string.im_shuangpin_unpaired_slips_off),
+                ),
             )
         ),
     )
@@ -387,8 +404,26 @@ object InputMethodSettings {
         ),
     )
 
+    /** Whether the text pack has 98's tables (v2 on): 98 is offered then only. A test's says. */
+    @VisibleForTesting
+    internal var wubi98Here: () -> Boolean = PackStore::hasWubi98
+
     private val wubi = table(
         listOf(
+            Choice(
+                EngineSettings.WUBI_VERSION, R.string.im_wubi_version, listOf(EngineSettings.WUBI_86, EngineSettings.WUBI_98), R.string.im_wubi_version_summary,
+                label = { c, v ->
+                    c.getString(
+                        when {
+                            v != EngineSettings.WUBI_98 -> R.string.im_wubi_version_86
+                            wubi98Here() -> R.string.im_wubi_version_98
+                            else -> R.string.im_wubi_version_98_needs_pack
+                        },
+                    )
+                },
+                nearest = { v -> if (v == EngineSettings.WUBI_98) v else EngineSettings.WUBI_86 },
+                refused = { v -> R.string.im_wubi_version_needs_pack.takeIf { v == EngineSettings.WUBI_98 && !wubi98Here() } },
+            ),
             Choice(
                 TableSettings.KEY_LABELS, R.string.im_wubi_key_labels, KeyLabels.entries.map { it.key }, R.string.im_wubi_key_labels_summary,
                 label = { c, v ->
@@ -408,7 +443,7 @@ object InputMethodSettings {
     private fun englishOnNineKeys() = drawn(InputMethodCatalog.ENGLISH) == ImKeyboards.Layout.ENGLISH_NINE
 
     // a user layout of the nine-key family reads the nine keys' settings too
-    private fun drawn(im: String) = ImKeyboards.layoutOf(im, AppPrefs.getInstance().keyboard.imKeyboards(), EngineState.shuangpinScheme)
+    private fun drawn(im: String) = RustImKeyboards.layoutOf(im, AppPrefs.getInstance().keyboard.imKeyboards(), EngineState.shuangpinScheme)
 
     private val english = listOf(
         sharedLink,
@@ -422,6 +457,8 @@ object InputMethodSettings {
                 },
             ) + NINE_KEYS,
             AppPrefs.ENGLISH_KEYBOARD,
+            "english_nine_keys",
+            "english_nine_drawn",
             ::englishOnNineKeys,
         ),
         Section(
@@ -462,6 +499,20 @@ object InputMethodSettings {
         // a retired route: no input method now, so no page
         InputMethodCatalog.HANDWRITING_RETIRED -> null
         else -> if (uniqueName.startsWith("engine-")) table else null
+    }
+
+    /** Options of other pages these [items] grey by ([Unless]): read again when the page is come back to. */
+    fun readAgain(items: List<Item>): Set<String> {
+        val keys = HashSet<String>()
+        fun walk(item: Item) {
+            when (item) {
+                is Section -> item.items.forEach(::walk)
+                is Toggle -> item.unless?.let { keys += it.key }
+                else -> Unit
+            }
+        }
+        items.forEach(::walk)
+        return keys
     }
 
     /** The host keeps what it is not given, so a page left open behind the shared one writes back nothing it read before. */
@@ -526,7 +577,7 @@ object InputMethodSettings {
         setOnPreferenceClickListener {
             confirm(context, item) {
                 // a toast before it ran said "done" whether or not the engine did it
-                act(item) { ok -> context.toast(if (ok) item.done else R.string.dict_change_failed) }
+                act(item) { ok -> context.toast(if (ok) item.done else engineMissing(context) ?: R.string.dict_change_failed) }
             }
             true
         }
@@ -573,24 +624,7 @@ object InputMethodSettings {
                     into(category)
                     item.items.forEach { add(it, category::addPreference) }
                 }
-                is Toggle -> {
-                    val slot = slotOf(item.key)
-                    into(SwitchPreferenceCompat(context).apply {
-                        // the key a search result names it by; never stored
-                        key = item.key
-                        isPersistent = false
-                        isIconSpaceReserved = false
-                        isSingleLineTitle = false
-                        title = item.title(context)
-                        summary = summaryOf(context, item.summary, item.notFor)
-                        isChecked = item.read(slot.value)
-                        setOnPreferenceChangeListener { _, value ->
-                            slot.value = item.write(value as Boolean)
-                            save()
-                            true
-                        }
-                    })
-                }
+                is Toggle -> into(toggle(context, item, slotOf(item.key), options, save))
                 is Choice -> {
                     val slot = slotOf(item.key)
                     into(ListPreference(context).apply {
@@ -609,11 +643,9 @@ object InputMethodSettings {
                         value = item.nearest(slot.value)
                         // a dialog message would replace the list of choices
                         summaryProvider = choiceSummary(context, item)
-                        setOnPreferenceChangeListener { _, value ->
-                            slot.value = value as String
+                        onPreferenceChangeListener = choiceChange(context, item, slot) {
                             save()
                             changed()
-                            true
                         }
                     })
                 }
@@ -630,6 +662,24 @@ object InputMethodSettings {
             }
         }
         items.forEach { add(it, group::addPreference) }
+    }
+
+    private fun toggle(context: Context, item: Toggle, slot: Slot, options: Map<String, String>, save: () -> Unit) = SwitchPreferenceCompat(context).apply {
+        // the key a search result names it by; never stored
+        key = item.key
+        isPersistent = false
+        isIconSpaceReserved = false
+        isSingleLineTitle = false
+        title = item.title(context)
+        val why = item.unless?.takeIf { it.holds(options) }?.why
+        isEnabled = why == null
+        summary = summaryOf(context, why ?: item.summary, item.notFor)
+        isChecked = why == null && item.read(slot.value)
+        setOnPreferenceChangeListener { _, value ->
+            slot.value = item.write(value as Boolean)
+            save()
+            true
+        }
     }
 
     private fun flagsPreference(context: Context, item: Flags, slots: List<Slot>, save: () -> Unit): Preference =
@@ -729,7 +779,7 @@ object InputMethodSettings {
                 entries = (listOf(context.getString(R.string.pinyin_keyboard_full)) + customs.entries.map { it.second }).toTypedArray()
                 entryValues = (listOf(FULL_VALUE) + customs.entries.map { it.first }).toTypedArray()
                 value = customs.chosen?.takeIf { pref.getValue().isNotEmpty() } ?: FULL_VALUE
-                isVisible = customs.entries.isNotEmpty()
+                isVisible = SettingConditions.shown(item.key, emptyMap(), mapOf("user_letter_layouts" to customs.entries.isNotEmpty()))
             }
             refresh()
             refreshers += ::refresh
@@ -749,12 +799,12 @@ object InputMethodSettings {
     private fun customEntries(context: Context, im: String, scheme: ShuangpinScheme): CustomEntries {
         val prefs = AppPrefs.getInstance().keyboard
         val chosen = prefs.imKeyboards()
-        val usable = ImKeyboards.customs(im, scheme, prefs.offeredLayouts(chosen).listed(im, chosen, CustomKeyboards.all()))
+        val usable = RustImKeyboards.customs(im, scheme, prefs.offeredLayouts(chosen).listed(im, chosen, CustomKeyboards.all()))
         val entries = usable.map { CUSTOM_VALUE + it.id to KeyboardLabels.custom(context, it) }.toMutableList()
         val id = chosen.layoutOf(im) ?: return CustomEntries(entries, null)
         if (usable.none { it.id == id }) {
             val layout = chosen.customOf(im)
-            val base = ImKeyboards.effective(im, ImKeyboard.CUSTOM, scheme, layout)
+            val base = RustImKeyboards.effective(im, ImKeyboard.CUSTOM, scheme, layout)
             val name = layout ?: CustomChoice(id, id, "", null, drawn = false)
             val instead = KeyboardLabels.builtInName(context, im, base)
             // not of this input method now (its file replaced by another of the same id): said so, not unreadable
@@ -792,6 +842,18 @@ object InputMethodSettings {
             pref.setValue(value as Boolean)
             true
         }
+    }
+
+    // one refused is told and not taken
+    private fun choiceChange(context: Context, item: Choice, slot: Slot, saved: () -> Unit) = Preference.OnPreferenceChangeListener { _, value ->
+        val refused = item.refused(value as String)
+        if (refused != null) {
+            context.toast(refused)
+        } else {
+            slot.value = value
+            saved()
+        }
+        refused == null
     }
 
     private fun choiceSummary(context: Context, item: Choice): Preference.SummaryProvider<ListPreference> {

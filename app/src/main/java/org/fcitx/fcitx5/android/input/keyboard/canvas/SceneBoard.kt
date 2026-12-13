@@ -14,12 +14,12 @@ import org.fcitx.fcitx5.android.data.theme.PackDrawGuard
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.core.EngineState
+import org.fcitx.fcitx5.android.engine.rs.RustScenes
 import org.fcitx.fcitx5.android.input.keyboard.KeyClock
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardVariants
 import org.fcitx.fcitx5.android.input.keyboard.SwipeSlotsCache
 import org.fcitx.fcitx5.android.input.keys.KeyLists
 import org.fcitx.fcitx5.android.input.keys.KeyListsCache
-import org.fcitx.fcitx5.android.input.keys.KeyResolver
 import org.fcitx.fcitx5.android.input.keys.KeyState
 import org.fcitx.fcitx5.android.input.scene.SceneMarks
 import org.fcitx.fcitx5.android.input.shortcut.SwipeSlots
@@ -29,7 +29,6 @@ import org.fcitx.fcitx5.android.scene.Scene
 import org.fcitx.fcitx5.android.scene.engine.Env
 import org.fcitx.fcitx5.android.scene.engine.KeyStyleOver
 import org.fcitx.fcitx5.android.scene.engine.MarkSettings
-import org.fcitx.fcitx5.android.scene.engine.SceneBuilder
 import org.fcitx.fcitx5.android.scene.engine.TextMeasurer
 import org.fcitx.fcitx5.android.scene.engine.Texts
 import org.fcitx.fcitx5.android.scene.engine.section
@@ -38,6 +37,7 @@ import org.fcitx.fcitx5.android.scene.keys.KeyboardVariant
 import org.fcitx.fcitx5.android.scene.look.ThemeLook
 import timber.log.Timber
 import kotlin.math.roundToInt
+import org.fcitx.fcitx5.android.engine.rs.RustKeyResolver
 import org.fcitx.fcitx5.android.scene.theme.Theme as SceneTheme
 
 /** A theme pack's layout the engine refuses in some environment draws the app's own of the same id there ([ownLayout]). */
@@ -93,9 +93,9 @@ class SceneBoard(
         val refused by lazy(LazyThreadSafetyMode.NONE) { RefusedIn(layout, env) }
         // refused here before: not made just to be refused again. The app's own asks its env after the pack's,
         // so the keyboard reads the layout drawn (BaseKeyboard.keyMarks)
-        val scene = (if (layoutsRefused.isNotEmpty() && refusedBefore(refused)) null else scene(layout, sceneTheme, using, env))
+        val scene = (if (layoutsRefused.isNotEmpty() && refusedBefore(refused)) null else scene(layout, sceneTheme, using, env, SceneThemes.packOf(of)))
             ?: ownLayout(layout)?.let { own ->
-                scene(own, sceneTheme, using, envOf(look, own, width, height, keyStyle))?.also { refusedHere(refused) }
+                scene(own, sceneTheme, using, envOf(look, own, width, height, keyStyle), SceneThemes.packOf(of))?.also { refusedHere(refused) }
             }
         return scene?.let { KeyboardCanvasView.Drawn(it, look, measurer.fonts, (of as? Theme.Pack)?.let(PackDrawGuard::key), PackIcons.of(of)) }
     }
@@ -110,13 +110,13 @@ class SceneBoard(
     private fun envOf(look: ThemeLook, layout: SceneLayout, width: Int, height: Int, keyStyle: KeyStyleOver?): Env =
         SceneTrace.section("env") { env(look, layout, width, height).copy(board = layout.id, base = layout.stylesOf, keyStyle = keyStyle) }
 
-    private fun scene(layout: SceneLayout, sceneTheme: SceneTheme, measurer: TextMeasurer, env: Env): Scene? {
+    private fun scene(layout: SceneLayout, sceneTheme: SceneTheme, measurer: TextMeasurer, env: Env, pack: Pair<SceneTheme, String>?): Scene? {
         // the same values make the same scene: asked again for nothing that shows, it is the last one
         scenesKept.lastOrNull { it.theme === sceneTheme && it.layout === layout && it.measurer === measurer && it.env == env }?.let { return it.scene }
         scenesMade++
         // looks worked out for the last scene are kept for the next: Shift's makes only what it changed
-        val builder = SceneBuilder(sceneTheme, env, measurer, phases = SceneTrace, cascades = SceneThemes.cascades(sceneTheme))
-        return when (val built = builder.build(layout.layout, layout.fragments)) {
+        val built = SceneTrace.section("build") { RustScenes.build(sceneTheme, layout.layout, layout.fragments, env, measurer, pack) }
+        return when (built) {
             is Parsed.Ok -> built.value.also {
                 scenesKept.addLast(Made(sceneTheme, layout, measurer, env, it))
                 if (scenesKept.size > KEPT_SCENES) scenesKept.removeFirst()
@@ -206,12 +206,12 @@ class SceneBoard(
         // one per layout the IME and settings ask (keyboards, pads, panels, emoji search, the side column, key
         // caps); an evicted one is remade (every key resolved anew), so room for all of them
         private const val KEPT_RESOLVERS = 16
-        private val resolvers = lruMap<ResolverFor, KeyResolver>(KEPT_RESOLVERS)
+        private val resolvers = lruMap<ResolverFor, RustKeyResolver>(KEPT_RESOLVERS)
 
         @VisibleForTesting
         var measurerFor: (() -> TextMeasurer)? = null
 
-        private fun measurer(of: Theme, look: ThemeLook): AndroidTextMeasurer =
+        internal fun measurer(of: Theme, look: ThemeLook): AndroidTextMeasurer =
             measurers.getOrPut(look to (of as? Theme.Pack)?.drawn?.fonts.orEmpty()) { AndroidTextMeasurer(SceneFonts.of(of, look)) }
 
         /**
@@ -237,22 +237,22 @@ class SceneBoard(
          * not on each touch. Main thread only: the resolvers' caches are not guarded.
          */
         @MainThread
-        fun resolver(layout: SceneLayout, im: String, nineLetters: Map<Char, String>? = null, slots: SwipeSlots = SwipeSlotsCache.current): KeyResolver =
+        fun resolver(layout: SceneLayout, im: String, nineLetters: Map<Char, String>? = null, slots: SwipeSlots = SwipeSlotsCache.current): RustKeyResolver =
             resolver(layout, KeyboardVariants.of(layout.layout, im, EngineState.shuangpinScheme, nineLetters, layout.fallback), slots)
 
         @MainThread
-        fun resolver(layout: SceneLayout, variant: KeyboardVariant, slots: SwipeSlots = SwipeSlotsCache.current): KeyResolver {
+        fun resolver(layout: SceneLayout, variant: KeyboardVariant, slots: SwipeSlots = SwipeSlotsCache.current): RustKeyResolver {
             val lists = KeyListsCache.user.current
             val of = ResolverFor(layout, variant, KeyListsCache.user.version, lists, slots)
             return resolvers.getOrPut(of) {
-                KeyResolver(of.variant, of.lists, of.slots, layout.nodes, KeyClock)
+                RustKeyResolver(of.variant, of.lists, of.slots, layout.nodes, KeyClock)
             }
         }
 
         fun marks(layout: SceneLayout, charShortcuts: Boolean, im: String, state: KeyState, nineLetters: Map<Char, String>? = null): MarkSettings =
             marks(resolver(layout, im, nineLetters), charShortcuts, state)
 
-        fun marks(resolver: KeyResolver, charShortcuts: Boolean, state: KeyState): MarkSettings {
+        fun marks(resolver: RustKeyResolver, charShortcuts: Boolean, state: KeyState): MarkSettings {
             val marks = resolver.marks(state)
             if (marks.charShortcuts == charShortcuts) return marks
             marksCopied?.takeIf { it.first === marks }?.let { return it.second }

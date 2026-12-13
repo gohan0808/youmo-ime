@@ -25,9 +25,15 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.pinyin.NineKeyLetters
 import org.fcitx.fcitx5.android.engine.pinyin.ShuangpinScheme
+import org.fcitx.fcitx5.android.engine.rs.RustSceneTyping
 import org.fcitx.fcitx5.android.engine.runtime.Keyboard
 import org.fcitx.fcitx5.android.host.HostEvent
 import org.fcitx.fcitx5.android.data.InputFeedbacks
+import org.fcitx.fcitx5.android.engine.rs.RustFieldPad
+import org.fcitx.fcitx5.android.engine.rs.RustFieldTrack
+import org.fcitx.fcitx5.android.engine.rs.RustImKeyboards
+import org.fcitx.fcitx5.android.engine.rs.RustKeyRules
+import org.fcitx.fcitx5.android.engine.rs.RustLettersLayout
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.broadcast.PunctuationComponent
@@ -44,7 +50,6 @@ import org.fcitx.fcitx5.android.input.popup.PopupAction
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
 import org.fcitx.fcitx5.android.input.preedit.PreeditComponent
-import org.fcitx.fcitx5.android.input.scene.SceneTyping
 import org.fcitx.fcitx5.android.input.wm.EssentialWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
@@ -128,6 +133,10 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     fun backspaceOnTop(): Boolean = keyboards[currentKeyboardName]?.backspaceOnTop == true
 
     fun writes(): Boolean = keyboards[currentKeyboardName]?.writes == true
+
+    /** Told as [writes] may have changed: the keyboard shown took handwriting or stopped, or another is shown. */
+    var writesChanged: (() -> Unit)? = null
+
     private var lastSymbolType: String by AppPrefs.getInstance().internal.lastSymbolLayout
 
     private val service by manager.inputMethodService()
@@ -167,8 +176,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         }
     }
 
-    // a user's layout is remade where its file has a new stamp, the older stamp's dropped; another name of
-    // the same stamp (a number board's other pads) kept
+    // a user's layout is remade where its file has a new stamp, the older stamp's dropped
     private val currentKeyboard: BaseKeyboard?
         get() {
             val name = currentKeyboardName
@@ -247,19 +255,20 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
             keyboardView.removeView(it)
             it.keyActionListener = null
             it.popupActionListener = null
+            it.writesChanged = null
         }
     }
 
     private fun attachLayout(target: String) {
         currentKeyboardName = target
         currentKeyboard?.let {
+            it.writesChanged = { writesChanged?.invoke() }
             it.keyActionListener = keyActionListener
             it.popupActionListener = popupActionListener
             it.say = { message, undo -> service.say(message, undo) }
             it.inPasswordField = service.inPasswordField
             (it as? T9Keyboard)?.noSuggestions = noSuggestions
             it.address = address
-            it.fieldPad = fieldPad
             (it as? NumberKeyboard)?.locked = sticky.locked
             it.inMultiLineField = multiLine
             it.imTyping = composing && !tempMode
@@ -276,6 +285,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
                 it.onPunctuationUpdate(punctuation.mapping)
             }
         }
+        writesChanged?.invoke()
     }
 
     private var stripOwned = false
@@ -317,7 +327,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
 
     private var lettersLayout = newLettersLayout()
 
-    private fun newLettersLayout() = LettersLayout(makers.keys, TextKeyboard.Name, PickerWindow.Key.Symbol.name)
+    private fun newLettersLayout() = RustLettersLayout(makers.keys, TextKeyboard.Name, PickerWindow.Key.Symbol.name)
 
     fun remakeKeyboards() {
         if (!::keyboardView.isInitialized) return
@@ -332,7 +342,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         if (windowManager.isAttached(this)) notifyBarLayoutChanged()
     }
 
-    private val padSwitch = FieldPad()
+    private val padSwitch = RustFieldPad()
 
     private val sticky get() = service.sticky
 
@@ -374,13 +384,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
 
     private var address = AddressKeys.NONE
 
-    /** NumberPad.fieldOf's, which every keyboard's scroll lists read. */
-    private var fieldPad: String? = null
     private var multiLine = false
 
     private var noSuggestions = false
 
-    private val fieldTrack = FieldTrack()
+    private val fieldTrack = RustFieldTrack()
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags) {
         standingInFor = null
@@ -398,13 +406,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         val kept = sticky.fieldStarted(traits.isPlainText, traits.number, info.fieldIdentity(), identical, service.restartingInput)
         if (kept) Timber.d("number keyboard kept: %s", was) else if (sticky.mode != was) Timber.d("number keyboard let go: %s", was)
         syncLock()
-        address = AddressKeys.of(traits)
-        fieldPad = NumberPad.fieldOf(traits)
+        address = RustKeyRules.addressKeys(traits)
         multiLine = traits.showsLines
-        typingField = SceneTyping.field(traits, service.inPasswordField)
+        typingField = RustSceneTyping.field(traits, service.inPasswordField)
         typingChanged()
         currentKeyboard?.address = address
-        currentKeyboard?.fieldPad = fieldPad
         currentKeyboard?.inMultiLineField = multiLine
         padSwitch.field = NumberPad.of(traits.number)
         padSwitch.numbers = keyboardPrefs.drawnPanelLayout(PanelLayouts.Panel.NUMBER)
@@ -440,7 +446,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private var typingField: String? = null
 
     private fun typingChanged() {
-        val scenes = SceneTyping.scenes(typingIm, typingField)
+        val scenes = RustSceneTyping.scenes(typingIm, typingField)
         SceneEnvs.typing = scenes
     }
 
@@ -524,7 +530,7 @@ internal fun keyboardMakers(contextOf: () -> Context, themeOf: () -> Theme): Map
         ZhuyinKeyboard.NameNine to { _: String? -> ZhuyinKeyboard(contextOf(), themeOf(), nine = true) },
         ZhuyinKeyboard.NameFull to { _: String? -> ZhuyinKeyboard(contextOf(), themeOf(), nine = false) },
         StrokeKeyboard.Name to { _: String? -> StrokeKeyboard(contextOf(), themeOf()) },
-        *NumberPad.entries.map { pad -> pad.layout to { c: String? -> NumberKeyboard(contextOf(), themeOf(), pad, c) } }.toTypedArray(),
+        NumberKeyboard.Name to { c: String? -> NumberKeyboard(contextOf(), themeOf(), c) },
     )
 }
 
@@ -533,7 +539,7 @@ internal fun lettersOf(
     chosen: ImKeyboards.Chosen = ImKeyboards.Chosen(),
     scheme: ShuangpinScheme = ShuangpinScheme.XIAOHE,
     password: Boolean = false,
-): String = ImKeyboards.shown(ime, chosen, scheme, password).let { KeyboardNames.of(nameOf(it.layout, scheme), it.custom) }
+): String = RustImKeyboards.shown(ime, chosen, scheme, password).let { KeyboardNames.of(nameOf(it.layout, scheme), it.custom) }
 
 internal fun nameOf(layout: ImKeyboards.Layout, scheme: ShuangpinScheme = ShuangpinScheme.XIAOHE): String = when (layout) {
     ImKeyboards.Layout.TEXT -> TextKeyboard.Name

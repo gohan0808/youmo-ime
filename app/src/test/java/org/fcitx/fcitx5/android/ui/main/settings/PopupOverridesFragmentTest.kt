@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import androidx.navigation.fragment.findNavController
+import androidx.preference.PreferenceManager
 import com.google.android.material.button.MaterialButton
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
@@ -35,7 +36,6 @@ import org.fcitx.fcitx5.android.input.keys.UserList
 import org.fcitx.fcitx5.android.scene.keys.KeyId
 import org.fcitx.fcitx5.android.scene.keys.ScrollDefaults
 import org.fcitx.fcitx5.android.scene.keys.ScrollItem
-import org.fcitx.fcitx5.android.input.keyboard.KeyDrawing
 import org.fcitx.fcitx5.android.input.keyboard.KeyMarkPosition
 import org.fcitx.fcitx5.android.input.shortcut.KeyCommand
 import org.fcitx.fcitx5.android.input.shortcut.KeyShortcutPages
@@ -49,6 +49,7 @@ import org.fcitx.fcitx5.android.input.shortcut.SwipeSlots
 import org.fcitx.fcitx5.android.scene.MarkFate
 import org.fcitx.fcitx5.android.uat.PrefsRule
 import org.fcitx.fcitx5.android.uat.SettingsHarness
+import org.fcitx.fcitx5.android.uat.withoutLibrary
 import org.fcitx.fcitx5.android.ui.main.MainActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -312,62 +313,6 @@ class PopupOverridesFragmentTest {
             undo()
             assertEquals(SwipeSlots.Default, slots())
         }
-
-        // a short swipe then a stroke types pinyin, so the stroke is not reached; not for other settings or keys
-        @Test
-        @Uat("ST-120")
-        fun aStrokeSetWhileStrokesAreDrawnSaysItIsNotReachedWhileTyping() {
-            val drawing = AppPrefs.getInstance().keyboard.keyDrawing
-            val pie = SwipeSlot.Command(KeyCommand.StrokePie)
-            class Row(val why: String, val drawn: KeyDrawing, val tab: Int, val slotKey: String, val label: String, val slot: SwipeSlot, val says: Boolean)
-            assertRows(
-                listOf(
-                    Row("笔画筛选, a stroke on q: said", KeyDrawing.StrokeFilter, R.string.shortcut_page_full, "full/q", "q", pie, true),
-                    Row("笔画筛选, a stroke on 九键's 3, a letter key: said", KeyDrawing.StrokeFilter, R.string.shortcut_page_nine, "t9/3", "3", pie, true),
-                    Row("笔画筛选, a stroke on 九键's 1: a stroke starts there too (the 3×3), said", KeyDrawing.StrokeFilter, R.string.shortcut_page_nine, "t9/1", "1", pie, true),
-                    Row("在键上划 off, a stroke: always reached, nothing to say", KeyDrawing.Off, R.string.shortcut_page_full, "full/q", "q", pie, false),
-                    Row("笔画筛选, another command: not a stroke", KeyDrawing.StrokeFilter, R.string.shortcut_page_full, "full/q", "q", SwipeSlot.Command(KeyCommand.Paste), false),
-                    Row("笔画筛选, a text", KeyDrawing.StrokeFilter, R.string.shortcut_page_full, "full/q", "q", SwipeSlot.Text("x"), false),
-                ),
-                { it.why },
-            ) { row ->
-                // each row opens the page anew and changes nothing, so rows are independent
-                prefs.set(drawing, row.drawn)
-                prefs.set(slotsPref, SwipeSlots.Default.with(row.slotKey, true, row.slot).serialize())
-                st.activity
-                st.open(SettingsRoute.PopupOverrides)
-                click(row.tab)
-                val dialog = dialogOf(row.label)
-                val said = strokeNoted(dialog)
-                dialog.dismiss()
-                st.idle()
-                assertEquals(row.says, said)
-            }
-        }
-
-        // a stroke picked through 「换」 says it, 「无」 picked after removes it
-        @Test
-        @Uat("ST-120")
-        fun aStrokePickedInTheDialogSaysItIsNotReachedWhileTyping() {
-            prefs.set(AppPrefs.getInstance().keyboard.keyDrawing, KeyDrawing.StrokeFilter)
-            prefs.set(slotsPref, SwipeSlots.Default.with("full/q", true, SwipeSlot.Command(KeyCommand.Paste)).serialize())
-            st.activity
-            st.open(SettingsRoute.PopupOverrides)
-            val dialog = dialogOf("q")
-            assertFalse("粘贴: not a stroke", strokeNoted(dialog))
-            KeyboardHarness.all(dialog.window!!.decorView).filterIsInstance<TextView>().first { it.text.toString() == st.s(R.string.shortcut_change) }.performClick()
-            st.idle()
-            pick(KeyCommand.entries.indexOf(KeyCommand.StrokePie))
-            assertTrue("笔画：撇 picked", strokeNoted(dialog))
-            KeyboardHarness.all(dialog.window!!.decorView).filterIsInstance<RadioButton>().first { it.text == st.s(R.string.slot_empty) }.performClick()
-            st.idle()
-            assertFalse("无 picked", strokeNoted(dialog))
-            dialog.dismiss()
-            st.idle()
-        }
-
-        private fun strokeNoted(dialog: AlertDialog) = KeyboardHarness.all(dialog.window!!.decorView).filterIsInstance<TextView>()
-            .any { it.visibility == View.VISIBLE && it.text.toString() == st.s(R.string.slot_stroke_drawn) }
 
         // a field auto-focusing once chose 文字 and lost a kept command on 确定; only typing chooses it
         @Test
@@ -1335,6 +1280,46 @@ class PopupOverridesFragmentTest {
             assertEquals(set, pref.getValue())
         }
 
+        // 0.5's may wait there for a start that can migrate them, which one stored here would stop
+        @Test
+        fun withoutTheLibraryNoLongPressNorSwipeIsStored() {
+            val p = AppPrefs.getInstance()
+            // a resolver made without the library is never another test's: its version is past
+            prefs.later { p.setStoredKeyLists(KeyLists.HEADER + "\nfull/z\toff"); KeyListsCache.user.current }
+            prefs.set(pref, ScrollListStore.Empty.with(ScrollDefaults.NUMBER, listOf(ScrollItem.Text("#"))).serialize())
+            prefs.set(p.internal.keyLists, KeyLists.HEADER)
+            prefs.set(p.internal.keySwipes, "")
+            prefs.setStored(AppPrefs.POPUP_OVERRIDES, "q ¿")
+            val store = PreferenceManager.getDefaultSharedPreferences(st.activity)
+            p.setStoredKeyLists(null)
+            // the switches apart, so a flip would change them; the places not stored, which an undo would
+            val k = p.keyboard
+            prefs.set(k.swipeUp, false)
+            prefs.set(k.swipeDown, true)
+            listOf(k.swipeUpPosition, k.swipeDownPosition).forEach { prefs.set(it, it.defaultValue) }
+            store.edit().remove("key_swipes").remove(k.swipeUpPosition.key).remove(k.swipeDownPosition.key).commit()
+            withoutLibrary {
+                st.open(SettingsRoute.PopupOverrides)
+                assertTrue(st.s(R.string.engine_unavailable_here) in st.texts())
+                keyCalled("q").performClick()
+                st.idle()
+                assertNull("no editor that would save nothing", ShadowDialog.getLatestDialog())
+                clickText(R.string.swipe_flip_all)
+                clickText(R.string.swipe_presets)
+                (ShadowDialog.getLatestDialog() as AlertDialog).run { listView.performItemClick(null, 1, 1) }
+                st.idle()
+                (ShadowDialog.getLatestDialog() as AlertDialog).ok()
+                assertFalse("nothing to undo", menuItem(R.string.undo).isEnabled)
+                resetAll().ok()
+                assertFalse(store().isSet(ScrollDefaults.NUMBER))
+                undo()
+                assertTrue(store().isSet(ScrollDefaults.NUMBER))
+            }
+            assertNull(p.storedKeyLists())
+            assertEquals(false to true, k.swipeUp.getValue() to k.swipeDown.getValue())
+            listOf("key_swipes", k.swipeUpPosition.key, k.swipeDownPosition.key).forEach { assertFalse(it, store.contains(it)) }
+        }
+
         // a later version's are left as they are, so the question names only what is put back
         @Test
         fun resetAllSaysOnlyWhatItPutsBack() {
@@ -1359,15 +1344,15 @@ class PopupOverridesFragmentTest {
         @Test
         fun aListEmptiedThenTypedCanBeKept() {
             open()
-            editorOf(ScrollDefaults.DATETIME).apply {
+            editorOf(ScrollDefaults.EMAIL).apply {
                 tapItem("-")
-                repeat(ScrollDefaults.of(ScrollDefaults.DATETIME)!!.size) { button(R.string.delete) }
+                repeat(ScrollDefaults.of(ScrollDefaults.EMAIL)!!.size) { button(R.string.delete) }
                 assertFalse(getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
                 field().setText("+")
                 assertTrue(getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
                 ok()
             }
-            assertEquals(listOf(ScrollItem.Text("+")), store()[ScrollDefaults.DATETIME])
+            assertEquals(listOf(ScrollItem.Text("+")), store()[ScrollDefaults.EMAIL])
         }
 
         // a fixed cell broke `.com` inside the word, showing `.co`

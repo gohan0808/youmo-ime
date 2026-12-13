@@ -19,7 +19,7 @@ def on_page(d, label):
     d.switch_im(label)
 
 
-@case("TBL-01", base="B0-五笔", mutates="learn")
+@case("TBL-01", base="B0-五笔", mutates="learn", platforms="android,ios,harmony")
 def tbl01(d):
     d.type("q")
     d.cands()
@@ -409,7 +409,23 @@ def tbl52(d):
 def stroke_keys(d, faces):
     """the 笔画 keyboard's keys by their faces (一 丨 丿 丶 乛, and 通配/分词 while typing)"""
     for f in faces:
-        d.press(f)
+        if d.platform == "android":
+            d.press(f)
+            continue
+        # 分词 and 通配 come with the board drawn once a stroke is typed, logged a moment later
+        end = time.time() + 3
+        while True:
+            try:
+                d.press(STROKE_KEYS[f])
+                break
+            except Blocked:
+                if time.time() > end:
+                    raise
+                time.sleep(0.3)
+
+
+# the 笔画 keys' names where the keyboard logs or labels keys by name
+STROKE_KEYS = {"一": "h", "丨": "s", "丿": "p", "丶": "n", "乛": "z", "分词": "split", "通配": "any"}
 
 
 @case("TBL-63", base="B0-笔画", mutates="learn", visual=True)
@@ -479,7 +495,17 @@ def tbl64(d):
     check(word(cs[0]) == "中国", f"候选 {cs[:6]}")
     d.space()
     d.expect_field("中国")
-    return f"候选 {cs[:4]}"
+    # the words let go as 笔画 is left are built again as it comes back
+    d.switch_im("拼音")
+    d.type("nihao")
+    d.space()
+    d.switch_im("笔画")
+    words_ready(d)
+    stroke_keys(d, ["丨", "乛", "一", "分词", "丨", "乛", "一"])
+    again = d.cands()
+    d.shot("kb", "换到拼音再换回：丨乛一 分词 丨乛一 的第一个候选仍是「中国」")
+    check(word(again[0]) == "中国", f"换回后的候选 {again[:6]}")
+    return f"候选 {cs[:4]}，换回后 {again[:4]}"
 
 
 @case("TBL-66", base="B0-笔画", mutates="learn", clean=True)
@@ -622,3 +648,48 @@ def tbl71(d):
     first = words(d.cands())[:4]
     check(first[0] == "是不是", f"丨乛一'一'丨乛一 的候选 {first}")
     return f"是不是的候选 {first}"
+
+
+case("TBL-81", needs="manual:要文字包 v1 和 v2、一份选着 98 版的备份；在真机或手工换包跑")(lambda d: None)
+case("TBL-88", needs="manual:编码栏上按偏改读的键淡一些，要人眼看颜色；规则由 TableSlipTest、EnginesTableSlipTest 查")(lambda d: None)
+
+
+@case("TBL-89", base="B0-设置", mutates=True)
+def tbl89(d):
+    """A18: the base dictionary's words at 五笔's full codes, through its CodedIndex (merged.<im>.ymc), after
+    the table's own; rkoq's answer noted for G6's two engines"""
+    words13 = script("13-words")
+    words13.import_dict_words(d)
+    add_im(d, "五笔")
+    on_page(d, "五笔")
+    c = []
+    for _ in range(10):   # coded in the background
+        d.type("jbys")
+        time.sleep(0.4)
+        c = words(d.all_cands())
+        d.clear()
+        if "量子计算机" in c:
+            break
+        time.sleep(1.0)
+    own = [w for w in ("临阵磨枪", "电子文档", "电子计算机") if w in c]
+    merged = [w for w in ("量子计算机", "量子文化村") if w in c]
+    check(len(own) == 3 and len(merged) == 2, f"jbys {c[:8]}")
+    check(max(map(c.index, own)) < min(map(c.index, merged)), f"码表自己的词要在前：{c[:8]}")
+    d.type("rkoq")
+    time.sleep(0.6)
+    t, r = d.field_text(), words(d.candidates())
+    d.clear()
+    # a fixed answer, so the two engines' runs (G6) can differ only by failing
+    check(t == "打嘴炮", f"rkoq 框里「{t}」候选 {r[:3]}")
+    return f"jbys {c[:5]}；rkoq 框里「{t}」候选 {r[:3]}"
+
+@case("TBL-90", base="B0-笔画", mutates="learn", platforms="android,ios,harmony")
+def tbl90(d):
+    words_ready(d)
+    stroke_keys(d, ["丨", "乛", "一", "分词", "丨", "乛", "一"])
+    cs = d.cands()
+    d.space()
+    t = d.field_text()
+    check(word(cs[0]) == "中国", f"候选 {cs[:6]}")
+    check(t == "中国", f"框里「{t}」")
+    return f"候选 {cs[:4]}，框里「{t}」"

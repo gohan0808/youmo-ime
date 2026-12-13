@@ -25,7 +25,7 @@
 - **前提**：B0-英文。
 - **操作**：点 t e h，点空格（变成 the）；马上点 ⌫；再点空格；然后再打一次 t e h 空格。再打开 **输入法 → 英文 → 英文词库**，找「teh」，点它选 **恢复自动改**；回测试页清空，切到英文，打 t e h 点空格。
 - **预期**：退格后框里恢复成「teh」；最后一次打 teh 空格不再被改，框里末尾是「teh 」。英文词库的列表里有「teh」，标着不再自动改；恢复后 teh 空格又变成「the」。
-- **JVM**：`OtherInputMethodsUatTest.englishBackspaceRightAfterACorrectionUndoesItForGoodUntilRestored`（:lib:ime-eval:uatTest，真数据：打字和词库这一半）、`SettingsPagesUatTest.anEnglishWordNoLongerCorrectedIsMarkedAndCorrectedAgainOnATap`（英文词库里 teh 标着不再自动改，点它选恢复自动改，引擎被告知、标记没了）；设备上不跑。
+- **JVM**：`OtherInputMethodsUatTest.englishBackspaceRightAfterACorrectionUndoesItForGoodUntilRestored`（:lib:ime-eval:uatTest，真数据：打字和词库这一半）、`WordsPagesUatTest.anEnglishWordNoLongerCorrectedIsMarkedAndCorrectedAgainOnATap`（英文词库里 teh 标着不再自动改，点它选恢复自动改，引擎被告知、标记没了）；设备上不跑。
 
 ### EN-06 [P1] 打标点时空格移到标点后面
 - **前提**：B0-英文。
@@ -105,7 +105,7 @@
 - **前提**：B0-英文。
 - **操作**：打 t e h，点候选里原样的「teh」上屏；再打 t e h，点空格。
 - **预期**：最后一次 teh 空格不再被改，框里末尾是「teh 」（有改正时点原样的词，和上屏后退格改回一样，见 EN-04、docs/other-input-methods.md）；英文词库的"不再自动改的词"里有 teh。只是打过几次、没改回过的词照样会被改，这一条由单元测试 `EnglishUserTest.aWordTypedTwiceIsCorrectedStill` 管，设备上打不出"不经改正就上屏的 teh"。
-- **JVM**：`EnglishUatTest.theWordAsTypedPickedCountsAsACorrectionTakenBack`（:lib:ime-eval:uatTest，真数据：打字和词库这一半）、`SettingsPagesUatTest.anEnglishWordNoLongerCorrectedIsMarkedAndCorrectedAgainOnATap`（英文词库里 teh 那一行写着不再自动改）；设备上不跑。
+- **JVM**：`EnglishUatTest.theWordAsTypedPickedCountsAsACorrectionTakenBack`（:lib:ime-eval:uatTest，真数据：打字和词库这一半）、`WordsPagesUatTest.anEnglishWordNoLongerCorrectedIsMarkedAndCorrectedAgainOnATap`（英文词库里 teh 那一行写着不再自动改）；设备上不跑。
 
 
 ### EN-27 [P0] 屏蔽一个英文词：不再补全、不再改成它，设置里恢复
@@ -163,3 +163,30 @@
 - **操作**：在「普通文本」框打 me@qq.com（同 EN-32），按空格，打 hi，按 **.**。
 - **预期**：框里是「me@qq.com hi. 」：空格之后是新的一串，不再算地址，句号后面照常自动加空格。
 - **JVM**：`EnglishAddressTest.theAddressEndsAtASpaceAnAtDeletedOrTheCursorMoved`（空格、删掉 `@`、光标移走、紧接着打的汉字都结束地址）；设备上照跑。
+
+### EN-36 [P1] 搜索框、带下拉补全的框里照常提示和改正
+- **前提**：B0-英文。
+- **操作**：打开输入测试台的「搜索框和自动补全」页（`search`，见 TESTBED.md），依次在「自动补全框」（AutoCompleteTextView）、「系统搜索框」（SearchView）、「appcompat 搜索框的写法」（和 appcompat SearchView 一样的 inputType）里点 t e h，看候选栏，点空格。
+- **预期**：三个框里候选栏都有「the」，空格后框里是「the 」（和普通输入框一样改正，不是「teh 」）。只有应用要求不提示的框（EN-14）不提示。
+- **JVM**：`CapabilityFlagsTest.aSearchOrCompletingFieldSuggestsOnlyAFieldAskingNoneAloneDoesNot`（`0x30001`、`0x90001` 不算不要提示，单词提示按钮照常出现；只有 NO_SUGGESTIONS 的照旧）+ `CapabilityFlagsWidgetsTest.completingAndSearchWidgetsAreOrdinaryFields`（四种控件实际给的 inputType）+ `NineKeysTapUatTest.aFieldsFlagsDecideMultiTapOrSpelling`（九键英文照常预测，不连按）；改正本身同 EN-02；设备上照跑（真控件、真引擎）。
+
+### EN-37 [P0] 鸿蒙：正在打的英文词 App 也拿得到
+- **前提**：B0-英文，鸿蒙。
+- **操作**：在 App 页的「多行」框点 o k，不按空格，看框下面的「App 收到：」；再按空格。
+- **预期**：不按空格时就是「App 收到：ok」（App 的「发送」不会少最后一个词）；按空格后框里是「ok 」。
+
+### EN-39 [P1] 鸿蒙：网页框里九键英文快打，词不散
+- **前提**：B0-英文，鸿蒙，UAT 包（`--ps uat web` 打开一个只有普通网页输入框的页）。
+- **操作**：英文键盘选 **九键**；在网页框里连着快点 4 6 6 3 空格，三遍。
+- **预期**：框里是「good good good 」：网页框删字一个一个删、每删一个报一次光标，这些不当成用户挪了光标，九键的词不会散成一个键一个字母（如「hmmD」「InnD」）。
+
+### EN-38 [P1] 鸿蒙：设置页的开关关掉再打开，存下来的是打开
+- **前提**：B0-英文，鸿蒙，**单词提示** 开着。
+- **操作**：**设置 → 英文 → 单词提示** 关掉，不离开这一页再打开；回到「多行」框点 t e h。
+- **预期**：候选栏有「the」。
+
+### EN-40 [P1] iOS：网页聊天框发送清空后，下一个词不接在上一个后面
+- **前提**：B0-英文，iOS；Safari 里打开一个发送后清空输入框的网页聊天（如 Telegram Web）。
+- **操作**：在聊天框打 ok，发送；再打 yes 和空格。
+- **预期**：框里是「yes 」：新词不接在 ok 后面（没有「okyes」，也没有接出来的词带的大写）。
+- **iOS**：手工照做；模拟器上 testEnglishWebSent 只断言打进了词。

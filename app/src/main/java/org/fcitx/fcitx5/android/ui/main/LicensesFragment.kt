@@ -24,11 +24,13 @@ class LicensesFragment : PaddingPreferenceFragment() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         val res = resources
         val ort = HandwritingBuildConfig.ORT_VERSION
+        // app/licenses/credits.json has those the iOS and HarmonyOS apps or the text pack hold: a change here is made there too
         val engineData = listOf(
             VoiceFeature.Credit(getString(R.string.engine_data_libime), "LGPL-2.1-or-later", "https://github.com/fcitx/libime"),
             VoiceFeature.Credit(getString(R.string.engine_data_fineweb), "ODC-By-1.0", "https://huggingface.co/datasets/HuggingFaceFW/fineweb-2"),
             VoiceFeature.Credit(getString(R.string.engine_data_handwriting), "Arphic Public License", "https://github.com/skishore/makemeahanzi"),
             VoiceFeature.Credit(getString(R.string.engine_data_stroke), "LGPL-3.0-only", "https://github.com/rime/rime-stroke"),
+            VoiceFeature.Credit(getString(R.string.engine_data_wubi98), "Unlicense", "https://github.com/yanhuacuo/98wubi-tables"),
             VoiceFeature.Credit(getString(R.string.engine_data_emoji), "Unicode-3.0", "https://www.unicode.org/license.txt"),
             VoiceFeature.Credit(getString(R.string.engine_data_chaizi), "CC-BY-3.0", "https://github.com/kfcd/chaizi"),
             VoiceFeature.Credit(

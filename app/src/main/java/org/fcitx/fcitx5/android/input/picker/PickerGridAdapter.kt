@@ -14,13 +14,14 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.data.RecentlyUsed
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
+import org.fcitx.fcitx5.android.engine.rs.RustPickerSections
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.OnGestureListener
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.CommitAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.HostKeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener.Source
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef
+import org.fcitx.fcitx5.android.input.keyboard.KeyGesture
 import org.fcitx.fcitx5.android.input.keyboard.canvas.SceneKeyCell
 import org.fcitx.fcitx5.android.input.popup.PopupAction
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
@@ -45,7 +46,7 @@ class PickerGridAdapter(
 
     val categories = listOf(PickerData.RecentlyUsedCategory) + rawData.map { it.first }
 
-    private var sections = PickerSections.Empty
+    private var sections = RustPickerSections.Empty
 
     /** from the next [rebuild]; null for all of them */
     var only: Int? = null
@@ -86,7 +87,7 @@ class PickerGridAdapter(
             filtered = rawData.map { (_, items) -> items.filter(policy::filter) }
             transforms.clear()
         }
-        sections = PickerSections(listOf(recentlyUsed.items(habits)) + filtered, only)
+        sections = RustPickerSections(listOf(recentlyUsed.items(habits)) + filtered, only)
         notifyDataSetChanged()
     }
 
@@ -169,13 +170,13 @@ class PickerGridAdapter(
         swipeEnabled = true
         onGestureListener = OnGestureListener { view, event ->
             when (event.type) {
-                CustomGestureView.GestureType.Down -> {
+                KeyGesture.GestureType.Down -> {
                     showPreview(view, item)
                     // never "consume" the gesture on touch down
                     false
                 }
-                CustomGestureView.GestureType.Move -> changeFocus(view.keyRef, event.x, event.y)
-                CustomGestureView.GestureType.Up -> (!event.cancelled && trigger(view.keyRef)).also {
+                KeyGesture.GestureType.Move -> changeFocus(view.keyRef, event.x, event.y)
+                KeyGesture.GestureType.Up -> (!event.cancelled && trigger(view.keyRef)).also {
                     popupActionListener.onPopupAction(PopupAction.DismissAction(view.keyRef))
                 }
             }

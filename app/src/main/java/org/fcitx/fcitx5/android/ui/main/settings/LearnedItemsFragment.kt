@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.InputMethodNames
 import org.fcitx.fcitx5.android.core.ShuangpinNames
+import org.fcitx.fcitx5.android.core.engineMissing
 import org.fcitx.fcitx5.android.engine.learn.Code
 import org.fcitx.fcitx5.android.engine.learn.Kinds
 import org.fcitx.fcitx5.android.engine.learn.control.LearningOp
@@ -27,7 +28,7 @@ import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.utils.lazyRoute
 
-/** Pins and turned-off predictions the learning record keeps; tapping one undoes it. A few dozen at most, so a preference page. */
+/** Pins, demoted words and turned-off predictions the learning record keeps; tapping one undoes it. A few dozen at most, so a preference page. */
 class LearnedItemsFragment : PaddingPreferenceFragment() {
 
     private val viewModel: MainViewModel by activityViewModels()
@@ -49,9 +50,22 @@ class LearnedItemsFragment : PaddingPreferenceFragment() {
         viewModel.setToolbarTitle(getString(title(what)))
     }
 
+    // no engine, no text pack, or locked since boot: why said on the page rather than a blank one
+    private fun saidWhyNot() {
+        val why = engineMissing(context ?: return) ?: return
+        preferenceScreen.removeAll()
+        preferenceScreen.addPreference(Preference(requireContext()).apply {
+            setTitle(why)
+            isIconSpaceReserved = false
+            isSelectable = false
+            isSingleLineTitle = false
+        })
+    }
+
     private fun load() {
         lifecycleScope.launch {
-            val listed = viewModel.fcitx.runOnReady { learning(LearningOp.ListItems(what)) } as? LearningResult.Listed ?: return@launch
+            val listed = viewModel.fcitx.runOnReady { learning(LearningOp.ListItems(what)) } as? LearningResult.Listed
+                ?: return@launch saidWhyNot()
             val ctx = requireContext()
             // as the list page names them: translated, not fcitx's own
             names = viewModel.fcitx.runOnReady { availableIme() }.associate { it.uniqueName to InputMethodNames.of(ctx, it) }
@@ -84,6 +98,7 @@ class LearnedItemsFragment : PaddingPreferenceFragment() {
         val table = code.kind.takeIf { it.startsWith(TABLE) }?.let { names[it.removePrefix(TABLE)] }
         val detail = when {
             item.blocked -> R.string.learning_table_blocked_detail
+            item.demoted -> R.string.learning_demoted_detail
             Kinds.readNoMore(code) -> R.string.learning_pinned_old_detail
             else -> R.string.learning_pinned_detail
         }
@@ -98,11 +113,14 @@ class LearnedItemsFragment : PaddingPreferenceFragment() {
                 when {
                     item.code == null -> R.string.learning_suggest_again
                     item.blocked -> R.string.unblock_word
+                    item.demoted -> R.string.learning_undemote
                     else -> R.string.learning_unpin
                 },
             ) { _, _ ->
                 lifecycleScope.launch {
-                    viewModel.fcitx.runOnReady { learning(LearningOp.RemoveItems(listOf(item))) }
+                    viewModel.fcitx.runOnReady {
+                        sayIfNotKept(R.string.learning_change_refused) { learning(LearningOp.RemoveItems(listOf(item))) }
+                    }
                     load()
                 }
             }
@@ -131,6 +149,7 @@ class LearnedItemsFragment : PaddingPreferenceFragment() {
             LearningOp.Listed.PINS -> R.string.my_words_pinned
             LearningOp.Listed.NO_PREDICT -> R.string.my_words_no_predict
             LearningOp.Listed.TABLE_BLOCKS -> R.string.my_words_table_blocked
+            LearningOp.Listed.DEMOTED -> R.string.my_words_demoted
         }
 
         /** A 双拼 pin's scheme follows (`双拼 18 键 · 自然码`): the same keys read other syllables under each scheme. */

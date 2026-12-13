@@ -34,7 +34,7 @@
 | [21-guide.md](21-guide.md) | 新装的引导（启用、选为默认、导入文字包、选中文输入法、功能介绍）、升级后的版本介绍、关于里的版本介绍 |
 | [fixtures/](fixtures/) | 测试页 `fields.html` 和导入用的词表 |
 
-大词库用例（WD-14d、14h、TBL-12c 发版时用发布包脚本跑，平时不跑；发版时手动跑的 WD-14v 也要；14i、14s 等搬到 JVM 的用 fixtures 里的 big-words.txt 或小词表，不要它）要雾凇拼音（[rime-frost](https://github.com/gaboolic/rime-frost/releases)）发布的
+大词库用例（WD-14d、14h、TBL-12c 发版时用发布包脚本跑，平时不跑；14i、14s 等搬到 JVM 的用 fixtures 里的 big-words.txt 或小词表，不要它）要雾凇拼音（[rime-frost](https://github.com/gaboolic/rime-frost/releases)）发布的
 `frost_dict_for_fcitx5.txt`，约 89 MB，不放进 fixtures：下载后用环境变量 `UAT_FROST=<路径>` 指给脚本。用例里的数
 （1914461 个词、176 行读不懂）出自 SHA-256 为 `86473190c505691c7f1ef7b87345a16b555c75fea30527f472a151b6eb1ad41f`
 的那一份（1914637 行），脚本先核对哈希，对不上记为 Blocked；换新版时连同用例里的数一起改。
@@ -229,14 +229,44 @@ adb shell su 0 am start -n io.github.sraw.youmo.debug/org.fcitx.fcitx5.android.i
 | `voice:…` | 导入了语音包的 debug 包（默认就是；`--no-voice` 时、发布包上在别处跑：发布包没有片段麦克风） | 12 语音 |
 | `voicefun:…` | 导入了增强语音包的 debug 包（`uat.py run --voice-fun`）；这时基础语音包的 `voice:` 用例在别处跑，`voice,either:` 的两种包上都跑 | VO-60、VO-61、VO-64、VO-73–VO-76（either：VO-71、VO-72、VO-77） |
 | `novoice:…` | 没导入语音包的 debug 包（`uat.py run --no-voice`）；用例中途自己导入基础语音包看变化，最后在 `finally` 里用 `drop_voice` 删掉，下一条照样没有语音包；平常带语音包的一轮里在别处跑 | ST-250、VO-34 |
-| `release:…` | 发版时手动（要上一版正式包或两个版本的包） | PR-13、PR-14、PR-35、PR-36、PR-37、PR-38、TBL-43、WD-14v、QU-20、ST-82、ST-85、TB-76、PR-71、ST-226、ST-229 |
+| `release:…` | 发版时手动（要上一版正式包或两个版本的包） | PR-13、PR-14、PR-35、PR-36、PR-37、TBL-43、QU-20、ST-82、ST-85、TB-76、ST-226、ST-229、SET-16、ST-264、LC-39、SET-17、PR-75、PR-85、PR-87 |
 | `release,scripted:…` | 发版时用发布包脚本跑（`UAT_BUILD=release` 时脚本照跑，平时不跑；要雾凇拼音，一条三四分钟） | WD-14d、WD-14h、TBL-12c |
-| `manual:…` | 真机或手工 | HK-03a、HK-03b、HK-30、HK-33、MN-13、SET-11、ST-56、ST-57、ST-58、QU-24、ST-68、ST-69、ST-70、ST-73、ST-74、TB-53、VO-37、ST-75、ST-76、ST-77、ST-78、ST-79、ST-80、ST-81、TB-46a、PR-51、ST-83、ST-84、ST-86、ST-87、ST-88、ST-89、ST-91、ST-92、ST-93、ST-94、ST-102、ST-103、KB-84、ST-111、WD-49、PR-52a、ST-116、KB-88、VO-40、PY-121a、LC-33、ST-131、ST-141、ST-189、ST-190、PY-156、ST-224、ST-246、ST-247、ST-249、TB-90、ST-252、KB-142、TB-88、TB-89、ST-25、MN-42 |
+| `manual:…` | 真机或手工 | HK-03a、HK-03b、HK-30、HK-33、MN-13、SET-11、ST-56、ST-57、ST-58、QU-24、ST-68、ST-69、ST-70、ST-73、ST-74、TB-53、VO-37、ST-75、ST-76、ST-77、ST-78、ST-79、ST-80、ST-81、TB-46a、PR-51、ST-83、ST-84、ST-86、ST-87、ST-88、ST-89、ST-91、ST-92、ST-93、ST-94、ST-102、ST-103、KB-84、ST-111、WD-49、PR-52a、ST-116、KB-88、VO-40、PY-121a、LC-33、ST-131、ST-141、ST-189、ST-190、PY-156、ST-224、ST-246、ST-247、ST-249、TB-90、ST-252、ST-262、ST-263、KB-142、TB-88、TB-89、ST-25、MN-42、TBL-81、PR-05、TB-92、PR-79、PR-81、PR-82、PR-83、PR-86、PR-89、SP-90、SP-91、SP-92、PY-183、TBL-88、PAN-44、ST-261、ST-265、ST-266、LC-40、HK-54、TB-324 |
+| `ios:…` | iOS 的 XCUITest 和单测（`ios/tools/sim-test.sh`，.md 的 **iOS** 行写是哪几个）：用 `IosDriver` 的步骤做不到的 iOS 自己的用例，`platforms="ios"` | PAN-60、PY-200、TB-110 |
 | `jvm:<测试>` | JVM 上的测试（.md 有 **JVM** 行、脚本里没有这条的，`uat.py` 自动按 jvm 算，测试名从 `@Uat` 读；`:app:testDebugUnitTest`、`:app:testDebugUnitTestAt29` 的 Robolectric，`:lib:ime-eval:uatTest` 的引擎回放，`:lib:ime-core:test`，`:lib:keyboard-scene:jvmTest`），`uat.py jvm` 记录 | T9-01、PAN-09、ST-01、MN-20 |
 
 `skip:…`／`block:…` 只留给别的原因，记"跳过"／"阻塞"。
 
-现在共 1369 条（P0 164、P1 1033、P2 172）：模拟器上跑 300 条（其中 244 条在 JVM 上也断言，设备上留作冒烟或照跑），在别处跑 1069 条（JVM 920、发版时 24、真机或手工 91、语音 25、增强语音 7、没有语音包 2）。
+### 三个平台
+
+脚本对设备只经驱动接口 `Driver` 做事（`uat.py` 的 `DRIVER_STEPS`：点键 `type`/`press`/`space`、读候选 `cands`、选词 `pick`、
+码行 `preedit`、框里的字 `field_text`/`expect_field`、`clear`、`shot`、打开测试页的框 `open_field`、`step`）。Android 的驱动是
+`Device`（adb + Dumper）；`IosDriver` 是 XCUITest 命令循环（`ios/UITests/UatLoop.swift`，命令和回答经文件 `<n>.cmd`/`<n>.out`），
+键、候选、输入框只按无障碍 id 找（`key-<键>`、`cand-<序号>`、`field`、`preedit`），每条用例前重开 App、清掉学到的词；
+`HarmonyDriver` 用 `hdc shell`：`uitest uiInput click` 点、`uitest dumpLayout` 读候选（`cand-<序号>`）、码行（`preedit`）和 App 页的框
+（`try-lines`）；键盘是一块画布，没有逐键的节点，键的位置读键盘自己写进 hilog 的 `key <id>=左,上,右,下`（画布 `keyboard` 里的像素，
+每换一次布局写一遍），每条用例前清掉 App 的数据、重开 App、点框、`ime -s` 切到我们的输入法。清数据分两步：`bm clean -d` 清 App 和键盘自己的沙箱；
+学到的词和设置在数据组里，`bm clean` 不清，由 debug 包自己清（`aa start … --ps uat reset`，`UatReset.ets`），只留文字包。release 包不认这个参数，用例记"阻塞"。
+
+iOS 上跑：`ios/tools/build.sh`，`xcrun simctl clone <一台> <名字>` 弄一台自己的模拟器，再
+`uat.py run --platform ios --sim <名字> --pack <文字包>`（不写 `--ids` 就跑标了 iOS 的全部）。`IOS_BASES` 里有的基线
+（B0、B0-九键、B0-英文、B0-五笔、B0-双拼、B0-笔画）按 App 的启动参数（`-inputMethods`、`-pinyinKeyboard`）设好；别的基线记"阻塞：基线没到"。
+
+鸿蒙上跑：`UAT=1 harmony/tools/build-hap.sh`、`hdc install -r` 装好，再 `uat.py run --platform harmony [--hdc <serial>]`。
+HAP 要是这一版带 `UAT=1` 编的 debug 包：每条用例开始时驱动用 `hdc` 叫 App 清掉学到的词和设置，别的包不认这条命令，用例记"阻塞"；这种包不要给人用。App 里没有能用的文字包时（第一条用例，或上一条删了它），驱动把 `HARMONY_TEXT_PACK`（默认 `app/build/packs/` 里最新的）放进「下载」，点「导入文字包」选它。
+鸿蒙键盘还没有的基线照 iOS 记"阻塞"，有了再在 `HARMONY_BASES` 里加（拼音换键盘的基线，如 B0-九键，在 `HARMONY_PINYIN_KEYBOARDS`，由设置页选）。
+
+用例默认只在 Android 上跑；`platforms="android,ios,harmony"` 标的也在另两个平台跑（不在这台设备的平台上的，记"在别处跑"）。
+标了的用例只能用上面那些步骤：不写 `needs=`，基线是 B0 或选了某个输入法、某种键盘的 B0-…，函数里的 `d` 只用来调
+`DRIVER_STEPS`，不交给别的函数（帮手函数可能做了接口以外的事）。`uat.py counts`（CI 跑）把不合这条的标记报成问题；
+`uat.py platforms` 列出还没标、照现在的写法就能标的用例（P0 在前），逐区扩大时从这里挑。现在标了的是 EN-02、EN-27、PY-01、PY-114、PY-137、QU-01、SP-93、T9-02、T9-70、TBL-01、TBL-90（条数在下面「现在共」那一行）。
+
+三个平台的结果合成一张表：`uat.py matrix [<run> …]`（run 名字或目录，每个平台最多一个；不写就取每个平台最新的那个），
+从各 run 的 `results.json` 读，写 `runs/<日期>-matrix-<git describe>.md`（标了不止 Android 的用例 × Android/iOS/鸿蒙，
+格子里是结果，没通过的带原因；「—」是没标这个平台，「没跑」是没有这个平台的 run 或那次 run 里没有它）和
+`dev/uat-out/<同名>/matrix.tsv`（每个用例 × 平台一行：`id platform state seen`）。run 的平台看名字：`-ios-`、`-harmony-`，其余是 Android。
+
+现在共 1639 条（P0 181、P1 1262、P2 196）：模拟器上跑 309 条（其中 250 条在 JVM 上也断言，设备上留作冒烟或照跑；11 条标了三个平台都跑），在别处跑 1330 条（JVM 943、发版时 28、真机或手工 159、语音 25、增强语音 7、没有语音包 2、鸿蒙 133、iOS 的 XCUITest 33）。
 
 （2026-11 从 redroid 搬到模拟器时 `needs=` 改了两处：原来的 `emu:` 去掉，实体键盘用例不再单独跑；`release,redroid:` 改名 `release,scripted:`，意思不变：发版时脚本跑。）
 
@@ -251,6 +281,7 @@ adb shell su 0 am start -n io.github.sraw.youmo.debug/org.fcitx.fcitx5.android.i
 键盘等不到时，先看当前输入法还是不是我们的（`pm clear` 后系统有时晚一点换成 LatinIME），是就再点一下框，
 还等不到就报阻塞，并写明当前输入法、进程在不在、前台是哪个界面。
 怀疑失败是时机问题时，加 `UAT_SLOW=1` 用原来的长停顿再跑一次对比。
+要核对每条用例都在加载好的引擎上跑，加 `UAT_G12=1`（只用于调试版）：每条用例开始前经 `RustEngineProbe` 的 `get` 看引擎没有加载失败（`failed=none`）、启动时要映射的文件都映射上了（G12），不是就记阻塞，运行记录会写上。不加就不核对。发布包由 SET-17 在开发者页看。其余 Rust 关卡见 specs/testing.md。
 要在这份用例下跑另一个检出构建的包（语音的设备用例要调试版的片段麦克风，R15 这类没有它的旧版跑不了），加 `UAT_APK_REPO=<那个检出的路径>`：装包时取它的 `app/build/outputs` 里最新的 APK，用例和脚本仍用这一份。
 测试页的本地网页服务按第一台设备取端口（5554 → 8800，5556 → 8801，……，5584 → 8815，每台各一个）；端口被占时运行器直接退出，
 停掉占用的服务或用 `UAT_HTTP_PORT=<端口>` 换一个。
@@ -283,6 +314,10 @@ uat/tools/uat.py down; uat/tools/uat.py down --port 5554   # 用完关掉
 （两个都在时系统的输入法列表有两个幽默输入法）。脚本若调 `open_host`（现在没有用例这样做），它在那一条里临时装上
 debug 包（要先有 arm64-v8a debug 包），只当宿主应用、把它自己的输入法停用，这条结束就卸掉，所以别的用例（SET-01 的向导）
 仍只看到一个幽默输入法。正式包里不认 debug 包的测试标记，宿主框对它就是别的应用的框。
+
+三个平台的同一画面并排给人看（全键盘、候选、符号、九键、九键候选，浅色和深色，新装时的主题；不比像素）：
+`uat/tools/screens.py take android|ios|harmony` 各截一遍，再 `screens.py sheet` 每个画面出一张图到 `dev/uat-out/screens/`，
+没截到的平台在图上写原因。鸿蒙的深浅色要在模拟器的设置里切（`--mode`）。
 
 ## 在 JVM 上断言的用例
 

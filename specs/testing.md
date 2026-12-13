@@ -10,15 +10,18 @@ compiled is not done.
 |---|---|---|---|
 | ime-core unit tests | `lib/ime-core/src/test` | `./gradlew :lib:ime-core:check` (tests + animal-sniffer + Kover floors) | every decision and the whole engine; milliseconds each |
 | Drawing engine tests | `lib/keyboard-scene/src/commonTest` | `./gradlew :lib:keyboard-scene:check` (the same tests on the JVM and in node, animal-sniffer, Kover floors 90/60) | parsing, cascade, placement, hit, marks; scene snapshots in `src/commonTest/data/snapshots` (qwerty in every form, the other boards in block, split and landscape; `SnapshotTest.noBoardWarnsInAnyForm` draws every board in every form; the layout maker's examples in block only) (and the texts `ThemeWriter` and `LookTheme` write, in `data/writer` and `data/look-theme`), written by `jvmTest -Psnapshots.record=true` and compared on both targets, so JVM and JS must agree |
-| App JVM tests | `app/src/test` | `./gradlew :app:testDebugUnitTest` | glue that needs Android types: Robolectric where the framework is reached; the scene's wiring key by key against `app/src/test/resources/wiring/`, recorded from the old keys by `WIRING_RECORD=1 ./gradlew :app:testDebugUnitTest --tests '*SceneWiringTest' --tests '*NineSceneGesturesTest'` |
+| App JVM tests | `app/src/test` | `./gradlew :app:testDebugUnitTest` (cargo needed: the engine is the host's build of the Rust library, `:lib:engine-binding:cargoHostFfi`; `EngineBridge` makes it through `RustEngineSetup` as on a device, JNA's doors alone as the JNI door binds in one class loader a JVM; the tests' small engine, `tinyEngineSide`, is the Rust one's too, `-Pyoumo.engine=kotlin` Kotlin's) | glue that needs Android types: Robolectric where the framework is reached; the scene's wiring key by key against `app/src/test/resources/wiring/`, recorded from the old keys by `WIRING_RECORD=1 ./gradlew :app:testDebugUnitTest --tests '*SceneWiringTest' --tests '*NineSceneGesturesTest'` |
 | App JVM tests at minSdk | `app/src/test` | `./gradlew :app:testDebugUnitTestAt29` | the same tests at SDK 29, Android 10, which must keep working (below) |
 | Engine UAT replay | `lib/ime-eval/src/uatTest` | `./gradlew :lib:ime-eval:uatTest` (not in `check`) | the uat/ cases whose 预期 is what the engine types, through `Engines` with the app's own data: needs `:app`'s data tasks (minutes the first time), and a 2 GB heap; no network (its named keys are held to the host's `KeySyms`, which `KeySymsGoldenTest` holds to fcitx) |
+| The UAT cases through the Rust engine | `lib/ime-eval/src/uatTest` (`ScriptedEngines`), `UatRust` | `./gradlew :lib:ime-eval:uatRust` (not in `check`; CI's `uat-rust` job) | uatTest with each case's calls into `Engines` written as `EngineDump`'s script, then every script through the Kotlin and the Rust engine, the Rust lines held to the Kotlin ones and the Kotlin replay to what the case saw (specs/rust-engine.md); the replay's clocks move only as its user waits, so a script replays at the same times |
 | Tools | `lib/ime-dict-tool/src/test`, `lib/ime-eval/src/test`, `build-logic/convention/src/test` | `:lib:ime-dict-tool:test`, `:lib:ime-eval:test`, `./gradlew -p build-logic test` | data compilation, the evaluation, build tasks |
 | Python tools | `lexicon/tools`, `lib/ime-eval/tools` | `python3 -m unittest discover -s lexicon/tools` (and `-s lib/ime-eval/tools`) | the lexicon and evaluation scripts |
 | Static | all Kotlin modules | `./gradlew detekt` | syntax rules (type resolution does not work here); findings frozen in `config/detekt/baseline-*.xml` |
-| Native host tests | `lib/sherpa-onnx/host-test.sh`, `lib/funasr/host-test.sh` | the scripts (CI runs both) | sherpa-onnx's C++ helpers; the Fun-ASR runtime's own logic (loop cut, UTF-8, token caps and the context's budget, draft checks against a fake model, weight loading: short read, failed job, a worker's throw, core pinning), with googletest 1.13.0 and llama.cpp's pinned headers, no model; then no-sve.cmake's patterns against lib/funasr/src/test/no-sve/ (every SVE/SME form caught, NEON passed, a listing without objdump's tabs refused; needs cmake) |
+| Native host tests | `lib/sherpa-onnx/host-test.sh`, `lib/funasr/host-test.sh` | the scripts (CI runs both) | sherpa-onnx's C++ helpers; the Fun-ASR runtime's own logic (loop cut, UTF-8, token caps and the context's budget, draft checks against a fake model, a tick's and a block's tokens around the model's call (prefix, draft, cap, loop cut; fa-part.cpp) against a fake vocabulary, weight loading: short read, failed job, a worker's throw, core pinning), with googletest 1.13.0 and llama.cpp's pinned headers, no model; then no-sve.cmake's patterns against lib/funasr/src/test/no-sve/ (every SVE/SME form caught, NEON passed, a listing without objdump's tabs refused; needs cmake) |
+| The Rust engine | `lib/engine-rs` (`core/tests`, each module's own) | `cargo test` in it (CI too, with `cargo fmt --check` and clippy) | the port's own tests, and its decoder held to the golden files in `parity/` that `:lib:ime-eval`'s `RustParityTest` holds the Kotlin decoder to (specs/rust-engine.md) |
+| The Rust engine's gates beyond those (dev/design/rust-p4-android.md §5.3) | `lib/engine-binding/src/test`, `lib/ime-eval/src/uatTest`, `app/src/androidTest`, `uat/tools` | `:lib:engine-binding:hostCoreOnRust` (ime-core's HostCore tests through Rust's doors; in its `check`, so in `verifyCore` and CI). By hand, not in CI: G3 `./gradlew :lib:ime-eval:uatTest -Puat.engine=rust` (every uatTest case on Rust) and G9 `./gradlew :lib:ime-eval:uatFuzz` (`DoorFuzzTest`, random typists on both engines held step by step; minutes an input method; `-Puat.fuzz.seeds=`, `-Puat.fuzz.actions=`; uatTest leaves it out), both before merging a change to the engine's sessions, decoding or binding, and before a release. On the emulator: G12 `UAT_G12=1 uat.py run …` (a debug build; each case checks through `RustEngineProbe`'s `get` that the engine loaded and mapped its files), G8 `HostRestartWritesStressTest` (`adb shell am instrument`, its class comment). On a phone: `EngineDoorBenchmark` through `uat/tools/door_run.py`, summed by `door_bench.py` for R4 | the binding, the probe, paths the goldens do not reach, the door's cost |
 | Fun-ASR golden | `lib/funasr/host-golden.sh` | the script, on a Mac with the model (`FA_MODEL_DIR` and the references its header names; not in CI) | the runtime against funasr-cli as measured: drafts off, the same text to the character; drafts on, the differences and CER; abort; a seam whose prefix is over the batch (seam-long); an encoder pack with a hyperparameter of another type (badpack) |
-| Instrumented | `app/src/androidTest` | CI (`emulator` label / weekly); locally `connectedDebugAndroidTest`, after the two packs are imported (`uat/tools/uat.py packs`; CI's emulator job does the same) | the real host, engine and keyboard (`KotlinHost`, `TestHost`): `HostTest`, `SoftKeyboardTest`, `TypingHostActivityTest`, `NativeMatrixKernelTest` (each kernel forced by `useKernel`, SDOT, MLAL and portable, held bit for bit to `MatrixKernel.JVM` over m 1–7, columns a multiple of 16 and not, −128 and extreme scales; the SDOT self-test, the affinity calls), `HostConfigTest`, `HostEnglishTest`, `HostPreeditTest`, `SetupActivityDeviceTest`, `FileUtilTest`; `EngineEvalRunner` is the device runner behind `run-on-device.sh`, logging the settings it typed with first |
+| Instrumented | `app/src/androidTest` | CI (`emulator` label / weekly); locally `connectedDebugAndroidTest`, after the two packs are imported (`uat/tools/uat.py packs`, which also enables and selects this keyboard: the `Host*` tests select another enabled keyboard and wait the service out of the process themselves (`unbindThisInputMethod`), `SetupActivityDeviceTest` also takes this one off the enabled list and puts both settings back after; CI's emulator job imports through the provider alone), CI leaving out G8 (`-Pandroid.testInstrumentationRunnerArguments.notClass=org.fcitx.fcitx5.android.engine.HostRestartWritesStressTest`) for its minutes (259 s on the Mac's emulator): it is a gate run by hand, and puts back what the engine reads of the user's data (held to the same state; not the backups), so it may run in the suite | the real host, engine and keyboard (`KotlinHost`, `TestHost`): `HostTest`, `SoftKeyboardTest`, `TypingHostActivityTest`, `NativeMatrixKernelTest` (each kernel forced by `useKernel`, SDOT, MLAL and portable, held bit for bit to `MatrixKernel.JVM` over m 1–7, columns a multiple of 16 and not, −128 and extreme scales; the SDOT self-test, the affinity calls), `HostConfigTest`, `HostEnglishTest`, `HostPreeditTest`, `SetupActivityDeviceTest`, `FileUtilTest`; `EngineEvalRunner` is the device runner behind `run-on-device.sh`, logging the settings it typed with first |
 | Evaluation | `lib/ime-eval` | see below | ranking: whether the first candidate is the sentence meant |
 | On a device | the Android emulator (arm64) or a phone | by hand / scripts | what a user sees: layout, gestures, rotation, upgrade |
 
@@ -35,6 +38,21 @@ and `cd uat/tools && python3 -m unittest test_uat` when `uat/` changed, plus
 the tool or build-logic tests (`./gradlew -p build-logic test`) if those changed. Unit tests need no NDK or CMake.
 
 Gesture records (`app/src/test/resources/gestures/*.txt`, `GestureSnapshot`): what each key of a board does, line by line; recorded anew by `GESTURES_RECORD=1 ./gradlew :app:testDebugUnitTest --tests '<class>'` (review the diff before committing). `WindowThemeTest`'s T7a pictures are drawn only with `WINDOW_SHOTS=1`.
+
+Touch recordings (`app/src/test/resources/board/*.board`, ime-core's `BoardDump`): a debug build records what a stretch of
+typing took in and gave out (`BoardRecordProvider`, `adb shell content call --uri content://<package>.board --method start`,
+then `stop --arg <name>`; `BoardLog` is the app's side, whose sink a release or benchmark build never takes): the settings, the
+fields, every touch on the input view with its time and the key under it, the actions, the host's replies, the edits and the cursor
+reports (a field already open when the recording starts is written first, its text as it is then). `uat/tools/board_corpus.py --port <port>`
+records the starter corpus on an emulator; `UAT_BOARD=<dir> uat.py run …` records each case it runs. `BoardReplayTest` feeds each
+one's touches back through the keyboard on the virtual clock over the real engine on `build/generated`'s data, twice: the actions
+must be the device's (a held backspace's repeats one more or fewer at most), the edits and the field's end too, but for the
+few edits its `OTHER_WORDS` names, each with what is written here instead (the engine here lacks the text pack's sentence models,
+so those words differ; the test fails once one matches), and the actions, edits and end the `.golden` beside it
+(`BOARD_RECORD=1 ./gradlew :app:testDebugUnitTest --tests '*BoardReplayTest'` writes them; a recording at most 64 KB, the corpus
+1 MB). The format's versions (`board <major>.<minor>`: a new kind of line is a minor, anything else a major and the corpus
+recorded or rewritten anew) and how an `act` line writes an action (`BoardDump.act`: fixed field order, floats in thousandths
+rounded half up, strings by `quote`'s escapes, the line's own escaping of `\` on top) are in `BoardDump`'s KDoc, for the Rust reader to keep to as well.
 
 The app's test tasks run two test JVMs at once (`maxParallelForks`, `-PtestForks=<n>` for another
 count; `1` to rule out one test's state reaching another), each a fresh one every 40 classes. A test
@@ -149,7 +167,8 @@ differed only in their inputs; they became 27 tables.
   or folded into another test's assertions. It may become a row, keeping its name as the row's why
   and its comment.
 - A test of a contract that mutation cannot see (a C++ header, a data file, a format, a fixture)
-  says `contract:` in a comment.
+  says `contract:` in a comment. Golden-file tests collect every file's first difference through `SameLines`
+  (ime-eval's tests), so one run lists every file that differs.
 - A big end-to-end test that happens to cover a small one is no reason to delete the small one.
   Only a sibling testing the same behaviour is.
 - In a mutation run, when one is at hand: a test that kills nothing its siblings miss becomes a row
@@ -272,11 +291,17 @@ is a notice, not a hidden button).
 
 The resource packs in JVM tests: `TestShelves` (app test sources) makes tiny packs signed with the
 committed test key (`TestPacks`, ime-core testFixtures) and installs them through `PackStore.useShelf`;
-`KeyboardHarness` installs both, so a keyboard test sees the keyboard, not the gate. A test of the
+`KeyboardHarness` installs both, so a keyboard test sees the keyboard, not the gate. The text pack has the engine
+data the test tasks declare linked in (`compileEngineData`'s pinyin, `compileEngineTables`' tables and strokes; no
+English, no sentence models), which a Rust engine opened through `RustEngineFiles` maps as from an imported pack;
+Robolectric's `ParcelFileDescriptor.detachFd` dies on the JVM, `DetachableFdShadow` (robolectric.properties) detaches a
+file opened by path as a device does. The APK's assets (emoji, character info, 拆字, OpenCC) are not a device's path
+there: the tests' assets are compressed, so `RustEngineFiles` takes its copy fallback (and finds only
+`src/test/assets`' emoji; the rest are missing). A test of the
 gate or the voice pack's notice takes one away (`TestShelves.use(text = false)`, `PacksUatTest`). The
 import's checks (signature, a file's hash, format, space, a killed import, the same pack again, voice
-before text) are `PackShelfTest`'s in ime-core, on real zips in a temporary directory. Engine-data
-tests (`TablesSettingsUatTest`, `:lib:ime-eval:uatTest`) read the build's generated data as before:
+before text) are `PackShelfTest`'s in ime-core, on real zips in a temporary directory; `youmo-pack`'s own tests (RFC 8032's vectors, the same refusals) and engine-binding's `RustPackShelfParityTest` (one batch of packs through both shelves: the same verdicts, files and states) hold the Rust shelf the app runs. Engine-data
+tests read the build's generated data (`TablesSettingsUatTest` through that text pack, `:lib:ime-eval:uatTest` directly):
 the packs are made from those same directories.
 
 Every app JVM test runs with 编码行 = 嵌入 (`OneDefaultPreferencesShadow`), not the floating strip a new install gets: this keeps 0.5.0's goldens and geometry. A test of the floating strip sets it itself and puts it back.
@@ -384,7 +409,7 @@ is not measured yet: before taking a case that fails then passes for an app bug,
 Details in `uat/README.md`.
 
 Release gates 2 and 3 of the host replacement (0.4.0) (in-place upgrade from the `uat/fixtures/upgrade`
-releases, backups both ways with them) are one command each, `uat/gates/gates.py upgrade|backups`, run
+releases; the new build's backup round the other platforms and back, those releases' restored) are one command each, `uat/gates/gates.py upgrade|backups`, run
 before every release from 0.6.1 (DECISIONS.md B14; gate 2 is paused, see below), each on uat.py's emulator of its own (`--port`,
 default 5560, up from the clean snapshot and down after); the new build gets the text pack after the
 fixture's files are in place. Results in `uat/runs/` (`uat/gates/README.md`). A `.debug` build is
@@ -459,7 +484,7 @@ back (a failing store is no draft, never a throw), every board and form of the p
 environment builds; a picture picked always encoded anew (`PICTURE_SAVE`: long side ≤ 2560, JPEG
 0.85, PNG only with transparency; one not an image refused before a decode), only images within the
 app's limits decoded, save refusing what the import would (`saveProblems`), a pack's odd entries
-opened as the app unpacks them. `test/form.test.mjs` (the same): each tab's form operations write
+opened as the app unpacks them, and the key picker's choice (`pickKey`: one key, adding one, tapping one off, the last stays chosen). `test/form.test.mjs` (the same): each tab's form operations write
 the style text meant (a form edit changes the `<style>` of exactly that `select=`, the last that gives
 the property, else adds one at the end; a style left with only its `select=` goes; what the form does
 not know, comments and spacing kept), the engine reads every result, and the cascade check
@@ -471,16 +496,24 @@ site is `index.html` with the engine put in: the Pages workflow leaves `src/`, `
 
 ### The engine in the page (060-render-p3 W1)
 
-The page carries `lib/keyboard-scene` as a library: `jsMain`'s `YoumoEngine` (`@JsExport`: read a
-theme 4 or a layout with problems as values, build a scene or a popup in an environment given as
-JSON (`scene/json/EnvJson`), paint it on a 2D context (`web/CanvasPainter`, ScenePainter op for
-op), convert a theme 3.0, write a theme, the built-in layouts and themes (`web/BuiltIns` over
-`BuiltInFiles`, which the `builtInFiles` task writes of `src/commonMain/layouts` and `themes`), the
-browser's `TextMeasurer` (`web/CanvasMeasurer`, measureText's boxes), and where a key gets each
-property (`sources`: the line of the winning style, `Cascade.sources` laid over as `Cascade.of` is;
-the maker's cascade check)).
-`./gradlew :lib:keyboard-scene:youmoEngine` writes `build/youmo-engine/youmo-engine.js` (UMD, global
-`youmo-engine`; indents and the source map's line dropped, `<!--` and `</` escaped). The engine is not
+The page carries the Rust drawing engine: `lib/engine-rs/ffi-web`, `youmo-scene` as a wasm module (no wasm-bindgen: a
+request's bytes in, an answer's out, and the page's text sizes asked for through one import). `web.rs` answers every
+question (read a theme 4 or a layout with problems as values, build a scene, a popup or the bar in an environment given
+as EnvJson, check, convert and write layouts, the built-in layouts and themes, and where a key gets each property
+(`sources`, the maker's cascade check) and its own `class=` names (`keyClasses`, the maker's 一组键)); a scene comes back
+as `wire.rs`'s bytes, the encoding Android's and HarmonyOS's painters read. The page holds a theme or a layout as its
+text and sends it each time, the last few read kept in the module, so there is nothing to free. `web/theme-maker/src/engine/`
+is the page's side: `bytes.js` (the encoding), `canvas.js` (`CanvasMeasurer`, measureText's boxes; `CanvasPainter`,
+ScenePainter op for op) and `engine.js` (`YoumoEngine`, which checks the page's values). Skins and themes 3.0 are still
+converted by `lib/keyboard-scene`'s Kotlin/JS (`jsMain`'s `YoumoSkins`, behind `YoumoEngine`'s `convert30` and `skin…`).
+wasm cannot unwind: a panic traps, that question answers `ok: false` with what it said, and the next has a new instance
+(one is kept made, as an old Chromium makes none at once on the page's thread).
+`./gradlew :lib:keyboard-scene:youmoEngine` (cargo with rustup's `wasm32-unknown-unknown`) writes
+`build/youmo-engine/youmo-engine.js`: the module gzipped in base64, the Kotlin/JS and the three scripts in one (indents and
+comments dropped, `<!--` and `</` escaped), node's `require` of it ready at once, a page's global `youmo-engine` once
+its `ready` is (`ui.js` awaits it; undefined where the browser cannot run it, which the page then says). The page's CSP
+has `'wasm-unsafe-eval'` for it (Chrome 97, Firefox 102, Safari 16; unpacking it needs `DecompressionStream`: Firefox
+113, Safari 16.4). The engine is not
 in git: the page assembled without `--engine` has `NO_ENGINE` (a comment) in its `youmo-engine` script. `node web/theme-maker/tools/assemble.mjs --engine [out]` writes
 the page with the build's engine in that script and the CSP's hash of it (`out`: `build/index.html`,
 not in git); the Pages workflow publishes that, and `dev/serve.mjs` serves it at `/page.html`. The
@@ -488,7 +521,7 @@ four subset fonts (`fonts/`, `tools/subset-fonts.py`: Roboto and Noto Sans CJK S
 runtime, cut to what a keyboard shows, 160 KB) are in git, in a `youmo-fonts` style as data URLs: they
 depend on no engine code, as `youmo-engine-icons` depends on the app's drawables only. The page's test
 holds the page assembled without it to `NO_ENGINE`, and the page assembled with the build's engine (in
-memory) to the build, to 1.2 MB, to its scripts and their hashes, and to the other but for that script; CI builds
+memory) to the build, to its budget (`format.test.mjs`), to its scripts and their hashes, and to the other but for that script; CI builds
 the engine and assembles the page before the node tests, in the unit test job and the Pages workflow.
 A page that uses the engine needs it put in: opened straight from the repository, `index.html` has none.
 
@@ -516,13 +549,12 @@ What holds the library to the app:
   comparison cannot see a blur drawn wrong; the pixel smoke below does. The test also writes the icons the scenes name
   into the page's `youmo-engine-icons` block and each shot's picture to `app/build/w1-pixel/`.
   `-PupdateThemeMaker` writes them again.
-- The nine-slice, the picture, a gradient and a ripple, which no snapshot has, are `jsTest`'s
-  `CanvasPainterTest` (NineSliceCut held to NineSliceLayout's cases), and the layers' calls: a shape
+- The nine-slice, the picture, a gradient and a ripple, which no snapshot has, are `test/painter.test.mjs`'s
+  (`canvas.js` alone, no engine built; its cut held to NineSliceLayout's cases), and the layers' calls: a shape
   less a path that crosses itself (cut by the nonzero rule, as Path.op's DIFFERENCE of winding fills),
   an inner shadow, outlined text not opaque laid once, an outlined text's shadow, letters set one by
-  one on a canvas without `letterSpacing`, an icon's stroke defaults; `BuiltInsTest` holds the built-in
-  files to `src/commonMain`'s and the measurer to its cache (the last 1024 asked for; none kept while
-  its font is not in: a page awaits `document.fonts` before it builds), the page's fonts' extents
+  one on a canvas without `letterSpacing`, an icon's stroke defaults; and the measurer's cache (the last 1024 asked
+  for; none kept while its font is not in: a page awaits `document.fonts` before it builds), the page's fonts' extents
   (their sources' head yMax and yMin, Android's FontMetrics top and bottom) and fallbacks.
   `ScenePainterGradientTest` (app, NATIVE graphics) holds the app's gradient to its colours in pixels.
   `VectorIconJsonTest`: a drawable the page would draw otherwise (a clip-path, a path of no colour or
@@ -533,7 +565,7 @@ What holds the library to the app:
   with `app/build/w1-pixel/`: under 2% of pixels off by more than 48, under 0.2% in 5x5 areas off by
   more than 16 (the plain board against the app's with q pressed must fail it, and does).
 - `node web/theme-maker/test/panels-smoke.mjs` (CI's unit test job on every push and PR, with the runner's
-  Chrome, DECISIONS.md B13; locally the same Chromium as pixel-smoke) drives the maker's 字和图标 tab by mouse and by touch: a field edited, then the next field typed into or a box tapped, both kept (a value edit updates the controls in place, never draws the tab anew); after undo with a field focused every field shows the document; a colour row after undoing a rename edits the colour it names, and the crop shows a picture replaced by one of its size (a row of another name, a box of another data-key is put in whole). After 用这个裁切 replaces its box the focus stays in the tab; the tabs 栏, 弹出, 面板和窗口, 尺寸, 动效 and 信息 each draw, an 信息 edit keeps the next field focused, 试一下 plays, and the environment's typing bar grows the preview.
+  Chrome, DECISIONS.md B13; locally the same Chromium as pixel-smoke) drives the maker's 字和图标 tab by mouse and by touch: a field edited, then the next field typed into or a box tapped, both kept (a value edit updates the controls in place, never draws the tab anew); after undo with a field focused every field shows the document; a colour row after undoing a rename edits the colour it names, and the crop shows a picture replaced by one of its size (a row of another name, a box of another data-key is put in whole). After 用这个裁切 replaces its box the focus stays in the tab; the tabs 栏, 弹出, 面板和窗口, 尺寸, 动效 and 信息 each draw, an 信息 edit keeps the next field focused, 试一下 plays, and the environment's typing bar grows the preview; the keyboards are a row over the preview (注音 and 乱序17 among them, 打开 .layout… last), a Shift-click adds a key to the one picked (a selector each on 按键) and 加选 on makes a tap drop it again.
 - `web/theme-maker/test/skin-import.test.mjs` (node, needs the built engine; with the others): the skins of
   `tools/make-skin-fixtures.mjs`, made afresh each run (none in the repository: a Baidu `.bds`, a Sogou skin sealed
   with the public key, sealed in a ZIP and plain, an iFlytek `.it`, a Trime theme on its `__include`, a Finder ZIP,
@@ -551,6 +583,12 @@ What holds the library to the app:
   `theme.xml`, the pixels of the files it writes, the confirmation's text, the export, `ThemeLayoutsToList` into
   `CustomLayouts`, the 0.6.0/0.6.3 `min-app` and an older app's refusal). A real skin, which the repository never
   holds, is tried by hand: `UAT_SKINS=<dir>` for ST-101 on a device.
+- The Rust port of a skin (`lib/engine-rs/scene/src/skin/`): those tests' conversions and their direct calls of `SkinYaml`,
+  `SkinJson`, `RimeCompose` and `SkinLayoutWriter` (`SkinCorpus`) are written to `commonTest/data/skin-corpus` by
+  `jvmTest -Psnapshots.record=true` and compared otherwise, so a Kotlin change not recorded anew fails there;
+  `scene/tests/skin_corpus.rs` makes each again byte for byte (`SKIN_CASE=<stem>`, `SKIN_ALL=1`, `SKIN_DUMP=<dir>`) and
+  converts the corpus cut and flipped; `scene/tests/skin_parts.rs` holds the other parts as ProtoWireTest, SkinPartsTest
+  and SkinIconsTest do, and 10⁵-key texts to a time.
 - `node web/theme-maker/dev/serve.mjs` serves `dev/engine.html`, a preview of any board, theme,
   size and form drawn by the engine; development only, never published.
 
@@ -614,9 +652,10 @@ regenerate without a checkout of fcitx:
 
 - Key symbols: `lib/ime-core/tools/keysyms-gen.py` downloads fcitx5's `keydata.h`, `keynametable.h`,
   `keynametable-compat.h` and `keysymgen.h` at 442edbc9 (SHA-256 pinned) and
-  writes the committed `host/KeySymUnicodeTable.kt`, `host/KeySymNameTable.kt` and `src/test/resources/keysyms/*.tsv` (what
-  `Key::keySymFromString`/`keySymFromUnicode`/`keySymToUnicode` return);
-  `KeySymsGoldenTest` runs `KeySyms` over every name, every keysym to 0xffff and every code point against them.
+  writes the committed `host/KeySymUnicodeTable.kt`, `host/KeySymNameTable.kt`, their Rust twins in `lib/engine-rs/host/src/key/`
+  and `src/test/resources/keysyms/*.tsv` (what `Key::keySymFromString`/`keySymFromUnicode`/`keySymToUnicode` return);
+  `KeySymsGoldenTest` and the `youmo-host` crate's `tests/key.rs` run `KeySyms` over every name, every keysym to 0xffff
+  and every code point against them.
   Not part of the build; rerun by hand.
 - Quick input, Unicode and the INI rules: `lib/ime-core/tools/host-golden` and `tools/fcitx-ini` compile
   fcitx5's own code at 442edbc9, fetched by `tools/upstream.sh` (GitHub tarball, SHA-256 pinned; also

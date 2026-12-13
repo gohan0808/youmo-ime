@@ -44,7 +44,8 @@
   function fromBuiltin(E, id) {
     const xml = E.themeSource(id);
     if (xml == null) throw new Error('no built-in theme ' + id);
-    return doc(withName(xml, id + '-mine'));
+    // the state after the part (0.7.1) is refused by 0.7.0's reader, the whole theme with it: written before it
+    return doc(withName(xml.replace(/select="picker categories:selected"/g, 'select="picker:selected categories"'), id + '-mine'));
   }
 
 
@@ -139,8 +140,9 @@
         // the app keeps any other icon only as an SVG of filled paths (SvgSubset)
         let text = null;
         try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) { /* not text: no SVG */ }
-        const r = text == null ? null : E.readIcon(text);
-        if (lim.iconBytes != null && bytes.length > lim.iconBytes) bad(file + ' 超过 ' + lim.iconBytes + ' 字节');
+        const over = lim.iconBytes != null && bytes.length > lim.iconBytes;
+        const r = text == null || over ? null : E.readIcon(text);
+        if (over) bad(file + ' 超过 ' + lim.iconBytes + ' 字节');
         else if (!r) bad(file + ' 不是 SVG（不是 .png、.webp 的图标 App 当 SVG 读）');
         else if (!r.ok) bad(file + '：' + r.problems[0].message);
       } else if (role === 'sound') {
@@ -249,7 +251,7 @@
       if (!/^\s*</.test(text)) throw new L.ThemeError('not-theme', 'not a theme file');
       // the picker offers every file, so a layout picked here is told where it opens rather than drawn as a broken theme
       if (!F.elements(text, 'theme').length) {
-        if (F.elements(text, 'keyboard').length) throw new Error('这是布局文件，不是主题：在 环境 › 键盘 › 打开 .layout… 里打开');
+        if (F.elements(text, 'keyboard').length) throw new Error('这是布局文件，不是主题：点预览上方的「打开 .layout…」打开');
         throw new L.ThemeError('not-theme', 'no <theme>');
       }
       return { doc: doc(text), notes: [] };
@@ -490,7 +492,7 @@
     return { landscape, width, height: Math.round(dp * e.density) };
   }
   const FORMS = ['normal', 'compact', 'floating', 'left', 'right', 'split', 'flat'];
-  const BOARDS = ['qwerty', 'nine', 'k14', 'k18', 'zhuyin', 'zhuyin-nine', 'stroke', 'number', 'symbols'];
+  const BOARDS = ['qwerty', 'nine', 'k14', 'k18', 'luan17', 'zhuyin', 'zhuyin-nine', 'stroke', 'number', 'symbols'];
 
   const ENV = {
     device: 'oneplus-6t', w: 1080, h: 2340, density: 2.625, landscape: false, board: 'qwerty', form: 'normal', dark: false, shift: 'none',
@@ -512,8 +514,8 @@
     }
     return e;
   }
-  const FIELDS = ['text', 'password', 'url', 'number', 'email', 'phone', 'datetime'];
-  const FIELD_PADS = ['phone', 'datetime'];
+  // a phone's and a date's field are number fields, as the app reads them
+  const FIELDS = ['text', 'password', 'url', 'number', 'email'];
   const IMES = ['pinyin', 'shuangpin', 'english', 'wubi', 'cangjie', 'stroke'];
 
   /** As the app ships it (`punc.mb.zh_CN`): the test holds it to the app's file. */
@@ -530,8 +532,6 @@
     if (e.dark) out.dark = true;
     if (e.shift && e.shift !== 'none') out.shift = e.shift;
     if ((e.field && e.field !== 'text') || (e.ime && e.ime !== 'pinyin')) out.input = { field: e.field || 'text', ime: e.ime || 'pinyin' };
-    // a phone's or a date's field is a number field the app names its pad of, as it does
-    if (FIELD_PADS.includes(e.field)) Object.assign(out.input, { field: 'number', fieldPad: e.field });
     if (e.form === 'compact') out.compact = true;
     else if (e.form === 'floating') out.floating = 1;
     else if (e.form === 'left' || e.form === 'right') out.oneHanded = e.form;
@@ -571,7 +571,7 @@
   }
 
   /**
-   * A `.layout` file's [bytes] as 环境 › 键盘 draws the theme on it (061-custom-layout §10): `{id, name, layout}`, the
+   * A `.layout` file's [bytes] as 打开 .layout… over the preview draws the theme on it (061-custom-layout §10): `{id, name, layout}`, the
    * layout as the engine's readOwnLayout reads it, `oldFaces` its group keys' faces of a page before L8 drawn as now
    * (oldGroupFaces: the file itself the app still refuses); throws with what the page says otherwise (a zip, past the
    * app's size, not UTF-8, one that does not read: its first problem; one of a built-in board's id). A layout the
@@ -614,7 +614,7 @@
     add('error', r.problems);
     add('warning', r.warnings);
     if (!r.ok) return { problems, theme: null, scene: null };
-    // a layout of the user's (环境 › 键盘 › 打开 .layout, 061-custom-layout §10) drawn as it is: the pack's own boards only replace the app's
+    // a layout of the user's (打开 .layout… over the preview, 061-custom-layout §10) drawn as it is: the pack's own boards only replace the app's
     const layout = typeof board === 'string' ? layoutOf(E, d, board, (list) => add('warning', list)) : board;
     const marks = env.marks ? null : defaultMarksOf(E, layout, env);
     // the scroll columns' items: the app draws them itself, a preview has the lists a new install has
@@ -644,6 +644,18 @@
     }
     if (!byMap.has(punctuation)) byMap.set(punctuation, typeof layout === 'string' && !E.layout(layout) ? null : E.defaultMarks(layout, punctuation));
     return byMap.get(punctuation);
+  }
+
+  /**
+   * The keys of [board] (an id or a user's layout) as [d] draws it in [env], by the classes its layout writes
+   * (`{class: [key ids]}`, the layout's order): 按键's 一组键, written `<board>/*.<class>`.
+   */
+  function groups(E, d, board, theme, env) {
+    const layout = typeof board === 'string' ? layoutOf(E, d, board, () => {}) : board;
+    const r = E.keyClasses(layout, theme, env);
+    const out = {};
+    if (r.ok) for (const [id, cs] of Object.entries(r.classes)) for (const c of cs) (out[c] ??= []).push(id);
+    return out;
   }
 
   /**
@@ -700,7 +712,7 @@
    * engine reads it (readIcon, what the app draws), a PNG or WebP one as [images] has it decoded. One that does not read is left out, so
    * the app's of that name is drawn (as the app does with a broken file). Read once per file's bytes ([cache], a WeakMap).
    */
-  function iconsOf(E, base, d, cache, images = {}) {
+  function iconsOf(E, base, d, cache, images = {}, most = Infinity) {
     const out = Object.assign({}, base);
     for (const e of F.elements(d.xml, 'icon')) {
       const a = Object.fromEntries(e.attrs);
@@ -714,7 +726,10 @@
       }
       if (!cache.has(bytes)) {
         let r = null;
-        try { r = E.readIcon(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch (e) { /* not text: not drawn */ }
+        // past [most] (the format's iconBytes) the app refuses it: not copied into the engine's memory, which never shrinks
+        if (bytes.length <= most) {
+          try { r = E.readIcon(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch (e) { /* not text: not drawn */ }
+        }
         cache.set(bytes, r && r.ok ? r.icon : null);
       }
       if (cache.get(bytes)) out[name] = cache.get(bytes);
@@ -791,12 +806,25 @@
         for (const p of check(E, d, board, e, null).problems) add(p);
       }
     }
-    if (!all.some((p) => p.level === 'error')) for (const p of saveProblems(E, L, format, d)) add(p);
+    try {
+      if (!all.some((p) => p.level === 'error')) for (const p of saveProblems(E, L, format, d)) add(p);
+    } catch (e) {
+      add({ level: 'error', line: 0, message: '引擎出错：' + (e && e.message ? e.message : e) });
+    }
     return { errors: all.filter((p) => p.level === 'error'), warnings: all.filter((p) => p.level !== 'error'), minApp };
   }
 
   // LayoutCheck.BASE_VERSION: a pack using nothing newer is saved as before, with no min-app= added
   const BASE_APP = '0.6.0';
+
+  // ThemeFeatures.stateAfterPart's rule: `picker categories:selected` reads as `picker:selected categories`, so only the
+  // text tells, and 0.7.0 refuses the whole theme for it
+  const STATE_AFTER_PART = '0.7.1';
+  const stateAfterPart = (select) => select.split(/(?<!\\),/).some((one) => {
+    const words = one.trim().split(/\s+/);
+    const at = words.findIndex((w) => !w.startsWith('@'));
+    return at >= 0 && (words[at + 1] || '').includes(':');
+  });
 
   /**
    * [d] with its min-app= the oldest app that reads all of it (the theme's info().minApp, each layout's
@@ -807,6 +835,7 @@
     if (!read.ok) return null;
     const info = read.theme.info(false);
     let need = info.minApp;
+    if (F.styles(d.xml).some((s) => s.select != null && stateAfterPart(s.select)) && E.newer(STATE_AFTER_PART, need)) need = STATE_AFTER_PART;
     const newest = E.layoutFormat().version;
     for (const t of Object.values(d.layouts)) {
       const r = E.checkLayout(t, newest, read.theme);
@@ -884,8 +913,7 @@
   };
   const SKIN_NOTES_HEAD = '从别的输入法的皮肤转换而来。以下没有转过来：';
 
-  // LayoutTexts.lacks, as the layout page's (a test holds the two alike): [what, items, pads]
-  const PAD_LABEL = { full: '完整', phone: '电话', datetime: '日期时间' };
+  // LayoutTexts.lacks, as the layout page's (a test holds the two alike): [what, items]
   const LACKS = {
     backspace: '没有 ⌫：删不了字，打拼音时打错的字母去不掉（不在打字时可以用工具栏的文本编辑面板删）',
     enter: '没有回车：换不了行，也按不了发送、搜索',
@@ -899,13 +927,11 @@
     'symbol-categories': '没有符号分类的位置：分类不显示',
     'symbol-grid': '没有符号格子的位置：没有符号可选',
   };
-  function lacks([what, items = '', pads = '']) {
-    const on = pads.split(' ').filter(Boolean).map((p) => PAD_LABEL[p] || p).join('、');
-    if (what === 'pad-digits') return on ? '数字键盘「' + on + '」打不出 ' + items + '：这种输入框里键盘直接是这块' : '数字输入框里键盘直接是这块，打不出 ' + items;
-    const said = what === 'digits' ? '没有数字键 ' + items
+  function lacks([what, items = '']) {
+    if (what === 'pad-digits') return '数字输入框里键盘直接是这块，打不出 ' + items;
+    return what === 'digits' ? '没有数字键 ' + items
       : what === 'letters' ? '没有字母 ' + items + '（密码框里也用这块键盘）'
-        : LACKS[what] || '少了键：' + [what, items, pads].filter(Boolean).join(' ');
-    return on ? said + '（数字键盘「' + on + '」）' : said;
+        : LACKS[what] || '少了键：' + [what, items].filter(Boolean).join(' ');
   }
 
   // a layout's <keyboard name=>, null where it has none
@@ -1052,7 +1078,7 @@
 
   root.YoumoMaker = {
     THEME_XML, UNDO_LIMIT, DEVICES, KEYBOARD_DP, FORMS, BOARDS, ENV, FIELDS, IMES, ZH_PUNCTUATION,
-    doc, themeName, withName, fromBuiltin, PICTURE_SAVE, DECODE_BUDGET, pictureFile, rasterProblem, saveProblems, decodableImages, openError, open, save, same, History, keepDraft, draft, dropDraft, idbStore, shape, envJson, restoreEnv, check, layoutText, oldGroupFaces, openLayout, layoutOf, ignoredNotice, exportCheck, animatedWebp, animatedStill, keepsAnimated, iconsOf, exampleDoc,
+    doc, themeName, withName, fromBuiltin, PICTURE_SAVE, DECODE_BUDGET, pictureFile, rasterProblem, saveProblems, decodableImages, openError, open, save, same, History, keepDraft, draft, dropDraft, idbStore, shape, envJson, restoreEnv, check, layoutText, oldGroupFaces, openLayout, layoutOf, groups, ignoredNotice, exportCheck, animatedWebp, animatedStill, keepsAnimated, iconsOf, exampleDoc,
     withMinApp, minAppNotice, SKIN_EXTENSIONS, SKIN_PIXELS, SKIN_NOTES, SKIN_NOTES_HEAD, SKIN_FORMATS, isSkinFile, skinError, skinNoteLines, lacks, openSkin, skinLayouts, skinLayoutsText,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

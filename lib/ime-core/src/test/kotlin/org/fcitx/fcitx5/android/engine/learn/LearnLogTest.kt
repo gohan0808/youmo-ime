@@ -38,6 +38,12 @@ class LearnLogTest {
         commit(corrected("nizai", "拟再", "ni zai", origin = Row.NONE, shown = "你在"))
         clock.minutes(30)
         log.pin(Code(Kinds.FULL, "dz"), "地址", "di zhi", on = true)
+        // 往后排: one lifted by a pick, one lifted by a pick taken back, one kept
+        log.demote(Code(Kinds.FULL, "shi"), "是", "shi", on = true)
+        log.demote(Code(Kinds.FULL, "shi"), "时", "shi", on = true)
+        log.demote(Code(Kinds.FULL, "de"), "的", "de", on = true)
+        commit(row("shi", "是", "shi"))
+        log.undo(commit(row("de", "的", "de")).seq)
         clock.days(1)
         if (skewed) {
             clock.days(3)
@@ -89,6 +95,7 @@ class LearnLogTest {
         assertTrue(state.stats.keys.none { it.text == "在" })
         assertEquals(1, state.bars[Take("abc", "64", "ni")]?.count)
         assertTrue(state.pins.isEmpty())
+        assertEquals(mapOf(Code(Kinds.FULL, "shi") to setOf(Words.of("时", "shi")), Code(Kinds.FULL, "de") to setOf(Words.of("的", "de"))), state.demoted)
         assertEquals(mapOf(("engine-wbx" to "wqiy") to setOf("你好")), state.tableBlocks)
         assertEquals(3, state.day)
     }
@@ -607,6 +614,17 @@ class LearnLogTest {
         assertEquals(mapOf("汪小明" to "wang xiao ming"), changes.removed)
         assertEquals(mapOf("点了" to "dian le"), changes.formed)
         assertTrue(changes.recount)
+    }
+
+    // formed words get their ids in this order (HabitCounts.apply): by text, as the Rust engine, not by hash
+    @Test
+    fun wordsFormedByARewriteComeByText() {
+        val now = LearnState()
+        val words = listOf("点了" to "dian le", "汪小明" to "wang xiao ming", "你好" to "ni hao", "阿姨" to "a yi", "世界" to "shi jie", "中国" to "zhong guo")
+        for ((text, reading) in words) now.apply(LearnRecord.MineRow(text, mineOf(reading)))
+        val changes = LearnState.Changes.between(LearnState(), now)
+        assertEquals(listOf("世界", "中国", "你好", "汪小明", "点了", "阿姨"), changes.formed.keys.toList())
+        assertEquals(words.map { it.first }.sorted(), LearnState.Changes.between(now, LearnState()).removed.keys.toList())
     }
 
     // a restore there must not be told it succeeded

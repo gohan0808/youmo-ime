@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayoutManager
@@ -22,8 +23,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.daemon.engineOrNull
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
+import org.fcitx.fcitx5.android.engine.rs.RustClipboardChunks
+import org.fcitx.fcitx5.android.engine.rs.RustSwipePick
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardChunks.Chunk
@@ -47,8 +52,15 @@ import splitties.views.dsl.core.wrapContent
 import splitties.views.dsl.recyclerview.recyclerView
 import splitties.views.setPaddingDp
 
-/** 「上屏」 commits those picked in the order tapped or swept (a sweep's appended in text order). */
-class ClipboardChunksWindow(private val text: String, private val page: ClipboardPage = ClipboardPage.Recent) : InputWindow.ExtendedInputWindow<ClipboardChunksWindow>() {
+/**
+ * 「上屏」 commits those picked in the order tapped or swept (a sweep's appended in text order). [id]: the entry split,
+ * used as a paste uses it; [page]: the panel's page it was opened from, null from the bar's suggestion (back to the keys).
+ */
+class ClipboardChunksWindow(
+    private val text: String,
+    private val id: Int,
+    private val page: ClipboardPage?,
+) : InputWindow.ExtendedInputWindow<ClipboardChunksWindow>() {
 
     private val service: FcitxInputMethodService by manager.inputMethodService()
     private val windowManager: InputWindowManager by manager.must()
@@ -57,13 +69,16 @@ class ClipboardChunksWindow(private val text: String, private val page: Clipboar
     private val imeScope by manager.imeScope()
 
     private val returnAfterPaste by AppPrefs.getInstance().clipboard.clipboardReturnAfterPaste
+    private val moveUsedFirst by AppPrefs.getInstance().clipboard.clipboardMoveUsedFirst
 
     // the model's split runs on the engine's thread, which typing waits on
-    private val shown = ClipboardChunks.cut(text, MAX_CHARS)
+    private val shown = RustClipboardChunks.cut(text, MAX_CHARS)
 
     private val ui by lazy {
         ClipboardChunksUi(context, theme, ScenePanels.clipboard(context, theme), shown, cut = shown.length < text.length) {
             service.commitOverEngine(it)
+            // now, not when it closes as the panel's: no list here to shift under the finger
+            if (moveUsedFirst) service.lifecycleScope.launch { ClipboardManager.used(listOf(id)) }
             if (ClipboardWindow.returnsAfterPaste(returnAfterPaste)) windowManager.attachWindow(KeyboardWindow)
         }
     }
@@ -74,9 +89,10 @@ class ClipboardChunksWindow(private val text: String, private val page: Clipboar
 
     override fun onAttached() {
         // cluster by cluster at once; the model's words when it answers
-        ui.show(ClipboardChunks.chunks(shown))
+        ui.show(RustClipboardChunks.chunks(shown))
         splitJob = imeScope.launch {
-            modelChunks(shown) { fcitx.runOnReady { wordBoundaries(it) } }?.let(ui::show)
+            // no engine: the clusters stay
+            modelChunks(shown) { fcitx.engineOrNull("clipboard words") { wordBoundaries(it) } }?.let(ui::show)
         }
     }
 
@@ -86,8 +102,8 @@ class ClipboardChunksWindow(private val text: String, private val page: Clipboar
 
     override val title: String by lazy { context.getString(R.string.clipboard_split) }
 
-    override val returnTo: () -> InputWindow = { ClipboardWindow(backFrom = page) }
-    override val returnLabel = R.string.back_to_clipboard
+    override val returnTo: (() -> InputWindow)? = page?.let { from -> { ClipboardWindow(backFrom = from) } }
+    override val returnLabel = if (page == null) R.string.back_to_keyboard else R.string.back_to_clipboard
 
     private val extension by lazy {
         context.horizontalLayout {
@@ -108,11 +124,11 @@ class ClipboardChunksWindow(private val text: String, private val page: Clipboar
             picked.mapNotNull { p -> pieces.firstOrNull { it.from <= p.from && p.to <= it.to } }.distinct()
 
         /** Null with no Chinese, or past [WORDS_MS] (the engine busy or not ready): the clusters shown stay. */
-        internal suspend fun modelChunks(text: String, boundaries: suspend (List<String>) -> Map<String, IntArray>): List<Chunk>? {
-            val runs = ClipboardChunks.hanRuns(text)
+        internal suspend fun modelChunks(text: String, boundaries: suspend (List<String>) -> Map<String, IntArray>?): List<Chunk>? {
+            val runs = RustClipboardChunks.hanRuns(text)
             if (runs.isEmpty()) return null
             val words = withTimeoutOrNull(WORDS_MS) { boundaries(runs) } ?: return null
-            return ClipboardChunks.chunks(text, words)
+            return RustClipboardChunks.chunks(text, words)
         }
     }
 }
@@ -144,7 +160,7 @@ class ClipboardChunksUi(
 
     val commitButton = barButton(R.string.clipboard_split_commit) {
         if (picked.isEmpty()) return@barButton
-        val joined = ClipboardChunks.join(text, pieces, picked)
+        val joined = RustClipboardChunks.join(text, pieces, picked)
         pick(emptyList())
         onCommit(joined)
     }
@@ -228,12 +244,12 @@ class ClipboardChunksUi(
         private var maxY = 0f
         private var x = 0f
         private var y = 0f
-        private var swipe: SwipePick<Chunk>? = null
+        private var swipe: RustSwipePick<Chunk>? = null
 
         private val scroll = object : Runnable {
             override fun run() {
                 if (swipe == null) return
-                val by = step * SwipePick.scrollDirection(y, minY, maxY, root.height, edge, slop)
+                val by = step * RustSwipePick.scrollDirection(y, minY, maxY, root.height, edge, slop)
                 if (by == 0) return
                 // no frames spent (and a grid shorter than two bands never spins)
                 if (!root.canScrollVertically(by)) return
@@ -280,13 +296,13 @@ class ClipboardChunksUi(
                     // before the sweep is taken too
                     minY = minOf(minY, e.y)
                     maxY = maxOf(maxY, e.y)
-                    when (SwipePick.startsSwipe(e.x - downX, e.y - downY, slop)) {
+                    when (RustSwipePick.startsSwipe(e.x - downX, e.y - downY, slop)) {
                         null -> {}
                         false -> anchor = -1
                         true -> {
                             // taking the gesture cancels the cell's click and keeps a parent from scrolling
                             rv.parent?.requestDisallowInterceptTouchEvent(true)
-                            swipe = SwipePick(pieces, picked.toList(), anchor)
+                            swipe = RustSwipePick(pieces, picked.toList(), anchor)
                             onTouchEvent(rv, e)
                             return true
                         }
@@ -307,7 +323,7 @@ class ClipboardChunksUi(
                     maxY = maxOf(maxY, y)
                     follow()
                     rv.removeCallbacks(scroll)
-                    if (swipe != null && SwipePick.scrollDirection(y, minY, maxY, rv.height, edge, slop) != 0) rv.postOnAnimation(scroll)
+                    if (swipe != null && RustSwipePick.scrollDirection(y, minY, maxY, rv.height, edge, slop) != 0) rv.postOnAnimation(scroll)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> end()
             }

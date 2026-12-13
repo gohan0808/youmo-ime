@@ -1,6 +1,11 @@
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.zip.ZipFile
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 plugins {
     id("youmo.app-convention")
@@ -34,6 +39,9 @@ fun Test.unitTestSettings() {
     jvmArgs(
         "-Djdk.attach.allowAttachSelf=true", "-XX:+EnableDynamicAgentLoading",
         "-Dsun.tools.attach.attachTimeout=60000",
+        // Robolectric's ParcelFileDescriptor reads FileDescriptor.fd by reflection (DetachableFdShadow): at SDK 29 the
+        // module system refused it
+        "--add-opens=java.base/java.io=ALL-UNNAMED",
     )
     // a test JVM out of memory writes its heap here for the cause; a dir a run, named when it starts (the configuration
     // cache would keep one name); the newest two runs' dirs kept, so the run after an OOM does not take its dump with it
@@ -71,7 +79,7 @@ fun Test.unitTestSettings() {
     // the strokes' names, the docs' settings tables, the punctuation table the app ships (assets are not on the unit
     // tests' classpath)
     inputs.files(
-        rootProject.file("lexicon/stroke-order.tsv"), rootProject.file("docs/settings.md"), rootProject.file("docs/words.md"),
+        rootProject.file("lexicon/stroke-order.tsv"), rootProject.file("docs/settings.md"), rootProject.file("docs/words.md"), rootProject.file("docs/faq.md"),
         file("src/main/host-assets/pkgdata/punctuation/punc.mb.zh_CN"),
     ).withPropertyName("repoFiles").withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
     inputs.dir(file("schemas")).withPropertyName("roomSchemas")
@@ -80,6 +88,11 @@ fun Test.unitTestSettings() {
     systemProperty("themeMaker.testdata", rootProject.file("web/theme-maker/test/testdata").path)
     systemProperty("enginePaint.out", layout.buildDirectory.dir("w1-pixel").get().asFile.path)
     systemProperty("themeMaker.update", project.hasProperty("updateThemeMaker").toString())
+    // the settings crate's golden files (SettingsSearchParityTest): `-Pparity.record=true` writes them anew
+    systemProperty("parity.dir", rootProject.file("lib/engine-rs/parity").path)
+    inputs.dir(rootProject.file("lib/engine-rs/parity")).withPropertyName("parity")
+        .withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    systemProperty("parity.record", providers.gradleProperty("parity.record").getOrElse("false"))
     // the built-in themes' files and the scene's test data
     systemProperty("scene.src", rootProject.file("lib/keyboard-scene/src").path)
     inputs.dir(rootProject.file("lib/keyboard-scene/src/commonTest/data")).withPropertyName("sceneTestData")
@@ -183,8 +196,8 @@ listOf("src/main/assets/usr", "src/main/assets/descriptor.json").map(::file).fil
     check(left.isEmpty()) { "0.3.x leftovers would go into the APK, delete them: ${left.joinToString()}" }
 }
 
-// TablesSettingsUatTest runs the real engine on build/generated's blobs: as inputs they are built first (a fresh
-// checkout had none and the test's lookups failed quietly)
+// TablesSettingsUatTest runs the real engine on build/generated's blobs, and TestShelves links them into the tests'
+// text pack: as inputs they are built first (a fresh checkout had none and the test's lookups failed quietly)
 tasks.withType<Test>().matching { it.name.endsWith("UnitTest") || it.name.endsWith("UnitTestAt29") }.configureEach {
     inputs.files(tasks.named("compileEngineData"), tasks.named("compileEngineTables"))
         .withPathSensitivity(PathSensitivity.RELATIVE)
@@ -199,7 +212,15 @@ tasks.withType<Test>().matching { it.name.endsWith("UnitTest") }.configureEach {
 tasks.register<Test>("testDebugUnitTestAt29") {
     group = "verification"
     description = "The debug unit tests at SDK 29 (minSdk) alone"
-    val base = tasks.named<Test>("testDebugUnitTest").get()
+    // a benchmark testBuildType (perf.py) has no debug unit tests, and realizing every Test task reaches this one
+    val base = tasks.findByName("testDebugUnitTest") as Test?
+    if (base == null) {
+        // otherwise verifyApp29 would pass on no tests at all
+        check(providers.gradleProperty("youmo.testBuildType").getOrElse("debug") != "debug") {
+            "testDebugUnitTest is missing: testDebugUnitTestAt29 would run nothing"
+        }
+        return@register
+    }
     testClassesDirs = base.testClassesDirs
     classpath = base.classpath
     unitTestSettings()
@@ -321,5 +342,177 @@ configurations {
         exclude(group = "androidx.profileinstaller", module = "profileinstaller")
         exclude(group = "com.louiscad.splitties", module = "splitties-appctx")
         exclude(group = "com.louiscad.splitties", module = "splitties-systemservices")
+    }
+}
+
+// The Rust engine's binding for an ABI's NDK target (lib/engine-rs/ffi), each ABI's .so under outputDir as jniLibs
+// lays them out; the copy there keeps its symbols for simpleperf, the APK's is stripped when packed
+abstract class CargoNdkTask : DefaultTask() {
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @get:Input
+    abstract val cargo: Property<String>
+
+    /** The compiler's version: a new one builds again, as cargo itself would. */
+    @get:Input
+    abstract val rustc: Property<String>
+
+    @get:Input
+    abstract val profile: Property<String>
+
+    /** The debug and benchmark builds' seams (slowed writes), which a release's binding leaves out. */
+    @get:Input
+    abstract val seams: Property<Boolean>
+
+    @get:Input
+    abstract val abis: ListProperty<String>
+
+    @get:Input
+    abstract val ndk: Property<String>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val workspace: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        val cargo = cargo.get()
+        exec.exec {
+            workingDir = workspace.get().asFile
+            commandLine(
+                listOf(cargo, "ndk") + abis.get().flatMap { listOf("-t", it) } +
+                    listOf("-P", Versions.minSdk.toString(), "-o", out.path) +
+                    listOf("build", "--locked", "--profile", profile.get(), "--lib", "-p", "youmo-engine-ffi") +
+                    if (seams.get()) listOf("--features", "debug-seams") else emptyList(),
+            )
+            environment("ANDROID_NDK_HOME", ndk.get())
+            // a toolchain's cargo given by path finds its rustc beside it; cargo-ndk is found in cargo's own bin
+            File(cargo).parentFile?.let { environment("PATH", it.path + File.pathSeparator + System.getenv("PATH")) }
+        }
+    }
+}
+
+// Every ABI of the APK has the engine's library and JNA's, each loadable on 16 KB pages: without them no Chinese is
+// typed. The ELF headers are read, not zipalign's: legacy packaging compresses the .so, which `zipalign -P 16` skips.
+abstract class CheckEngineLibsTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val apkDir: DirectoryProperty
+
+    @get:Internal
+    abstract val loader: Property<com.android.build.api.variant.BuiltArtifactsLoader>
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val apks = loader.get().load(apkDir.get())?.elements?.map { File(it.outputFile) }.orEmpty()
+        if (apks.isEmpty()) throw GradleException("no APK in ${apkDir.get().asFile}")
+        val problems = apks.flatMap { apk -> problemsIn(apk).map { "${apk.name}: $it" } }
+        if (problems.isNotEmpty()) throw GradleException("the engine's libraries:\n" + problems.joinToString("\n"))
+        report.get().asFile.writeText(apks.joinToString("\n", postfix = "\n") { it.name })
+    }
+
+    private fun problemsIn(apk: File): List<String> = ZipFile(apk).use { zip ->
+        val abis = zip.entries().asSequence().mapNotNull { Regex("lib/([^/]+)/[^/]+\\.so").matchEntire(it.name)?.groupValues?.get(1) }.toSortedSet()
+        if (abis.isEmpty()) return@use listOf("no lib/<abi>/ at all")
+        abis.flatMap { abi ->
+            LIBS.mapNotNull { name ->
+                val entry = zip.getEntry("lib/$abi/$name") ?: return@mapNotNull "lib/$abi/$name missing"
+                val aligns = loadAligns(zip.getInputStream(entry).use { it.readBytes() })
+                when {
+                    aligns == null -> "lib/$abi/$name is no ELF"
+                    aligns.isEmpty() -> "lib/$abi/$name has no PT_LOAD"
+                    // 16 KB pages are 64-bit devices' alone; the NDK links 32-bit ABIs at 4 KB
+                    "64" in abi && aligns.any { it < PAGE } -> "lib/$abi/$name PT_LOAD p_align ${aligns.min()} < $PAGE"
+                    else -> null
+                }
+            }
+        }
+    }
+
+    // each PT_LOAD's p_align; null for no ELF (a header or program-header table cut short too)
+    private fun loadAligns(b: ByteArray): List<Long>? {
+        if (b.size < 52 || b[0] != 0x7f.toByte() || b[1] != 'E'.code.toByte() || b[2] != 'L'.code.toByte() || b[3] != 'F'.code.toByte()) return null
+        val wide = b[4].toInt() == 2
+        if (wide && b.size < 64) return null
+        val buf = ByteBuffer.wrap(b).order(if (b[5].toInt() == 2) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN)
+        val phoff = if (wide) buf.getLong(32) else buf.getInt(28).toLong() and 0xffffffffL
+        val phentsize = buf.getShort(if (wide) 54 else 42).toInt() and 0xffff
+        val phnum = buf.getShort(if (wide) 56 else 44).toInt() and 0xffff
+        if (phoff < 0 || phoff + phnum.toLong() * phentsize > b.size || phentsize < (if (wide) 56 else 32)) return null
+        return (0 until phnum).map { phoff.toInt() + it * phentsize }.filter { buf.getInt(it) == PT_LOAD }
+            .map { if (wide) buf.getLong(it + 48) else buf.getInt(it + 28).toLong() and 0xffffffffL }
+    }
+
+    private companion object {
+        val LIBS = listOf("libyoumo_engine_ffi.so", "libjnidispatch.so")
+        const val PAGE = 16_384L
+        const val PT_LOAD = 1
+    }
+}
+
+// The Rust engine is every build's (`-Pcargo=<path>` where cargo is not on the PATH): its .so for each build type's ABIs,
+// release's from cargo's release profile without the test seams
+run {
+    val engineRs = rootProject.layout.projectDirectory.dir("lib/engine-rs")
+    val cargoNdk = mapOf("debug" to "android-dev", "benchmark" to "android-bench", "release" to "release").mapValues { (buildType, cargoProfile) ->
+        tasks.register<CargoNdkTask>("cargoNdk" + buildType.replaceFirstChar { it.uppercase() }) {
+            description = "The Rust engine's binding for the $buildType build, cargo profile $cargoProfile."
+            cargo.set(providers.gradleProperty("cargo").orElse("cargo"))
+            rustc.set(rustcVersion(providers.gradleProperty("cargo").getOrElse("cargo"), engineRs.asFile))
+            profile.set(cargoProfile)
+            seams.set(buildType != "release")
+            abis.set(Versions.buildABIs(buildAbiOverride).toList())
+            ndk.set(androidComponents.sdkComponents.ndkDirectory.map { it.asFile.path })
+            sources.from(fileTree(engineRs) { include("Cargo.*", "*/Cargo.toml", "core/src/**", "kernel/src/**", "ffi/src/**", "host/src/**", "board/src/**", "scene/src/**", "settings/src/**",
+                "backup/src/**", "backup/door/**", "zip/src/**", "pack/src/**", "pack/build.rs", "replay/src/**") })
+            // what core reads with include_str!
+            sources.from(fileTree(rootProject.layout.projectDirectory.dir("lib/ime-core/src/main/resources")) { include("**/lattice/coarse.txt", "**/english/misspellings.txt") })
+            // what youmo-pack's build.rs reads: the trusted keys and the formats
+            sources.from(fileTree(rootProject.layout.projectDirectory.dir("app")) { include("pack-keys/*.pub", "packs.properties") })
+            sources.from(fileTree(rootProject.layout.projectDirectory.dir("lib/keyboard-scene/src/commonMain")) { include("layouts/*.xml", "themes/*.xml") })
+            workspace.set(engineRs)
+            outputDir.set(layout.buildDirectory.dir("rust/$buildType/jniLibs"))
+        }
+    }
+    androidComponents.onVariants { variant ->
+        cargoNdk[variant.buildType]?.let { variant.sources.jniLibs?.addGeneratedSourceDirectory(it, CargoNdkTask::outputDir) }
+        val name = variant.name.replaceFirstChar { it.uppercase() }
+        val check = tasks.register<CheckEngineLibsTask>("check${name}EngineLibs") {
+            description = "The $name APK's engine libraries: each ABI's, 16 KB aligned."
+            apkDir.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.APK))
+            loader.set(variant.artifacts.getBuiltArtifactsLoader())
+            report.set(layout.buildDirectory.file("intermediates/engine-libs/$name.txt"))
+            // it writes beside the APK, which this reads as a directory
+            mustRunAfter(tasks.matching { it.name == "generateBuildMetadata$name" })
+        }
+        tasks.matching { it.name == "assemble$name" }.configureEach { dependsOn(check) }
+    }
+    dependencies {
+        implementation(project(":lib:engine-binding"))
+        implementation(variantOf(libs.jna) { artifactType("aar") })
+        // the JVM tests load the host's build (cargoHostFfi) through JNA's jar
+        testImplementation(libs.jna)
+    }
+    val hostLib = engineRs.file("target/android-dev/" + System.mapLibraryName("youmo_engine_ffi")).asFile
+    tasks.withType<Test>().configureEach {
+        dependsOn(":lib:engine-binding:cargoHostFfi")
+        systemProperty("jna.library.path", hostLib.parent)
+        // a change to the engine alone leaves the generated Kotlin as it was: the library itself runs them again
+        inputs.file(hostLib).withPathSensitivity(PathSensitivity.NONE).withPropertyName("library")
+        // the tests' small engine (ScriptedHost's tinyEngineSide) is the Rust one's, `-Pyoumo.engine=kotlin` Kotlin's;
+        // EngineBridge's is the Rust one's always (RustEngineSetup)
+        systemProperty("youmo.engine", providers.gradleProperty("youmo.engine").getOrElse("rust"))
     }
 }

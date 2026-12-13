@@ -13,6 +13,8 @@ import org.fcitx.fcitx5.android.engine.learn.control.BackupOp
 import org.fcitx.fcitx5.android.engine.learn.control.LearningOp
 import org.fcitx.fcitx5.android.engine.learn.control.LearningResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -29,11 +31,11 @@ class LearningClearedTest {
     // storage full: a write refused, not saving, the record still open and taking rewrites
     private val full = LearningResult.Saving(false)
 
-    private fun told(cleared: LearningResult, saving: LearningResult): Pair<Int, List<LearningOp>> {
+    private fun told(cleared: LearningResult, saving: LearningResult, notNow: Int = R.string.learning_not_now): Pair<Int, List<LearningOp>> {
         val api = FakeHostApi()
         val asked = mutableListOf<LearningOp>()
         api.learned = { asked += it; if (it == LearningOp.Saving) saving else cleared }
-        return runBlocking { api.clearAndTell(op) } to asked
+        return runBlocking { api.clearAndTell(op, notNow) } to asked
     }
 
     private fun failedTold(saving: LearningResult, backup: BackupOp): Int {
@@ -68,10 +70,27 @@ class LearningClearedTest {
             },
             // no answer at all is not now too
             "no answer" to { assertEquals(R.string.learning_not_now, clearedMessage(null)) },
+            // the caller's why (engineMissing's, which EngineMissingTest holds), not 先解锁手机
+            "Unavailable says the caller's why" to {
+                assertEquals(R.string.engine_pack_first to listOf(op), told(LearningResult.Unavailable, stopped, R.string.engine_pack_first))
+            },
         )
     }
 
-    // a backup act tells the restart only if it rewrites the record; a copy is made in memory, so it says try again
+    // a restore's undo goes only with a clear that happened: one refused or failed cleared nothing it would bring back
+    @Test
+    fun onlyAClearThatHappenedDropsARestoresUndo() {
+        assertRows(
+            "cleared" to { assertTrue(clearedAny(told(LearningResult.Cleared(3), stopped).first)) },
+            "cleared nothing to clear" to { assertTrue(clearedAny(told(LearningResult.Cleared(0), stopped).first)) },
+            "failed" to { assertFalse(clearedAny(told(LearningResult.Failed, full).first)) },
+            "failed, record stopped" to { assertFalse(clearedAny(told(LearningResult.Failed, stopped).first)) },
+            "not now" to { assertFalse(clearedAny(told(LearningResult.Unavailable, stopped).first)) },
+            "no engine" to { assertFalse(clearedAny(told(LearningResult.Unavailable, stopped, R.string.engine_pack_first).first)) },
+        )
+    }
+
+    // a backup act tells the restart only if it needs what a restart reads again; a deletion needs none of it
     @Test
     @Uat("WD-46")
     fun aBackupActThatFailedSaysToRestartOnlyIfItRewritesTheRecord() {
@@ -88,7 +107,13 @@ class LearningClearedTest {
             "restore, saving unknown: try again" to {
                 assertEquals(R.string.learning_try_again, failedTold(LearningResult.Unavailable, BackupOp.Restore(ByteArray(0))))
             },
-            "copy, record stopped: try again" to { assertEquals(R.string.learning_try_again, failedTold(stopped, BackupOp.Copy)) },
+            // made of what the record and the lists read, which only a restart reads again
+            "copy, record stopped" to { assertEquals(R.string.learning_try_again_not_saving, failedTold(stopped, BackupOp.Copy)) },
+            "copy, storage full: try again" to { assertEquals(R.string.learning_try_again, failedTold(full, BackupOp.Copy)) },
+            // Rust's rewrites false for a word list that did not read, the record saving
+            "restore, a list unread" to {
+                assertEquals(R.string.learning_try_again_not_saving, failedTold(LearningResult.Saving(true, rewrites = false), BackupOp.RestoreKept("a")))
+            },
             "delete, record stopped: try again" to { assertEquals(R.string.learning_try_again, failedTold(stopped, BackupOp.Delete("a"))) },
         )
     }

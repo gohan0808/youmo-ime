@@ -40,7 +40,7 @@ class OwnFieldUatTest {
     private fun contextsAfterTyping(packageName: String): List<String> {
         h.start(packageName = packageName)
         h.api.calls.clear()
-        h.service.currentInputConnection.commitText("我", 1)
+        h.service.currentInputConnection!!.commitText("我", 1)
         h.service.onUpdateSelection(0, 0, 1, 1, -1, -1)
         h.after(500)
         h.idle()
@@ -58,6 +58,22 @@ class OwnFieldUatTest {
     fun thisAppsOwnFieldLearnsNothing() {
         val told = contextsAfterTyping(h.service.packageName)
         assertTrue(told.toString(), told.isNotEmpty() && told.all { it.startsWith("engineContext(, false") })
+    }
+
+    // Android 10 to 13: the report comes on the stack of the edit, inside the editing session's call
+    @Test
+    fun aFieldReportingInsideTheEditIsTypedIn() {
+        h.start(packageName = h.service.packageName)
+        h.reportsInside = true
+        h.emit(HostEvent.Commit("你好", -1))
+        assertEquals("你好", h.field.text.toString())
+        h.emit(HostEvent.Commit("“”", 1))
+        assertEquals("你好“”" to 3, h.field.text.toString() to h.field.selectionStart)
+        h.service.deleteSelection()
+        h.service.applySelectionOffset(-2, 0)
+        assertEquals(1 to 3, h.field.selectionStart to h.field.selectionEnd)
+        h.service.deleteSelection()
+        assertEquals("你”" to 1, h.field.text.toString() to h.field.selectionStart)
     }
 
     private fun shown(text: String) = KeyboardHarness.all(h.inputView).filterIsInstance<TextView>().firstOrNull { h.shown(it) && it.text.toString() == text }

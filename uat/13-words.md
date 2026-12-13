@@ -3,7 +3,7 @@
 区域代号 `WD`。要导入的文件先放到手机的"下载"目录：
 
 ```sh
-adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/words.csv uat/fixtures/extra.dict uat/fixtures/scel/extra.scel uat/fixtures/big-words.txt uat/fixtures/rime-words.dict.yaml uat/fixtures/mixed-words.txt uat/fixtures/initials-words.txt uat/fixtures/gbk-words.txt uat/fixtures/log-words.txt uat/fixtures/binary-words.bin uat/fixtures/pinyin-first.txt uat/fixtures/rime-percent.dict.yaml uat/fixtures/trad-words.txt uat/fixtures/trad-big5.txt uat/fixtures/no-pinyin-some.txt uat/fixtures/no-pinyin-most.txt /sdcard/Download/
+adb push uat/fixtures/userwords.txt uat/fixtures/shijian-words.txt uat/fixtures/dict-words.txt uat/fixtures/words.csv uat/fixtures/extra.dict uat/fixtures/scel/extra.scel uat/fixtures/big-words.txt uat/fixtures/rime-words.dict.yaml uat/fixtures/mixed-words.txt uat/fixtures/initials-words.txt uat/fixtures/gbk-words.txt uat/fixtures/log-words.txt uat/fixtures/binary-words.bin uat/fixtures/pinyin-first.txt uat/fixtures/rime-percent.dict.yaml uat/fixtures/trad-words.txt uat/fixtures/trad-big5.txt uat/fixtures/no-pinyin-some.txt uat/fixtures/no-pinyin-most.txt /sdcard/Download/
 ```
 
 ## 用户词库
@@ -19,7 +19,7 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **前提**：B0-设置。
 - **操作**：**词库与短语 → 用户词库**，在"手动添加的词"里点 **+**，词填「澜境花园」，拼音填 `lan jing hua yuan`，保存；再点 **+** 加「鲸喵屿」，拼音 `jing miao yu`；回测试页打 l a n j i n g h u a y u a n；点 ⌫ 删光，打 j i n g m i a o y u；删光，打 w o z h u z a i j i n g m i a o y u。回去点「澜境花园」，选 **编辑**，改成「澜境公园」（拼音 lan jing gong yuan）保存；回测试页打 lanjinggongyuan；再回去点它选 **删除**，回测试页再打 lanjinggongyuan。
 - **预期**：加第一个词后列表里出现「澜境花园」，词数从 0 变 1；打字时「澜境花园」排第一（「蓝鲸花园」不是词库里的词，只是能按整句打出来，没有同拼音的词时加的词排第一）；jingmiaoyu 第一个是「鲸喵屿」，整句第一个是「我住在鲸喵屿」；编辑后列表显示「澜境公园」，打字时它排第一（没有同拼音的词库词）；删除后它不在列表里，也不在候选里（输入法自己的设置页里打的字不学，删掉就只是不再当词给出）。
-- **JVM**：`WordsUatTest.aWordAddedByHandTypedAtOnceInSentencesEditedDeleted`（:lib:ime-eval:uatTest，真数据：打字和词库这一半）、`SettingsPagesUatTest.aWordAddedByHandListedCountedEditedDeleted`（列表里出现、词数 0→1、编辑框填着原词和拼音、改后和删除后的列表）；设备上留作冒烟（真设备上从词库页加词到键盘打出来的整条）。
+- **JVM**：`WordsUatTest.aWordAddedByHandTypedAtOnceInSentencesEditedDeleted`（:lib:ime-eval:uatTest，真数据：打字和词库这一半）、`WordsPagesUatTest.aWordAddedByHandListedCountedEditedDeleted`（列表里出现、词数 0→1、编辑框填着原词和拼音、改后和删除后的列表）；设备上留作冒烟（真设备上从词库页加词到键盘打出来的整条）。
 
 ### WD-06 [P1] 屏蔽词
 - **前提**：B0-设置。
@@ -40,6 +40,12 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **操作**：**用户词库 → 自动学到的词** 里点「汪小明」，选 **删除**；回测试页打 w a n g x i a o m i n g，再打 w x m。
 - **预期**：列表里没了；wangxiaoming 第一个是「王小明」，候选里没有「汪小明」（它不在词库里，删了就没了）；wxm 里也没有它。
 - **JVM**：`LexiconUatTest.aLearnedWordDeletedIsGone`（:lib:ime-eval:uatTest，真数据）（删掉学到的「汪小明」后 wangxiaoming 第一是「王小明」、没有它，wxm 也没有）；设备上不跑。
+
+### WD-08b [P1] 删掉学到的词，选它的习惯一起清
+- **前提**：B0。
+- **操作**：打 m o h o u，记下第一个候选；点「莫」再点「猴」；再打 m o h o u，点「莫猴」（学成你的词）；**用户词库 → 自动学到的词** 里删掉「莫猴」；回测试页打 m o h o u。这样做 5 轮。
+- **预期**：每轮删掉以后，mohou 的第一个都和最开始一样（「膜厚」），不是「莫猴」（第 3 轮起「猴」在「莫」后面已经是首选、两字常连着选，删词时这些习惯一起清掉）；「莫猴」不在列表里。
+- **JVM**：`LexiconUatTest.aLearnedWordDeletedRoundAfterRoundRanksAsBefore`（:lib:ime-eval:uatTest，真数据，uatRust 同一脚本过 Rust 引擎）；iOS 的 `test4Learning` 在多轮跑过的真机词库上测同一件事；设备上不跑。
 
 ### WD-09 [P1] 导入到用户词库，成为导入的词
 <!-- learning: U-101 -->
@@ -62,12 +68,24 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **预期**：导出存成 `youmo-words-日期.fxlb`（用户词库页"文件"一节的 **导出**）；选了这个文件后不问并入哪个词库，出的是恢复备份的确认框（写着来源和日期），点 **确定** 按自己的备份合并；导入后「蓝鲸花园」在"手动添加的词"里、「汪小明」在"自动学到的词"里、「时间」在屏蔽的词里；不离开 **词库与短语** 页，用户词库那一行显示的个数已是恢复后的；回测试页点 w a n g x i a o m i n g，第一个是「汪小明」。
 - **JVM**：`LexiconUatTest.anExportImportedElsewhereHasTheAddedBlockedAndLearned`（:lib:ime-eval:uatTest，真数据）（导出的备份字节恢复到新装：头部可读（确认框）、添加的、屏蔽的、学到的各在原处，汪小明第一（文件名和保存界面是系统的））；设备上不跑。
 
+### WD-10b [P1] 导入以前版本导出的文本文件，里面学到的词很多（500 个），每个都学到
+- **前提**：B0-设置；一个以前版本的用户词库导出的文本文件（现在的导出是 `.fxlb`，走 WD-10），里面 500 个学到的词：第一行 `# youmo-words 1`，之后每行 `~ 词 拼音 次数`，拼音的音节用 `'` 连起来（`~ 鲸喵屿 jing'miao'yu 3`），用 `big-words.txt` 前 500 行做（把拼音里的空格换成 `'`）。
+- **操作**：**词库与短语 → 导入词库** 选它；看 **用户词库 → 自动学到的词**；回测试页打第 1、第 201、第 500 个词的拼音。
+- **预期**：导入完成；三个词都在「自动学到的词」里，打它们的拼音时各排第一（一次导入分几块写进学习记录，后面几块的词不丢）。
+- **JVM**：`LexiconUatTest.anExportOfManyLearnedWordsIsLearnedWhole`（:lib:ime-eval:uatTest，真数据，uatRust 在 Rust 引擎上照跑）；设备上不跑。
+
 ### WD-10a [P1] 备份带着导入的词，恢复后仍是那次导入
 <!-- learning: U-101 U-106 -->
 - **前提**：B0-设置，`big-words.txt`（1001 个带拼音的词）已放到"下载"目录；**词库与短语 → 导入词库** 选它，并入"用户词库"（1001 个导入的词）。
 - **操作**：**用户词库 → 学习备份 → 另存一份到看得见的文件夹**，读提示，确定，存到"下载"；重置应用；**用户词库 → 学习备份 → 从备份恢复** 选刚存的文件，确定；再点 **词库与短语 → 导入的词**。
 - **预期**：另存前提示用这台手机的人都能拷走这份文件；"下载"里多了 `youmo-learning-<年月日>.fxlb`；恢复后 **导入的词** 里仍是 `big-words.txt` 那一批，1001 个词，能整批撤掉。（用户词库的 **导出** 也是这样的 `.fxlb`，同样带着这一批，见 WD-10。）
 - **JVM**：`LexiconUatTest.aBackupKeepsTheImportedBatch`（:lib:ime-eval:uatTest，真数据）（另存的备份恢复后仍是 big-words.txt 那一批 1001 个，能整批撤掉（另存前的提示是界面））；设备上不跑。
+
+### WD-69 [P1] 导入的词：往后翻、展开以后点它，上屏的就是它；简拼下也在前几页
+- **前提**：B0；导入一批词库里没有的 shi jian 词（`uat/fixtures/shijian-words.txt`，40 个，如「时剑」「石舰」，并入"用户词库"）。
+- **操作**：分别打 shijian、sj、shij、sjgl、shijianguanli，看候选在哪里出现导入的词；把候选往后滑、点展开，再点栏上或展开页里的一个导入的词。
+- **预期**：shijian、sj、shij 的前 40 个候选里就有导入的词（sjgl、shijianguanli 在整句后面，前 100 个里有）；往后滑、展开以后，已经看到的候选位置都不变；点的导入的词就是上屏（或编码行开头）的那个。
+- **JVM**：`CandidatesReadOnUatTest.importedWordsStayWhereTheBarShowedThemAndATapTakesThem`（:lib:ime-eval:uatTest，真数据）、`CandidatesReadOnUatTest.noHabitMovesWhatTheBarFetched`（全拼和小鹤，学过、加过、导入过词）、ime-core `HabitRankerTest.importsGoAfterTheLastSpeltAsTheCodeAmongTheFirstSixteenOnly`；设备上不跑。
 
 ## 导入词库
 
@@ -226,11 +244,6 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 
 升级时删不掉已转换文本的那一下（F3660：`.txt` 已转成 `.gz` 但删除被拒）没有用例：当初在 redroid 上 adb 改不了应用目录的权限让删除被拒而旁边的改名照常，用 root 去改又不像真手机，单元测试也造不出。它留下的状态（`.merged.left` 记着的文本）之后的合成怎么处理，由 WD-14t2 用 adb 直接造出来测。
 
-### WD-14v [P1] 装回 0.3.2：导入的基础词库藏起来，文件留着
-- **前提**：这一版正式版，按 WD-14d 把雾凇拼音并入基础词库，再按 WD-11 导入 `dict-words.txt` 并入基础词库后把它 **关闭**（目录里是 `frost_dict_for_fcitx5.txt.gz`、`dict-words.txt.gz.disable`）。
-- **操作**：照用户装回旧版的路（docs/faq.md「想装回旧版本」；正式版不能 `install -r -d` 留着数据降级，手机上只能卸载）：**备份全部**，把文件拷到电脑；卸载；装 v0.3.2 正式版，走完向导，把备份推回"下载"，**从备份恢复** 选它；回测试页打 x i m u z h e n；打开词库页；看词库目录。
-- **预期**：0.3.2 里键盘照常打字，不崩；ximuzhen 的候选里没有「溪木镇」（frost 才有的词，0.3.2 和这一版的基础词库都没有；「阿坝州」基础词库本来就有，测不出），词库页"基础词库"一节没有 frost；词库目录里 `frost_dict_for_fcitx5.txt.gz`、`dict-words.txt.gz.disable` 还在。从 0.3.2 再回到这一版要先升到 0.6.2（0.4 及更早不再直接升级），由 0.6.2 把这些词库合回来，这里不测。这一条在发版时用正式版跑。
-
 ### WD-14w [P1] 升级转换词库时导入新词库
 - **前提**：B0-设置，按 WD-14h 的前提放好 0.3.1 样子的 `frost.txt`（不放 `old.txt.disable`）；`dict-words.txt` 已放到"下载"目录；`frost.txt` 照 WD-14t 接上注释行。
 - **操作**：回测试页点输入框弹出键盘；空闲栏出现「正在升级词库格式 N%」、N 还不到 30 时，回 **词库与短语 → 导入词库** 选 `dict-words.txt`，选"基础词库（推荐）"点 **导入词库**，点之前看一眼词库目录（还有 `frost.txt` 才算；没有就是转换已经做完，重新放好前提再来），看对话框里的进度，等它关上（最多五分钟）；对话框里没出现「正在转换」时，看点下去之后目录里还有没有 `frost.txt`：没有就是转换在点之前刚做完，重新放好前提再来；回测试页打 k e m i a o t a n g p u、a b a z h o u；打开词库页。
@@ -256,7 +269,7 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **JVM**：`DictionaryUatTest.aTextNotConvertedForSpaceIsKeptTillThereIsRoom`（写不出时列为没转换成（不是读不了），small.txt 留着、没有氪喵星港；腾出后重开页面转换成 small.txt.gz、有氪喵星港）；设备上不跑。
 
 ### WD-14u [P1] 新装后恢复 0.3.2 的备份：不开词库页，导入的词也回来
-- **前提**：B0-设置，按 WD-11 把 `dict-words.txt` 并入基础词库；**备份与恢复 → 备份全部** 存到"下载"；把这份备份改成 0.3.2 的样子：里面的 `external/data/pinyin/dictionaries/dict-words.txt.gz` 换成解压后的 `dict-words.txt`（0.3.2 的备份就是这样），存成 `youmo_032.zip` 放回"下载"；重置应用（README「重置」）。
+- **前提**：B0-设置，按 WD-11 把 `dict-words.txt` 并入基础词库；做一份带这个词库的 0.3.2 备份（这一版的备份是 `.youmobackup`，带校验，改不了）：复制真的 0.3.2 备份 `uat/fixtures/upgrade/v0.3.2/backup.zip`，往里加 `external/data/pinyin/dictionaries/dict-words.txt`（就是 `uat/fixtures/dict-words.txt`，0.3.2 的备份里导入的词库是这样存的），debug 包再用 `uat/gates/gates.py` 的 `retarget` 改成它的包名，存成 `youmo_032.zip` 放到"下载"；重置应用（README「重置」）。
 - **操作**：**备份与恢复 → 从备份恢复** 选 `youmo_032.zip` 并确认；等应用重启；不打开设置里的词库页，直接回测试页弹出键盘，打 k e m i a o t a n g p u（没有就过几秒再打，最多一分钟）；然后看词库目录和词库页。
 - **预期**：一分钟内 kemiaotangpu 的候选里有「氪喵糖铺」；词库目录里是 `dict-words.txt.gz` 和 `merged.ymd`，没有 `dict-words.txt`；词库页"基础词库"一节列出 dict-words，已开启，写着词数。
 - **JVM**：`BackupUatTest.a032BackupOnAFreshInstallBringsItsDictionaryWithoutThePage`（0.3.2 样子的备份恢复到新装，不开词库页，启动后转换成 dict-words.txt.gz、有氪喵糖铺）；设备上不跑。
@@ -274,7 +287,7 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **前提**：B0-设置。
 - **操作**：**词库与短语 → 自定义短语**，点 **+**：输入码 `dz`，候选位置 1，短语「北京市海淀区」，保存；回测试页打 d z 看候选；选第二个候选 W，点 **。**；再点 d z 选 W，点 **。**；再点 d z。回去点这一行的文字（不是笔图标），在打开的编辑对话框里把短语改成「上海市」保存；回测试页打 dz 看候选；再回去点这一行，在对话框里点 **删除**；回测试页打 dz。
 - **预期**：加好后打 dz 候选第一个是「北京市海淀区」；选过两次 W 后第一个仍是「北京市海淀区」，W 排在它后面的第一个（学到的只在短语以外排）；改后候选第一个是「上海市」；删除后打 dz 没有这条短语。
-- **JVM**：`WordsUatTest.aCustomPhraseAddedNotMovedByLearningEditedDeleted`（:lib:ime-eval:uatTest，真数据：打字和词库这一半）、`SettingsPagesUatTest.aCustomPhraseAddedEditedOnItsRowAndDeleted`（自定义短语页 + 加 DZ（存成 dz）、点行文字打开填好的编辑框改成上海市、框里的删除；每次离开页面存进短语文件并让引擎重读）；设备上不跑。导入、导出见 WD-37。
+- **JVM**：`WordsUatTest.aCustomPhraseAddedNotMovedByLearningEditedDeleted`（:lib:ime-eval:uatTest，真数据：打字和词库这一半）、`WordsPagesUatTest.aCustomPhraseAddedEditedOnItsRowAndDeleted`（自定义短语页 + 加 DZ（存成 dz）、点行文字打开填好的编辑框改成上海市、框里的删除；每次离开页面存进短语文件并让引擎重读）；设备上不跑。导入、导出见 WD-37。
 
 ### WD-19 [P1] 自定义短语在每种键盘上都能打
 - **前提**：B0-设置，在 **词库与短语 → 自定义短语** 里加输入码 `dz`、位置 1、短语「北京市海淀区」；拼音的键盘依次试九键、14 键、18 键，双拼（26 键、18 键、14 键、九键）、五笔和英文；英文的键盘也选成九键试一次。
@@ -286,7 +299,7 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **前提**：B0-设置。
 - **操作**：**词库与短语 → 自定义短语**，点 **+**：输入码打 `DZ`，候选位置 1，短语「北京市海淀区」，保存；离开再打开这一页看这一行；回测试页全键盘打 d z；再在 **输入法 → 拼音** 里把 **键盘** 选成「九键」，回测试页点 3 9。
 - **预期**：列表里输入码显示 `dz`，不是 `DZ`；全键盘和九键上「北京市海淀区」都是第一个候选（docs/words.md「大写会存成小写」）。
-- **JVM**：`SettingsPagesUatTest.aCustomPhraseAddedEditedOnItsRowAndDeleted`（键入 `DZ` 存成 `dz`，组字中键入的大写字母变成小写、输入法的组字区间保住；列表的显示和重新打开这一页不在内）、`LexiconUatTest.aPhraseOnEveryKeyboard`（同 WD-19，结果记在 WD-19 下；:lib:ime-eval:uatTest，dz 在每种键盘上第一）；设备上不跑。
+- **JVM**：`WordsPagesUatTest.aCustomPhraseAddedEditedOnItsRowAndDeleted`（键入 `DZ` 存成 `dz`，组字中键入的大写字母变成小写、输入法的组字区间保住；列表的显示和重新打开这一页不在内）、`LexiconUatTest.aPhraseOnEveryKeyboard`（同 WD-19，结果记在 WD-19 下；:lib:ime-eval:uatTest，dz 在每种键盘上第一）；设备上不跑。
 
 ### WD-36 [P1] 码表里只有短语能打出的编码：点一下才上屏
 - **前提**：B0-设置，添加五笔，在 **词库与短语 → 自定义短语** 里加输入码 `abb`、位置 1、短语「张三」（`abb` 换成五笔里没有任何字词以它开头的编码也行：`qm` 这类两码下面都有更长的码，短语排不到第一）。
@@ -308,7 +321,7 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **前提**：B0，按 PY-34 让「汪小明」成为你的词，点 s h i，长按第五个候选选 **固定首位**，按 PY-29 屏蔽「是」；然后照 PY-34 的做法，把「鲸喵屿」（j i n g m i a o y u，一个字一个字选）选两次，让它在「汪小明」之后成为你的词。
 - **操作**：打开 **词库与短语 → 用户词库**，看页顶和各页；在"自动学到的词"里点右上角菜单，勾 **最近学到的在前**。
 - **预期**：页顶有 **用我的输入习惯** 和 **自动备份** 两个开关；有手动添加的词、自动学到的词、屏蔽的词、不再联想的搭配、固定的词这几页（导入的词在 **词库与短语 → 导入的词**）；「汪小明」显示次数 2 和今天的日子（只到天，没有几点几分）；固定的字在"固定的词"里，「是」在"屏蔽的词"里；勾上 **最近学到的在前** 后，最近成为你的词的排在上面：「鲸喵屿」在最上，「汪小明」紧跟其下。
-- **JVM**：`SettingsPagesUatTest.theUsersWordsListsCountsAndDays`（页顶两个开关、各页入口；次数 2 和只到天的日子；最近学到的在前；屏蔽的词）；设备上不跑。
+- **JVM**：`WordsPagesUatTest.theUsersWordsListsCountsAndDays`（页顶两个开关、各页入口；次数 2 和只到天的日子；最近学到的在前；屏蔽的词）；设备上不跑。
 
 ### WD-22 [P1] 固定的词一步取消
 <!-- learning: U-80 U-83 -->
@@ -317,19 +330,26 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **预期**：C 不在列表里了；shi 的第一个是原来的第一个。
 - **JVM**：`LexiconUatTest.aPinUndoneInOneStep`（:lib:ime-eval:uatTest，真数据）（固定的词列出 C，取消后 shi 第一是原来的）；设备上不跑。
 
+### WD-70 [P1] 往后排的词：列出、取消；清掉最近、清空学到的留着，全部清空没了
+- **前提**：B0，点 s h i，长按第一个候选 A 选 **往后排**。
+- **操作**：打开 **用户词库**，看「往后排的词」一行；点进去看 A 这条，点 A，在确认框里点 **取消往后排**；回测试页点 s h i。再把 A 往后排一次，**清掉最近 → 最近 10 分钟**，读确认框，确认，点 s h i；**清空学到的**（不勾全部清空），点 s h i；**清空学到的** 勾上全部清空，点 s h i。
+- **预期**：「固定的词」下面一行是「往后排的词」，写着 1 个；A 这条写着「在 shi 下排到第一页后面 · 全拼」；取消后列表空了，shi 第一个是 A。清掉最近的确认框「你自己做的不撤：」里「固定」后面紧跟着「往后排」。清掉最近、清空学到的以后 A 仍在第一页后面（往后排是你主动做的）；全部清空后 A 回到第一个。
+- **JVM**：app `WordsPagesUatTest.aDemotedWordIsCountedListedAndTakenBack`（行的位置、条目写法、取消）；ime-core `EnginesDemoteTest.aDemotionIsMadeFromTheMenuListedAndTakenOff`（列出、个数、取消）、`DemoteControlTest.clearingWhatWasLearnedKeepsItTillAllIsCleared`、`DemoteControlTest.clearingRecentKeepsItAndUndoesThePickThatLiftedIt`；设备上不跑。
+
 ### WD-25 [P1] 清空学到的：不勾全部清空留下你的词，勾上回到刚装好
 <!-- learning: U-86 D17 F3108 -->
 - **前提**：B0，按 PY-54 在「他」后面连着选两次「点了」，按 PY-34 让「汪小明」成为你的词，点 s h i，长按第五个候选 C 选 **固定首位**，按 PY-29 屏蔽「是」；另外按 TBL-36 在五笔的 fghy 下屏蔽「寸」。
 - **操作**：打开 **用户词库**，点 **清空学到的**，读确认框，不勾 **全部清空**，确认；回测试页打「他」，点 d l；点 ⌫ 删掉，点 **。**，点 w x m；点 ⌫，点 s h i。再打开 **用户词库**，点 **清空学到的**，勾 **全部清空**，读确认框，确认；回测试页点 w a n g x i a o m i n g；点 ⌫，点 s h i；切到五笔，点 f g h y。
 - **预期**：不勾时确认框逐项写着清什么、留什么，写明自定义短语不在这里清、清空以后不能"退回恢复前"；清空后「他 dl」第一个是「的脸」；wxm 里仍有「汪小明」（还是你的词，次数 0）；shi 的第一个仍是 C；候选里仍没有「是」。勾上后确认框写明"屏蔽的 2 个词会重新出现"（「是」和码表里的「寸」），并改为"回到刚装好，清掉：…"，固定、屏蔽、你的词都列在清掉里，"留下"只有自定义短语；清空后「王小明」第一、候选里没有「汪小明」；shi 里有「是」，C 不再固定；fghy 下「寸」又出现了。
 - **JVM**：`LexiconUatTest.clearingTheLearnedKeepsYourWordsUnlessAll`（:lib:ime-eval:uatTest，真数据）（不勾：他 dl 的脸第一、wxm 有汪小明、shi 第一仍 C、没有是；勾上：王小明第一、没有汪小明、是回来、fghy 有寸（确认框文字是界面））；勾上时词表里这一版读不懂的行（以后的版本写的）也删掉、不在下一版里回来见 ime-core `WordListsTest.aClearEmptiesTheListsAndTheLinesThatDoNotRead`、`EnginesLearningTest.aClearOfEverythingEmptiesTheWordListsOfTheLinesThisBuildDoesNotRead`（只有后来的版本写的文件才看得到，设备上造不出），这次没读出来的词表文件也删掉、下次启动不回来见 `WordListsTest.aClearDeletesAListThatDidNotRead`；设备上不跑。
+- **鸿蒙**：设备上手工照做「不勾全部清空」那一半（设置 → 用户词库 → **清空学到的**）：清空后学到的（他 dl 的「点了」）没了，汪小明还在；之前恢复过备份的，**学习备份** 里「退回恢复前」变灰。
 
 ### WD-30 [P1] 搜索、多选删除、点"撤销"就回来
 <!-- learning: U-80 -->
 - **前提**：B0-设置，在用户词库里手动加「澜境花园」（lan jing hua yuan）和「幽默」（拼音留空）。
 - **操作**：打开 **用户词库 → 手动添加的词**，记下词数；搜 `lan`；再搜「幽」；清空搜索框，长按「澜境花园」再点「幽默」选中两个，点删除，读确认框，确认；马上点底部提示里的 **撤销**；回测试页点 l a n j i n g h u a y u a n。
 - **预期**：搜 lan 只剩「澜境花园」；搜「幽」只剩「幽默」；确认框写着要删 2 个；删后列表空了（词数 0），底部提示"已删掉 2 个 · 撤销"；撤销后两个词都回来，词数和删之前一样；lanjinghuayuan 第一个是「澜境花园」。
-- **JVM**：`SettingsPagesUatTest.searchDeleteSeveralAndTakeThemBack`（搜 lan、搜幽、长按多选、确认框写 2 个、删后列表空、提示带撤销、撤销后回来。lanjinghuayuan 打出它是引擎的事）；设备上不跑。
+- **JVM**：`WordsPagesUatTest.searchDeleteSeveralAndTakeThemBack`（搜 lan、搜幽、长按多选、确认框写 2 个、删后列表空、提示带撤销、撤销后回来。lanjinghuayuan 打出它是引擎的事）；设备上不跑。
 
 ### WD-33 [P2] 前面的词组文字已在前面时，后面的词组位置不前移
 - **前提**：B0-设置，在 **自定义短语** 里加 `nihao` → 你好（位置 2）和 `nihao` → 您好呀（位置 3）。
@@ -341,13 +361,13 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **前提**：B0-设置；已有自定义短语 `dz` →「北京市海淀区」（同 WD-18）；把 `uat/fixtures/phrases.txt`（`dz,1=北京市海淀区`、`sh,1=上海`）推到 `/sdcard/Download/`。
 - **操作**：**词库与短语 → 自定义短语**，等 **+** 出现，右上角 ⋮ → **导入**，在下载里选 phrases.txt；返回，再进这一页看列表；回测试页打 s h；再回这一页 ⋮ → **导出**，在下载里保存；取回导出的文件看内容。
 - **预期**：导入后列表里「北京市海淀区」只有一条（已有的不重复加），多了 sh →「上海」，页底只有一个提示条「导入了 1 条短语」带 **撤销**（不另弹「已添加 1 个项目」，也没有另一条 toast；脚本截图留给人看）；点 **撤销** 只少了 sh，「北京市海淀区」还在，再导入一次照常加上 sh；离开再回来两条都在；sh 第一候选是「上海」；下载里多出一个导出的文件（同名的已有时存成「… (1).txt」），里面有 `dz,1=北京市海淀区` 和 `sh,1=上海` 两行。（导入最多加到 5000 条，见 WD-37a。）
-- **JVM**：`SettingsPagesUatTest.nothingIsAddedToTheCustomPhrasesBeforeTheirFileIsRead`（短语文件读完前没有 +、导入导出不可用；读完前送达的导入、导出等读完再做：导入不重复、离开页面时存下，导出不是空文件；这一状态手上看不到，只在 JVM 上断言）、`ListPagesReadUatTest.anImportSaysItsCountOnTheUndoBarThatTakesBackOnlyIt`（提示条是「导入了 1 条短语」带撤销，没有「已添加」、没有 toast；撤销只删 sh；什么都没导入时照旧弹 toast）；设备上照跑：文件选择器、导入导出的真实文件只在设备上有。
+- **JVM**：`WordsPagesUatTest.nothingIsAddedToTheCustomPhrasesBeforeTheirFileIsRead`（短语文件读完前没有 +、导入导出不可用；读完前送达的导入、导出等读完再做：导入不重复、离开页面时存下，导出不是空文件；这一状态手上看不到，只在 JVM 上断言）、`ListPagesReadUatTest.anImportSaysItsCountOnTheUndoBarThatTakesBackOnlyIt`（提示条是「导入了 1 条短语」带撤销，没有「已添加」、没有 toast；撤销只删 sh；什么都没导入时照旧弹 toast）；设备上照跑：文件选择器、导入导出的真实文件只在设备上有。
 
 ### WD-37a [P2] 自定义短语导入最多加到 5000 条，手动加不受限
 - **前提**：B0-设置；自定义短语已有 4999 条（JVM 上直接写进短语文件；设备上造不出这么多，不跑）。
 - **操作**：**词库与短语 → 自定义短语** ⋮ → **导入** 一个有 3 条新短语的文件；再点 **+** 手动加一条。
 - **预期**：导入只加 1 条，列表到 5000 条，页底提示条「导入了 1 条短语；另有 2 条没导入：导入最多加到 5000 条」带 **撤销**（整句显示得下，停留比普通提示条长）；手动加的照常加上（这个上限只管导入）。以前就超过 5000 条的列表不删，再导入什么都不加：这时没有提示条，「导入了 0 条短语；另有 N 条没导入：…」弹成 toast。
-- **JVM**：`SettingsPagesUatTest.anImportFillsTheCustomPhrasesToTheirLimitAndSaysTheRest`（已有 4999 条再导入 3 条：加 1 条，提示条写另 2 条没导入；满 5000 条后用 **+** 对话框再加一条，列表是 5001 条）；设备上不跑。
+- **JVM**：`WordsPagesUatTest.anImportFillsTheCustomPhrasesToTheirLimitAndSaysTheRest`（已有 4999 条再导入 3 条：加 1 条，提示条写另 2 条没导入；满 5000 条后用 **+** 对话框再加一条，列表是 5001 条）；设备上不跑。
 
 ### WD-65 [P0] 打开自定义短语、常用词页不提示「已添加」，已有的不会被撤销删掉
 - **前提**：B0-设置；已有自定义短语 `bj` →「北京」，常用词「米字旁 → 米、糸」「木字旁 → 木」。
@@ -371,7 +391,7 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **前提**：同 WD-39；双拼方案自然码。
 - **操作**：九键打 6 9 7；14 键按 m、z、p 所在的键；双拼 26 键打 m i z i p h。
 - **预期**：三种键盘上候选第一个都是「米」。
-- **JVM**：`LexiconUatTest.aCommonWordOnTheNineAnd14KeysAndInShuangpin`（:lib:ime-eval:uatTest，真数据）、ime-core `CommonWordsInSessionTest.onEveryPinyinKeyboardByItsKeysTheInitialsOfTwoOnFullPinyinAlone`（18 键、九键双拼也在内）；设备上不跑。
+- **JVM**：`LexiconUatTest.aCommonWordOnTheNineAnd14KeysAndInShuangpin`（:lib:ime-eval:uatTest，真数据）、ime-core `CommonWordsInSessionTest.onEveryPinyinKeyboardByItsKeysTheInitialsOfTwoOnFullPinyinAloneNoInitialsWithAbbreviationsOff`（18 键、九键双拼也在内）；设备上不跑。
 
 ### WD-41 [P1] 常用词：几条键相同、部分输入不出、固定压不过
 - **前提**：常用词只有「米字旁 → 米」「木字旁 → 木」；打 mzp，长按第三个候选选 **固定首位**。
@@ -406,8 +426,9 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 ### WD-46 [P1] 学到的词存不下时，用户词库页和 ⋯ 面板顶上都说一声，存得下了就不说
 - **前提**：B0-设置；学习记录写不进存储（模拟器上 `adb root` 后用大文件把 `/data` 填满，见 PR-50 的做法：之后的写都失败，截回和重新打开文件仍成功），打几个字让它写一次。
 - **操作**：打开 **词库与短语 → 用户词库** 看页顶；回测试页点工具栏 **⋯** 看面板最上面。删掉大文件，打几个字（让它再写一次），再看这两处，不重启键盘。
-- **预期**：存不下时，用户词库页顶第一行和 ⋯ 面板最上面一行都是「学到的词现在没在保存：只记在内存里……」；面板下面的按钮照旧。删掉大文件后下一次写成功，两处都没有这一行，不用重启；存得下以后在用户词库里 **清空学到的** 成功（把学习记录整个重写），这一行同样消失；清掉最近一段时间只在学习记录文件里有这段时间的记录、文件因此重写时才让它消失，这段时间在文件里没有记录时（存不下那会儿打的字只在内存里，常常就是这样）这一行留到下一次写成功，但这段时间学到的照样忘掉：没写下、只在内存里的，不管什么时候打的、做的（存不下那会儿做的固定、不再联想也算），清掉最近时一起忘掉（它们本来也撑不过键盘重启）。写失败后学习记录文件截不回、也重开不了时（学习记录从此不再接受写，到键盘重启为止），**清掉最近** 和 **清空学到的** 都提示「没清掉：学到的词现在存不下，重启键盘后再清」，什么都没清（自动备份和「退回恢复前」那份也都还在）；出路是重启键盘（在系统设置的应用信息里强行停止，或重启手机）后再清。这时（或这次学习记录根本没打开）从备份恢复、退回恢复前没做成，同样提示「没做成：学到的词现在存不下，重启键盘后再试」。长按 **删除** 删的词（连同一起删掉的、显示一样的词）没写进学习记录、只在内存里时（存储满，或记录停写），存不下以来没写进去的只有这一次删除，点候选栏上方小条里的 **撤销** 照常撤回，和平常撤销一样；它之前或之后还有别的只在内存里（存不下以后才学到、又删掉的词，或删词以后又打的字），小条说「已经撤销不了了」，什么都不动，别的也不丢。长按 **删除** 时按的那个没删成，提示「候选已经变了，没做」（不带撤销）；一起删掉的显示一样的词平时当场放回，存不下且另有只在内存里的学习时仍删着，别的不丢。固定首位、不再联想、屏蔽的撤销不重写学习记录（固定、不再联想和形码的屏蔽写一条相反的记录，拼音、英文的屏蔽记在各自的文件里），存不下时也照常撤回；这次学习记录根本没打开（只在内存里学）时，撤销删词也说「已经撤销不了了」，词仍删着；删除已经写进学习记录、撤销时重写学习记录没成（记录停写，或重写时存储满）时，小条换成「没撤销成：学到的词现在存不下」，不再带 **撤销** 按钮，不提再试或重启；用户词库页里删词后点底部提示的 **撤销** 没写成时，也提示这一句，撤销不了时同样提示「已经撤销不了了」。只是存储满（像这里填满 `/data`：学习记录还开着，只是写不下）时没清掉、没做成，提示的是「没清掉，再试一次」「没做成，再试一次」（清除、恢复、退回），不说重启：重启没用，清出空间后不重启再试就行；学到的词照常在保存、别的原因没清掉、没做成时也是这两句。存一份备份不重写学习记录，没做成时一律是「没做成，再试一次」。（这几句提示和撤销只由下面 JVM 行的 `LearningClearedTest`、`CandidateMenuUatTest`、`LearningControlTest`、`UnwrittenLearningControlTest`、`BackupControlTest`、`EnginesRecordFaultTest`、`SettingsPagesUatTest` 查，步骤里不做：满盘时撤销的重写成不成要看还剩多少空间，设备上定不准。学习记录连打开都打不开时，这一行留到键盘重启：之后的重试在以后的版本里做。）
-- **JVM**：`StatusAreaNotSavingTest.thePanelSaysLearningIsNotSavedOnlyWhileItIsNot`（saving 为 false 时面板有这一行，为 true 时没有）、`StatusAreaNotSavingTest.thePanelAsksOnlyWhetherLearningSavesNotTheOverview`（面板只问 `LearningOp.Saving`，不等整份 `Overview`）、`UserWordsNotSavingTest.thePageSaysLearningIsNotSavedOnlyWhileItIsNot`（用户词库页顶第一行同样）、ime-core `EnginesRecordFaultTest.aRecordThatStoppedTakingWritesIsNotSaving`（写失败后重开不了时 `Overview.saving` 为 false，`LearningOp.Saving` 的 `rewrites` 也为 false）、`LearnLogTest.aRecordWhoseFileDidNotOpenTakesNoRewrite`（这次没打开的记录 `takesRewrites` 为 false、重写什么都不写，所以恢复、退回没做成时提示先重启；在内存里的、打开着的记录照常重写）、`EnginesRecordFaultTest.aRecordWhoseWritesKeepFailingIsNotSavingUntilOneIsWritten`（满盘那样截回、重开都成功而写一直失败时为 false，`rewrites` 仍为 true，后来写成功一次又为 true，不用重启）、`RecordStoreTest.aStoreWhoseWritesKeepFailingIsNotWritingUntilOneIsWritten`（同上，存储这一层）、`RecordStoreTest.aStoreAWriteWasRefusedIsWritingAgainOnceTheLogIsWrittenWhole`（拒过写以后整个文件重写或压缩成功一次就回到在保存）、`EnginesRecordFaultTest.aRecordAWriteWasRefusedIsSavingAgainOnceAClearRewroteIt`（存储恢复后清空学到的，`Overview.saving` 回到 true）、`RecordStoreTest.aCompactionPutInPlaceAfterAWriteRefusedIsWritingOnlyIfWrittenSince`（拒过写以后压缩换上，只有之后真写下过才回到在保存）、`LearningControlTest.aClearOfASpanTheDiskRefusedTakesItFromMemoryToo`（存不下时打的字，清掉最近时从内存里也忘掉；这段时间之前没写下的也一起）、ime-core `LearningControlTest.aClearOfARecordThatStoppedTakingWritesFailsWithNothingCleared`（写失败后截不回、重开不了时清除报失败，什么都没清）、`EnginesRecordFaultTest.aClearOfARecordThatStoppedTakingWritesSaysItFailed`（同上）、ime-core `LearningControlTest.aForgetTheFileNeverTookIsTakenBackInMemoryAndOneItHoldsFailsWithItsRewrite`（没写进文件的删词，存储满或记录停写时，撤销在内存里撤回；已写进文件、重写时存储满则报失败，什么都没撤回，只记一次错；一次操作写下一半时重写去掉写下的那部分）、`LearningControlTest.anActTheFileRefusedIsTakenBackOnlyWhereNothingElseIsUnwritten`（存储满时在内存里撤回只在没写进去的只有这次操作时做：删的是文件里的词、别的都写下了，撤回，词回来；删的是存不下以后才学到的词、之前另有没写下的、或删后又学了别的，答撤销不了，什么都不动，别的都留着）、`LearningControlTest.aForgetTakenBackFailsWhereTheFileDoesNotReadOrIsStillFull`（存储满时没写进文件的删词，撤销时文件读不出；或一次删除只写下一半，撤销时存储仍满：答没撤销成，只记一次错，什么都没撤回，再撤是撤销不了）、`EnginesRecordFaultTest.aForgetTheDiskRefusedIsTakenBackInMemory`（引擎这一层：存储满时删词的撤销答 Done，词回来）、`EnginesRecordFaultTest.aForgetOnDiskWhoseRewriteFailsSaysItFailed`（删词已在文件里、撤销的重写写不成：答 Failed，之后再撤是撤销不了）、`BackupControlTest.aRecordThatStoppedTakingWritesIsNeitherRestoredToNorRevertedAndAStashWaits`（停写的记录上从备份恢复、退回恢复前都报失败，什么都没动）、app `LearningClearedTest.aFailedClearSaysToRestartOnlyWhenTheRecordTakesNoRewrite`（清除失败时记录停写，提示「没清掉：学到的词现在存不下，重启键盘后再清」；存储满、在保存或问不到时提示「没清掉，再试一次」）、`LearningClearedTest.aBackupActThatFailedSaysToRestartOnlyIfItRewritesTheRecord`（恢复、退回没做成时只在记录停写时提示先重启，存储满、在保存、问不到时「没做成，再试一次」；存一份备份等不重写记录的没做成一律「没做成，再试一次」）、`CandidateMenuUatTest.anUndoThatFailedSaysWhatToDo`（撤销小条：引擎答没撤销成时说「没撤销成：学到的词现在存不下」、不带 **撤销**、不去问记录在不在保存，撤销不了时说「已经撤销不了了」）、`SettingsPagesUatTest.anUndoOfARemovalNotTakenBackSaysWhy`（用户词库页删词后撤销，引擎答没撤销成时提示「没撤销成：学到的词现在存不下」，答撤销不了时提示「已经撤销不了了」）、ime-core `RecordStoreTest.aRewriteOfALogNotOpenedAgainBehindItsCompactionThrowsAndWritesNothing`（换上压缩后记录没能重开时，清除报失败，什么都不写）、`UnwrittenLearningControlTest.aForgetOnARecordThatDidNotOpenIsNoLongerTakenBack`（这次没打开的记录上撤销删词：说撤销不了，词仍删着，不报存储错）、`UnwrittenLearningControlTest.whatIsUnwrittenIsCountedARecordAndAnewOnceTheStateIsTheFiles`（未写下的按条计数，重写或内存撤回后归零）、`EnginesRecordFaultTest.aDeleteRefusedAfterTheOneAlikeTakesItBackOnlyWhereNothingElseIsUnwritten`（按下的候选被拒、同形词已删：没有别的未写下时收回；有时同形词仍删着、提示「候选已经变了，没做」、别的不丢）、`UnwrittenLearningControlTest.aPinOrANoPredictIsTakenBackByItsOppositeWhateverIsUnwritten`（存不下且另有只在内存里的学习时，固定首位、不再联想照常撤回，别的不丢）；设备上不跑。
+- **预期**：存不下时，用户词库页顶第一行和 ⋯ 面板最上面一行都是「学到的词现在没在保存：只记在内存里……」；面板下面的按钮照旧。删掉大文件后下一次写成功，两处都没有这一行，不用重启；存得下以后在用户词库里 **清空学到的** 成功（把学习记录整个重写），这一行同样消失；清掉最近一段时间只在学习记录文件里有这段时间的记录、文件因此重写时才让它消失，这段时间在文件里没有记录时（存不下那会儿打的字只在内存里，常常就是这样）这一行留到下一次写成功，但这段时间学到的照样忘掉：没写下、只在内存里的，不管什么时候打的、做的（存不下那会儿做的固定、不再联想也算），清掉最近时一起忘掉（它们本来也撑不过键盘重启）。写失败后学习记录文件截不回、也重开不了时（学习记录从此不再接受写，到键盘重启为止），**清掉最近** 和 **清空学到的** 都提示「没清掉：学习记录现在改不了，重启键盘后再清」，什么都没清（自动备份和「退回恢复前」那份也都还在）；出路是重启键盘（在系统设置的应用信息里强行停止，或重启手机）后再清。这时（或这次学习记录根本没打开）从备份恢复、退回恢复前没做成，同样提示「没做成：学习记录现在改不了，重启键盘后再试」。长按 **删除** 删的词（连同一起删掉的、显示一样的词）没写进学习记录、只在内存里时（存储满，或记录停写），存不下以来没写进去的只有这一次删除，点候选栏上方小条里的 **撤销** 照常撤回，和平常撤销一样；它之前或之后还有别的只在内存里（存不下以后才学到、又删掉的词，或删词以后又打的字），小条说「已经撤销不了了」，什么都不动，别的也不丢。长按 **删除** 时按的那个没删成，提示「候选已经变了，没做」（不带撤销）；一起删掉的显示一样的词平时当场放回，存不下且另有只在内存里的学习时仍删着，别的不丢。固定首位、不再联想、屏蔽的撤销不重写学习记录（固定、不再联想和形码的屏蔽写一条相反的记录，拼音、英文的屏蔽记在各自的文件里），存不下时也照常撤回；这次学习记录根本没打开（只在内存里学）时，撤销删词也说「已经撤销不了了」，词仍删着；删除已经写进学习记录、撤销时重写学习记录没成（记录停写，或重写时存储满）时，小条换成「没撤销成：学到的词现在存不下」，不再带 **撤销** 按钮，不提再试或重启；用户词库页里删词后点底部提示的 **撤销** 没写成时，也提示这一句，撤销不了时同样提示「已经撤销不了了」。只是存储满（像这里填满 `/data`：学习记录还开着，只是写不下）时没清掉、没做成，提示的是「没清掉，再试一次」「没做成，再试一次」（清除、恢复、退回），不说重启：重启没用，清出空间后不重启再试就行；学到的词照常在保存、别的原因没清掉、没做成时也是这两句。存一份备份不重写学习记录，但要读得出学习记录和词表：没做成时，这次学习记录没打开或词表没读出来（只有重启后才重读）提示先重启，其余是「没做成，再试一次」；词表没读出来时恢复、退回没做成也提示先重启。（这几句提示和撤销只由下面 JVM 行的 `LearningClearedTest`、`CandidateMenuUatTest`、`LearningControlTest`、`UnwrittenLearningControlTest`、`BackupControlTest`、`EnginesRecordFaultTest`、`WordsPagesUatTest` 查，步骤里不做：满盘时撤销的重写成不成要看还剩多少空间，设备上定不准。学习记录连打开都打不开时，这一行留到键盘重启：之后的重试在以后的版本里做。）
+- 在词库页里删词、撤掉导入的一批、取消固定，这一次没写进存储时不做，词（那一批）仍在列表里，提示「没改成：现在存不下，清出一些存储空间后再试」，每次一条；这样重启后也不会又冒出来。导入词表、放回删掉的词没全写下时，只在内存里，说一遍「学到的词暂时无法保存……」：导入时写在「导入完成」下面，其余的弹出来。从备份恢复、退回恢复前没全写下时提示「没全存下：清出一些存储空间后再试一次」，再试还是退回到第一次恢复之前；要不要说这句只看引擎答的 `pending`（引擎下一次再试也按它）。之后打了字并且都写下了，那次恢复就算做完：再恢复同一份时另存一份现在的，退回只退这一次；打过字但还没写下时也另存（同一分钟内打的字分不出来）。前一次恢复没全写下、也没打字时恢复另一份备份：另存一份现在的，**退回恢复前** 只退这一次恢复（不退到前一次之前）。**退回恢复前** 的确认框写出那份是什么时候存的。这一次都写下了就不提示，以前有没写下的也一样。词库页 **编辑** 一个词，旧的没删掉（存不下）时不改：把刚加的新词也拿掉，提示「没改成：现在存不下……」；新的也拿不掉时两个都留着，提示「没改成：现在存不下，新旧两个词都还在；清出一些存储空间后删掉不要的那个」。旧词在内存里删掉了、却没写进存储时（新词照常在），提示「学到的词暂时无法保存……」（只在内存里）。这次学习记录没打开、或停写了（清空间没用，只有重启才好）时，删词、撤掉一批、取消固定没做成提示「没改成：学习记录现在改不了，重启键盘后再试」。
+- **JVM**：`KeptWordsTest.aPagesRefusedChangeIsToldOnceEachTimeAndNoOtherIs`（这次没写下的每次说一条，引擎自己的那条不另说；这次都写下了不说；记录既不收写也不能重写时说先重启，只在内存里的照旧）、`KeptWordsTest.anEditTheDiskRefusesIsNotLeftAsOneMoreWord`（编辑时旧词删不掉：新词拿掉并提示；新词也拿不掉：两个都在并照实说；旧词只在内存里删掉：编辑成了，提示只在内存里）、`LearningBackupsFragmentTest.goingBackSaysWhenTheCopyIsFrom`（退回的确认框写那份的时间，读不出时用原来那句）、Rust `learn_backup_parity.rs` 的 `a_restore_not_all_saved_keeps_its_first_copy_only_till_typed_or_saved`（打过字或之后写下了，再试另存一份；`pending` 和退回那份的时间）、typist `a_restore_finished_by_a_later_write_is_not_the_next_ones_first_try`（之后写下了，再恢复同一份后退回，手加的词和学到的都在）、`learn_backup_parity.rs` 的 `another_restore_after_one_not_all_saved_copies_anew`（前一次没全写下、没打字时恢复另一份：另存一份，退回只退这一次）、Rust `learning_ops.rs` 的 `kept::a_removal_the_record_refuses_is_taken_back_whole`（列表收下、学习记录拒收的删除整个撤回，答没改成）、`kept::a_list_refused_keeps_the_word_counted_once_and_written_once_it_can_be`（列表拒收时词仍按一次计，存得下以后写一次）、`StatusAreaNotSavingTest.thePanelSaysLearningIsNotSavedOnlyWhileItIsNot`（saving 为 false 时面板有这一行，为 true 时没有）、`StatusAreaNotSavingTest.thePanelAsksOnlyWhetherLearningSavesNotTheOverview`（面板只问 `LearningOp.Saving`，不等整份 `Overview`）、`UserWordsNotSavingTest.thePageSaysLearningIsNotSavedOnlyWhileItIsNot`（用户词库页顶第一行同样）、ime-core `EnginesRecordFaultTest.aRecordThatStoppedTakingWritesIsNotSaving`（写失败后重开不了时 `Overview.saving` 为 false，`LearningOp.Saving` 的 `rewrites` 也为 false）、`LearnLogTest.aRecordWhoseFileDidNotOpenTakesNoRewrite`（这次没打开的记录 `takesRewrites` 为 false、重写什么都不写，所以恢复、退回没做成时提示先重启；在内存里的、打开着的记录照常重写）、`EnginesRecordFaultTest.aRecordWhoseWritesKeepFailingIsNotSavingUntilOneIsWritten`（满盘那样截回、重开都成功而写一直失败时为 false，`rewrites` 仍为 true，后来写成功一次又为 true，不用重启）、`RecordStoreTest.aStoreWhoseWritesKeepFailingIsNotWritingUntilOneIsWritten`（同上，存储这一层）、`RecordStoreTest.aStoreAWriteWasRefusedIsWritingAgainOnceTheLogIsWrittenWhole`（拒过写以后整个文件重写或压缩成功一次就回到在保存）、`EnginesRecordFaultTest.aRecordAWriteWasRefusedIsSavingAgainOnceAClearRewroteIt`（存储恢复后清空学到的，`Overview.saving` 回到 true）、`RecordStoreTest.aCompactionPutInPlaceAfterAWriteRefusedIsWritingOnlyIfWrittenSince`（拒过写以后压缩换上，只有之后真写下过才回到在保存）、`LearningControlTest.aClearOfASpanTheDiskRefusedTakesItFromMemoryToo`（存不下时打的字，清掉最近时从内存里也忘掉；这段时间之前没写下的也一起）、ime-core `LearningControlTest.aClearOfARecordThatStoppedTakingWritesFailsWithNothingCleared`（写失败后截不回、重开不了时清除报失败，什么都没清）、`EnginesRecordFaultTest.aClearOfARecordThatStoppedTakingWritesSaysItFailed`（同上）、ime-core `LearningControlTest.aForgetTheFileNeverTookIsTakenBackInMemoryAndOneItHoldsFailsWithItsRewrite`（没写进文件的删词，存储满或记录停写时，撤销在内存里撤回；已写进文件、重写时存储满则报失败，什么都没撤回，只记一次错；一次操作写下一半时重写去掉写下的那部分）、`LearningControlTest.anActTheFileRefusedIsTakenBackOnlyWhereNothingElseIsUnwritten`（存储满时在内存里撤回只在没写进去的只有这次操作时做：删的是文件里的词、别的都写下了，撤回，词回来；删的是存不下以后才学到的词、之前另有没写下的、或删后又学了别的，答撤销不了，什么都不动，别的都留着）、`LearningControlTest.aForgetTakenBackFailsWhereTheFileDoesNotReadOrIsStillFull`（存储满时没写进文件的删词，撤销时文件读不出；或一次删除只写下一半，撤销时存储仍满：答没撤销成，只记一次错，什么都没撤回，再撤是撤销不了）、`EnginesRecordFaultTest.aForgetTheDiskRefusedIsTakenBackInMemory`（引擎这一层：存储满时删词的撤销答 Done，词回来）、`EnginesRecordFaultTest.aForgetOnDiskWhoseRewriteFailsSaysItFailed`（删词已在文件里、撤销的重写写不成：答 Failed，之后再撤是撤销不了）、`BackupControlTest.aRecordThatStoppedTakingWritesIsNeitherRestoredToNorRevertedAndAStashWaits`（停写的记录上从备份恢复、退回恢复前都报失败，什么都没动）、app `LearningClearedTest.aFailedClearSaysToRestartOnlyWhenTheRecordTakesNoRewrite`（清除失败时记录停写，提示「没清掉：学习记录现在改不了，重启键盘后再清」；存储满、在保存或问不到时提示「没清掉，再试一次」）、`LearningClearedTest.aBackupActThatFailedSaysToRestartOnlyIfItRewritesTheRecord`（恢复、退回没做成时只在记录停写时提示先重启，存储满、在保存、问不到时「没做成，再试一次」；存一份备份等不重写记录的没做成一律「没做成，再试一次」）、`CandidateMenuUatTest.anUndoThatFailedSaysWhatToDo`（撤销小条：引擎答没撤销成时说「没撤销成：学到的词现在存不下」、不带 **撤销**、不去问记录在不在保存，撤销不了时说「已经撤销不了了」）、`WordsPagesUatTest.anUndoOfARemovalNotTakenBackSaysWhy`（用户词库页删词后撤销，引擎答没撤销成时提示「没撤销成：学到的词现在存不下」，答撤销不了时提示「已经撤销不了了」）、ime-core `RecordStoreTest.aRewriteOfALogNotOpenedAgainBehindItsCompactionThrowsAndWritesNothing`（换上压缩后记录没能重开时，清除报失败，什么都不写）、`UnwrittenLearningControlTest.aForgetOnARecordThatDidNotOpenIsNoLongerTakenBack`（这次没打开的记录上撤销删词：说撤销不了，词仍删着，不报存储错）、`UnwrittenLearningControlTest.whatIsUnwrittenIsCountedARecordAndAnewOnceTheStateIsTheFiles`（未写下的按条计数，重写或内存撤回后归零）、`EnginesRecordFaultTest.aDeleteRefusedAfterTheOneAlikeTakesItBackOnlyWhereNothingElseIsUnwritten`（按下的候选被拒、同形词已删：没有别的未写下时收回；有时同形词仍删着、提示「候选已经变了，没做」、别的不丢）、`UnwrittenLearningControlTest.aPinOrANoPredictIsTakenBackByItsOppositeWhateverIsUnwritten`（存不下且另有只在内存里的学习时，固定首位、不再联想照常撤回，别的不丢）；设备上不跑。
 
 ### WD-47 [P1] 学习记录有一部分读不出来：提示一次，读得出的照常；另存的副本清空时删掉
 - **前提**：B0-设置；在「普通文本」框打 n i h a o 空格（「你好」），再按 PY-34 让「汪小明」成为你的词。强行停止应用，弄坏 `files/engine/learn.log` 里「你好」那条记录的正文（`adb root` 后先 `adb shell grep -abo 你好 /data/data/<包名>/files/engine/learn.log` 找到第一处的偏移 N，再 `adb shell "printf '\\377' | dd of=/data/data/<包名>/files/engine/learn.log bs=1 seek=N conv=notrunc"` 改掉那一个字节）：改的是记录里的字，不是记录的长度，不要随便挑偏移，落在长度上时读到那里就停、后面不再照常；再在同一目录放一个 `learn.log.unreadable.x`（名字像但不是副本）。
@@ -431,7 +452,7 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **前提**：B0-语音。
 - **操作**：打开 **语音输入**，看「写出来的字」组的最后一行；关掉，回测试页照 VO-41 改一次；再打开。
 - **预期**：开关默认开，说明写着只有点「记住」才加词；关掉后不问、不加词、开发者页的计数不变；再打开照常问。**用户词库** 页顶只剩两个开关，没有这一行。
-- **JVM**：`VoiceAskUatTest.theSwitchOffAsksNothing`（关掉时不把语音的字交给引擎跟着看、不提示、不计数）、`VoiceSettingsFragmentTest.inChineseTheRowsAndGroupsInOrder`（写出来的字组的最后一行）、`SettingsUatTest.pagesFromTopToBottom`、`SettingsPagesUatTest.theUsersWordsListsCountsAndDays`（页顶两个开关）；设备上不跑。
+- **JVM**：`VoiceAskUatTest.theSwitchOffAsksNothing`（关掉时不把语音的字交给引擎跟着看、不提示、不计数）、`VoiceSettingsFragmentTest.inChineseTheRowsAndGroupsInOrder`（写出来的字组的最后一行）、`SettingsUatTest.pagesFromTopToBottom`、`WordsPagesUatTest.theUsersWordsListsCountsAndDays`（页顶两个开关）；设备上不跑。
 
 ### WD-59 [P1] 点「记住」加的词在手动添加的词里，撤销后不在
 - **前提**：B0-语音。
@@ -528,3 +549,33 @@ adb push uat/fixtures/userwords.txt uat/fixtures/dict-words.txt uat/fixtures/wor
 - **操作**：在字母条上点一下中间的某个字母；在字母条上按住不动一会儿，松手；在字母条上按住往下拖一段；贴着右边沿从格子往字母条横着划一下。
 - **预期**：点一下列表跳到那个字母开头；按住不动时列表不跳，松手才跳到按的那个字母（就是点一下）；上下拖出防抖距离后列表跟着手指下的字母一路跳；横着划过字母条不跳。
 - **JVM**：`RareCharsTouchTest.theLettersJumpOnATapOrAnUpDownDragNotOnATouch`（按住、挪一丁点不跳，松手跳到那个字母；上下拖过防抖距离一个个跳；横着划不跳）；设备上不跑。
+
+### WD-68 [P1] 生僻字屏蔽：繁体输出时屏蔽了「臺」，打 tai 出「台」，不出「臺」
+- **前提**：B0-设置；**词库与短语 → 生僻字屏蔽** 打开开关，搜 tai（或粘贴「臺」），点「臺」那一格屏蔽它。
+- **操作**：回「普通文本」框，工具栏 ⋯ 里点 **简繁** 切到繁体；打 taiwan，看候选栏，点空格；再打 tai，看候选栏，点「台」。最后回这一页放行「臺」，再打 taiwan、空格。
+- **预期**：候选栏里没有「臺」，taiwan 第一个是「台灣」（只「臺」留成简体，「灣」照样转），空格上屏「台灣」；tai 的候选里是「台」、没有「臺」，点「台」上屏的也是「台」（候选栏上看到的和上屏的一样）。放行后 taiwan 上屏「臺灣」。在「屏蔽的词」里加「臺」（拼音 tai）也一样。
+- **JVM**：ime-eval `RareCharsUatTest.underTraditionalAHeldFormLeavesItsSourceShownAndTyped`（真数据）、ime-core `HostCoreTraditionalHeldTest.繁体输出 + 屏蔽 臺，打 tai 上屏 台`（生僻字屏蔽和屏蔽的词两种，显示和上屏一致）、`ChineseConverterTest.a withheld form is not written - its source is, and a value of another length keeps its whole key`；设备上不跑。
+
+### WD-71 [P1] iOS：词库并入基础词库，开启、关闭、删除
+- **前提**：B0，iOS；一个三行的 txt 词表 `专业词.txt`（词、拼音、词频）。
+- **操作**：设置 → **词库与短语** → **基础词库** → **导入词库**，选它；读确认框，点 **导入词库**；点这一行，选 **关闭**；再点它，选 **删除**，确认。
+- **预期**：确认框标题「并入基础词库」，写着「词库文本 · 拼音用空格分开 · 第三列是词频 · 3 个词」；导入后列出「专业词」，写着「已开启 · 3 个词」；关闭后写「已关闭」；删除后这一行没了。每次改完都重新整理容器 `host/pinyin/dictionaries` 里的 merged.ymd，键盘看到这个目录变了就换用新的词库。
+- **iOS**：`ios/tools/sim-test.sh` 的 testBaseDictionaries。
+
+### WD-75 [P1] iOS：导入和导出词库问并入哪个词库，重名时改为并入用户词库
+- **前提**：B0，iOS；一个三行的 txt 词表 `并入测试.txt`（词、拼音、词频）。
+- **操作**：设置 → **词库与短语** → **导入和导出词库** → **导入词库**，选它；选 **并入基础词库（推荐）**；进 **基础词库** 看；回去再导入同一个文件，点 **取消**；再导入一次，点 **并入用户词库**。
+- **预期**：导入时问「并入哪个词库？」，写读出的格式和词数（「…· 3 个词」），两项的说明照安卓（基础词库（推荐）：适合大而杂的词库…；用户词库：别的输入法的词表作为导入的词…）；并入后状态写「已并入基础词库：并入测试，3 个词」，基础词库页列出「并入测试」「已开启 · 3 个词」；同名再导入时先问「基础词库里已有名为「并入测试」的词库。改为并入用户词库吗？」，取消什么都不做，**并入用户词库** 直接导入（不再问第二次），「导入的词」里多一批 `并入测试.txt`。.fxlb 和基础词库不收的文件照旧只问「并入用户词库」。
+- **iOS**：`ios/tools/sim-test.sh` 的 testImportTargets。
+
+### WD-76 [P2] iOS、鸿蒙：只记住了邮箱地址、没学词时导出，给出文件
+- **前提**：B0，iOS 或鸿蒙，用户词库里没有词（没加、没学、没屏蔽）；在邮箱框打过 li@qq.com，**通用输入 → 网址和邮箱** 的记住的地址里有它（iOS 也可用 App 的启动参数 `-testAddresses` 放进去）。
+- **操作**：设置 → **词库与短语** → **导入和导出词库** → **导出**。
+- **预期**：给出导出的文件（存到「文件」/「下载」），不说「用户词库是空的，没有要导出的」。鸿蒙上这份导出算有内容，是要存走的那份。
+- **设备**：手工照做；地址簿算不算有内容（有地址算，空的地址簿不算）由 Rust `learn_backup.rs` 的 `an_address_book_is_the_users_but_not_an_empty_one` 断言，导出的 `empty` 由 `youmo-typist` 的 `word_files` 读它。
+
+### WD-77 [P1] iOS：清空学到的也清掉符号「最近」
+- **前提**：B0，iOS。
+- **操作**：在符号面板点 @，键盘不收起；到 App 的 **词库与短语 → 清空学到的 → 全部清空**；回到框里打开符号面板，点 #。
+- **预期**：清空后面板里没有「最近」；点 # 后「最近」只有 #，@ 没有被写回来。
+- **iOS**：手工照做；单测 SymbolPanelTests `testAListWrittenFromBeforeTheAppClearedItIsNone`。

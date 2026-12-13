@@ -8,17 +8,26 @@ from uat import PKG, Blocked, case, check, BAR_BOTTOM
 
 
 def bar_label(d, s=None):
+    if d.platform != "android":
+        return d.bar_texts()
     s = s or d.screen()
     return [n.text for n in s.ime() if n.text and n.c[1] < BAR_BOTTOM]
 
 
+# the 符 key's name on the keyboards that log or label keys by name
+QUICK_KEY = {"harmony": "symbols", "ios": "symbols"}
+
+
 def quick(d):
+    if d.platform != "android":
+        d.hold_key(QUICK_KEY[d.platform])
+        return
     k = d.key_node("符")
     d.hold(k.c, 900)
     time.sleep(0.6)
 
 
-@case("QU-01")
+@case("QU-01", platforms="android,ios,harmony")
 def qu01(d):
     quick(d)
     lab = bar_label(d)
@@ -78,3 +87,109 @@ def qu25(d):
     got = d.field_text()
     check(got == "www.sina.com.cn", f"框里是 {got!r}")
     return f"候选 {lab[:4]}，点新浪上屏 {got}"
+
+
+@case("QU-29", base="B0", mutates=True, platforms="harmony", needs="harmony:鸿蒙的快速输入")
+def qu29(d):
+    d.app_page("quick-phrases")
+    for key, content in (("dz", "addr-1"), ("ml", "mail-2")):
+        d._tap_node("quick-add")
+        d.fill("quick-key", key)
+        d.fill("quick-content", content)
+        d._tap_node("quick-ok")
+    d.shot("kb", "快速输入页：两条")
+    d.back_to_field()
+    d.bar("quick_input")
+    c = d.cands(want="mail-2")
+    d.shot("kb", "快速输入什么都不打")
+    at = [next((i for i, t in enumerate(c) if w in t), None) for w in ("mail-2", "addr-1")]
+    check(None not in at and at[0] < at[1], f"候选 {c[:5]}")
+    d.type("d")
+    c = d.cands(want="addr-1")
+    check("addr-1" in c[0] and not any("mail-2" in t for t in c), f"打 d 的候选 {c[:5]}")
+    d.pick(1)
+    d.expect_field("addr-1")
+    d.bar("quick_input")
+    c = d.cands(want="addr-1")
+    mine = [t for t in c if "addr-1" in t or "mail-2" in t]
+    check("addr-1" in mine[0], f"再打开的候选 {c[:5]}")
+    d.pick(next(i for i, t in enumerate(c, 1) if "添加" in t))
+    time.sleep(2)
+    check(d._node("quick-key"), "＋添加没打开新加快速输入")
+    d.app_page("quick-phrases")
+    d._tap_node("quick-0")
+    d.fill("quick-note", "note3")
+    d._tap_node("quick-ok")
+    d.app_page("quick-phrases")
+    d._tap_node("quick-0")
+    note = (d._node("quick-note") or {}).get("text")
+    check(note == "note3", f"改过的注释是「{note}」")
+    d._tap_node("quick-delete")
+    d.app_page("quick-phrases")
+    check(d._node("quick-0") and not d._node("quick-1"), "删一条后剩的不是一条")
+    return f"打 d 出 addr-1，用过的在最前 {mine}"
+
+
+@case("QU-30", base="B0", mutates=True, platforms="harmony", needs="harmony:鸿蒙的快速输入")
+def qu30(d):
+    d.app_page("quick-phrases")
+    for key, content in (("dz", "addr-1"), ("dz9", "work-9")):
+        d._tap_node("quick-add")
+        d.fill("quick-key", key)
+        d.fill("quick-content", content)
+        d._tap_node("quick-ok")
+    d.back_to_field()
+    d.bar("quick_input")
+    d.type("dz")
+    d.press("numbers", after=1)
+    d._keys = None
+    d.press("9", after=1)
+    code, typed, c = d.preedit(), d.field_text(), d.cands(want="work-9")
+    d.shot("kb", "快速输入里点数字键盘的 9")
+    check(typed == "" and code.endswith("dz9"), f"框里是 {typed!r}，码行 {code!r}")
+    d.pick(next(i for i, t in enumerate(c, 1) if "work-9" in t))
+    d.expect_field("work-9")
+    d.press("back", after=1)
+    d._keys = None
+    d.bar("quick_input")
+    d.type("dz")
+    d.press("numbers", after=1)
+    d._tap_node("side--")
+    minus, typed = d.preedit(), d.field_text()
+    check(typed == "work-9" and minus.endswith("dz-"), f"点左列的 - 后框里是 {typed!r}，码行 {minus!r}")
+    return f"码行 {code}，候选 {c[:3]}"
+
+
+def _hm_hold_key(d, name):
+    if not d._keys or name not in d._keys:
+        d._keys = d._key_places()
+    if name not in d._keys:
+        raise Blocked(f"鸿蒙的键盘上没有键 {name!r}")
+    x, y = d._keys[name]
+    d.hdc.sh(f"uitest uiInput longClick {x} {y}")
+    time.sleep(0.8)
+
+
+@case("QU-301", base="B0", mutates=True, platforms="harmony", needs="harmony:鸿蒙的快速输入")
+def qu301(d):
+    d.app_page("quick-phrases")
+    d._tap_node("quick-add")
+    d.fill("quick-key", "dz")
+    d.fill("quick-content", "addr-1")
+    d._tap_node("quick-ok")
+    d.back_to_field()
+    _hm_hold_key(d, "numbers")
+    d._keys = None
+    d.type("degree")
+    c = d.cands(want="°")
+    check(any(t.split(" ", 1)[0] == "°" for t in c), f"Unicode 打 degree 后候选 {c[:5]}")
+    d.pick("°")
+    check(d.field_text() == "°", f"点「°」后框里是 {d.field_text()!r}")
+    _hm_hold_key(d, "symbols")
+    d.type("dz")
+    c = d.cands(want="addr-1")
+    check(any("addr-1" in t for t in c), f"快速输入打 dz 后候选 {c[:5]}")
+    d.pick(next(t for t in c if "addr-1" in t))
+    check(d.field_text() == "°addr-1", f"点 addr-1 后框里是 {d.field_text()!r}")
+    return f"Unicode 候选 {c[:3]}"
+

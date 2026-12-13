@@ -93,6 +93,16 @@ class SetupActivityTest : SetupActivityFixture() {
         assertTrue(internal.guidePending.getValue())
     }
 
+    // back from a process's death the system makes this page first, not MainActivity, whose guard skips the guide
+    @Test
+    fun theGuideLeavesWhereTheEngineDidNotLoadOrFailed() {
+        SetupActivity.shownTo = { _, _ -> throw UnsatisfiedLinkError("no libyoumo_engine_ffi.so") }
+        assertTrue(guide().get().isFinishing)
+        // a panic is uniffi's InternalException, a kotlin.Exception
+        SetupActivity.shownTo = { _, _ -> throw IllegalStateException("a guide's code panicked: a test's") }
+        assertTrue(guide().get().isFinishing)
+    }
+
     @Test
     fun aStepDoneSaysSoAndIsNotSkipped() {
         enable(true)
@@ -416,8 +426,16 @@ class SetupActivityTest : SetupActivityFixture() {
         a.box(InputMethodCatalog.WUBI).performClick()
         settle(a)
         val next = a.findViewById<Button>(R.id.next_button)
+        // held: the storage check off the main thread can end before the click returns, and the write with it
+        val gate = CompletableDeferred<Unit>()
+        held = gate
         next.performClick()
         assertFalse(next.isEnabled)
+        settle(a)
+        assertFalse(next.isEnabled)
+        assertEquals(GuidePolicy.IMS, a.at())
+        gate.complete(Unit)
+        held = null
         until(a, "written") { a.at() != GuidePolicy.IMS }
         assertTrue(writes().isNotEmpty())
     }

@@ -5,8 +5,7 @@
 
 package org.fcitx.fcitx5.android.input.keyboard
 
-import android.os.Handler
-import android.os.Looper
+import android.os.SystemClock
 import android.view.inputmethod.EditorInfo
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -20,6 +19,11 @@ import org.fcitx.fcitx5.android.data.pack.PackStore
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.pinyin.ShuangpinScheme
+import org.fcitx.fcitx5.android.engine.rs.RustBackspaceSwipe
+import org.fcitx.fcitx5.android.engine.rs.RustKeyRules
+import org.fcitx.fcitx5.android.engine.rs.RustSwipeSelection
+import org.fcitx.fcitx5.android.input.BoardLog
+import org.fcitx.fcitx5.android.input.MainWake
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
 import org.fcitx.fcitx5.android.input.dependency.TypedComponent
@@ -87,9 +91,9 @@ class CommonKeyActionListener :
 
     private val spaceKeyLongPressBehavior by kbdPrefs.spaceKeyLongPressBehavior
 
-    private val backspaceSwipe = BackspaceSwipeBehavior()
+    private val backspaceSwipe = RustBackspaceSwipe()
 
-    private val swipeSelection = SwipeSelection()
+    private val swipeSelection = RustSwipeSelection()
 
     // each on its own keyboard, the nine keys' English one of English's
     private suspend fun HostApi.nextInputMethod() = enumerateIme()
@@ -145,46 +149,46 @@ class CommonKeyActionListener :
         if (untaken == null && reversed && !swipeSelection.lining) select(CursorRange(swipeSelection.headAt, swipeSelection.anchorAt))
     }
 
-    private val linesTimeout by lazy { Handler(Looper.getMainLooper()) }
+    private val linesWake = MainWake({ swipeSelection.linesWakeAt }, ::linesTick)
 
     // each unpredicted report is a line landing; none a while on (an editor ignoring shift+arrow), the
     // waiting steps go on, a later report still where the free end is
     private fun awaitLines() {
         service.unpredictedSelection = { reported ->
             if (inSwipeSelectField()) {
-                val range = swipeSelection.lineLanded(reported) { service.readForSwipeSelect()?.let { it.field to it.at } }
+                val range = swipeSelection.lineLanded(reported, service::readForSwipeSelect)
                 if (range != null) select(range) else lineReversed = swipeSelection.headAt < swipeSelection.anchorAt
             }
             if (!swipeSelection.awaitingLines) linesDone()
         }
-        linesTimeout.removeCallbacksAndMessages(null)
-        linesTimeout.postDelayed({
-            if (inSwipeSelectField()) swipeSelection.linesUnreported()?.let(::select)
-            if (!swipeSelection.awaitingLines) linesDone()
-        }, LINES_WAIT_MS)
+        swipeSelection.linesWait(SystemClock.uptimeMillis(), touchEnded = false)
+        linesWake.rewake()
     }
 
     // waited a while more, then a report is the editor's own, not a line to set in order
     private fun linesAfterTouch() {
-        linesTimeout.removeCallbacksAndMessages(null)
-        linesTimeout.postDelayed({
-            if (inSwipeSelectField()) swipeSelection.linesUnreported()?.let(::select)
-            swipeSelection.linesForgotten()
-            linesDone()
-        }, LINES_WAIT_MS)
+        swipeSelection.linesWait(SystemClock.uptimeMillis(), touchEnded = true)
+        linesWake.rewake()
+    }
+
+    private fun linesTick(now: Long) {
+        val touchEnded = swipeSelection.linesTimedOut(now) ?: return
+        if (inSwipeSelectField()) swipeSelection.linesUnreported()?.let(::select)
+        if (touchEnded) swipeSelection.linesForgotten()
+        if (touchEnded || !swipeSelection.awaitingLines) linesDone()
     }
 
     private fun linesDone() {
         service.unpredictedSelection = null
-        linesTimeout.removeCallbacksAndMessages(null)
+        swipeSelection.linesWaitDone()
+        linesWake.rewake()
     }
 
     // below Android 12 the field's read has only the tracked place, true once all predicted is reported.
     // Not reported a while on, begun by UTF-16 units
     private fun beginSwipeSelect(touch: Int) = service.whenSelectionSettled(SETTLE_MS) {
         if (inSwipeSelectField()) {
-            val read = service.readForSwipeSelect()
-            swipeSelection.begin(touch, service.currentInputSelection, read?.field, read?.at ?: -1)?.let(::select)
+            swipeSelection.begin(touch, service.currentInputSelection, service.readForSwipeSelect())?.let(::select)
         }
     }
 
@@ -199,6 +203,7 @@ class CommonKeyActionListener :
     var pet: ((KeyAction) -> Unit)? = null
     val listener: KeyActionListener by lazy {
         KeyActionListener { action, source ->
+            BoardLog.sink?.action(action, source)
             pet?.invoke(action)
             // another key acting (a second finger) ends a 滑选 under way
             if (action !is BeginSwipeSelectAction && action !is SwipeSelectAction) endSwipeSelect(lifted = action is EndSwipeSelectAction)
@@ -420,10 +425,7 @@ internal fun typeAsIsOrSend(
 }
 
 private fun takenAsIs(key: String, address: Boolean, reads: (Int) -> Boolean): String? =
-    key.takeIf { PendingInputPolicy.typesAsIs(it, address, reads) }
+    key.takeIf { RustKeyRules.typesAsIs(it, address, reads) }
 
 // at most, for the editor's report of what was committed first
 private const val SETTLE_MS = 200L
-
-// at most, for the editor to report the free end: one that ignores the lines never does
-private const val LINES_WAIT_MS = 300L

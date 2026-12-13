@@ -22,12 +22,17 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import org.fcitx.fcitx5.android.core.HostConfigDir
+import org.fcitx.fcitx5.android.core.RustEngineSetup
 import org.fcitx.fcitx5.android.daemon.HostDaemon
+import org.fcitx.fcitx5.android.data.RestoreAtStart
+import org.fcitx.fcitx5.android.data.Restores
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.pack.PackStore
 import org.fcitx.fcitx5.android.data.importedUserDataMarker
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.HeldStore
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.engine.rs.RustGuide
 import org.fcitx.fcitx5.android.guide.GuideState
 import org.fcitx.fcitx5.android.host.ConfigHome
 import org.fcitx.fcitx5.android.ui.guide.IntroPages
@@ -121,7 +126,7 @@ class FcitxApplication : Application() {
                 val lastCrashTimePrefKey = "last_crash_time"
                 val lastCrashTime = sharedPreferences.getLong(lastCrashTimePrefKey, -1L)
                 // make sure it was written to persistent storage
-                sharedPreferences.edit(commit = true) {
+                if (!HeldStore.held) sharedPreferences.edit(commit = true) {
                     putLong(lastCrashTimePrefKey, crashTime)
                 }
                 if (crashTime - lastCrashTime <= 10_000L) {
@@ -145,13 +150,18 @@ class FcitxApplication : Application() {
         }
 
         instance = this
+        // before anything reads the settings it may replace
+        if (!isDirectBootMode) RestoreAtStart.run(this)
         // we don't have AppPrefs available yet
         val sharedPrefs = PreferenceManager.getDefaultSharedPreferences(ctx)
         Timber.setupForest(verbose = sharedPrefs.getBoolean("verbose_log", false))
 
         Timber.d("isDirectBootMode=$isDirectBootMode")
 
-        AppPrefs.init(sharedPrefs)
+        RestoreAtStart.log()
+        AppPrefs.init(HeldStore(sharedPrefs))
+        // before any host starts, which makes the engine
+        RustEngineSetup.install()
         afterImport(AppPrefs.getInstance(), isDirectBootMode) { importedUserDataMarker(this) }
         // a restored 0.4 backup brings it back, gone at the restart after
         if (!isDirectBootMode) AppPrefs.getInstance().dropRetired()
@@ -173,6 +183,7 @@ class FcitxApplication : Application() {
             PackStore.verifyInBackground()
         }
         if (!isDirectBootMode) {
+            Restores.afterStart(this)
             AppPrefs.getInstance().syncToDeviceEncryptedStorage()
             AppPrefs.getInstance().followKeyboardEditsInDeviceEncryptedStorage()
             ThemeManager.syncToDeviceEncryptedStorage()
@@ -216,15 +227,31 @@ class FcitxApplication : Application() {
             imported.delete()
         }
 
-        /** Once an install: a new one is given the full guide, an upgrade every version intro ([GuideState.classify]). */
-        internal fun judgeGuide(prefs: AppPrefs, directBoot: Boolean, engineDir: () -> File, packsDir: () -> File, newest: String = IntroPages.newest) {
+        /** Once an install: a new one is given the full guide, an upgrade every version intro ([RustGuide.classify]). */
+        internal fun judgeGuide(
+            prefs: AppPrefs,
+            directBoot: Boolean,
+            engineDir: () -> File,
+            packsDir: () -> File,
+            newest: String = IntroPages.newest,
+            classify: (firstRun: Boolean?, engineDir: Boolean, packs: Boolean) -> GuideState = { f, e, p -> RustGuide.classify(RustGuide.hadData(f, e, p), newest) },
+        ) {
             // the credential-encrypted prefs cannot be read before the first unlock
             if (directBoot) return
             val internal = prefs.internal
             if (internal.introSeen.sharedPreferences.contains(internal.introSeen.key)) return
             val firstRun = internal.firstRun.takeIf { it.sharedPreferences.contains(it.key) }?.getValue()
-            val had = GuideState.hadData(firstRun, engineDir().exists(), packsDir().list().orEmpty().isNotEmpty())
-            val state = GuideState.classify(had, newest)
+            val state = try {
+                classify(firstRun, engineDir().exists(), packsDir().list().orEmpty().isNotEmpty())
+            } catch (e: LinkageError) {
+                // no guide without the engine: judged at a start that has it
+                Timber.w(e, "guide: not judged, the engine did not load")
+                return
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                // a panic is uniffi's InternalException, a kotlin.Exception: thrown here it would end every start until judged
+                Timber.w(e, "guide: not judged, the engine failed")
+                return
+            }
             internal.guidePending.setValue(state.guidePending)
             internal.introSeen.setValue(state.introSeen.orEmpty())
         }

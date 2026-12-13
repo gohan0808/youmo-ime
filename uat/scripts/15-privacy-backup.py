@@ -6,7 +6,7 @@ import time
 import zipfile
 
 from uat import (PKG, Blocked, case, check, choose, ensure_ime, first, home, open_url,
-                 reset, script, in_picker, to_downloads)
+                 reset, script, in_picker, to_downloads, _layout_texts, _middle)
 
 
 def words13():
@@ -78,13 +78,7 @@ def restore(d, fname, refused=None, took=None):
     d.hide_keyboard()
     home(d, "备份与恢复")
     d.tap_text("从备份恢复", after=1.2)
-    # the warning comes first, then the file
-    s = d.screen()
-    warn = " ".join(n.text for n in s.nodes if n.rid == "message")
-    b = next((n for n in s.nodes if n.rid == "button1"), None)
-    if not b:
-        raise Blocked(f"没有确认：{[n.text for n in s.nodes if n.text][:8]}")
-    d.tap(b.c, 2.5)
+    in_picker(d)
     if "documentsui" not in d.top_activity():
         raise Blocked(f"没出文件选择：{d.top_activity()}")
     # a file pushed over adb is in 下载 but not in 近期的文件, where the picker may open
@@ -101,7 +95,16 @@ def restore(d, fname, refused=None, took=None):
         raise Blocked(f"下载里没有 {fname}")
     pid = d.sh(f"pidof {PKG}").strip()
     tapped = time.time()
-    d.tap(n.c, 1.0)
+    d.tap(n.c, 0.3)
+    # the file comes first, then the warning: none where its content alone is refused
+    said = d.wait(lambda s: "documentsui" not in d.top_activity() and [n for n in s.nodes if n.rid in ("message", "button1", "button2")],
+                  timeout=20, what="选好文件后的确认")
+    warn = " ".join(n.text for n in said if n.rid == "message")
+    # read again once it stands still: a place read as it opens may be beside the button, and a tap outside closes it
+    time.sleep(0.8)
+    b = next((n for n in d.screen().nodes if n.rid == "button1"), None)
+    if b and any(n.rid == "button2" for n in said):
+        d.tap(b.c, 0.3)
     if refused:
         # the refusal itself, not a picker tapped on nothing or a crash: no restart alone proves neither
         try:
@@ -123,10 +126,6 @@ def restore(d, fname, refused=None, took=None):
             d.tap(b.c, 0.5)
         ensure_ime(d)
         return msg, False
-    s = d.screen()
-    b = next((n for n in s.nodes if n.rid == "button1"), None)   # a second confirmation, if any
-    if b:
-        d.tap(b.c, 1.0)
     # polled, not slept: the process changes, then ours is set again and the restarted page shows
     end, now = time.time() + 20, pid
     while time.time() < end:
@@ -139,8 +138,19 @@ def restore(d, fname, refused=None, took=None):
     if not restarted:
         return warn, restarted
     # the new process can be up before its page is, and a tap made meanwhile is lost
+    def up(s):
+        return "MainActivity" in d.top_activity() and d.at_home(s)
+
+    def skip(s):
+        return s.find(text="跳过引导") or s.find(text="跳过介绍")
     try:
-        d.wait(lambda s: "MainActivity" in d.top_activity() and d.at_home(s), timeout=15, what="恢复后重启的设置首页")
+        # over a clean install (the gates') the guide, and over an old backup's settings the intros since, open first
+        s = d.wait(lambda s: s if up(s) or skip(s) else None, timeout=15, what="恢复后重启的设置首页")
+        if skip(s):
+            # read again once it stands still: 下一步 is beside it
+            time.sleep(1.0)
+            d.tap(skip(d.screen()).c, 1.0)
+            d.wait(up, timeout=15, what="跳过介绍后的设置首页")
     except Blocked:
         s = d.screen()
         raise Blocked(f"恢复后：{d.top_activity()} {s.texts()[:8]}")
@@ -170,12 +180,12 @@ def pr10(d):
     d.step("备份")
     setup_dz_word(d)
     name, new, msgs = backup(d)
-    check(new and new[0].startswith("youmo_") and new[0].endswith(".zip"), f"下载里新文件 {new}（保存名 {name}）")
+    check(new and new[0].startswith("youmo_") and new[0].endswith(".youmobackup"), f"下载里新文件 {new}（保存名 {name}）")
     d.step("重置后恢复")
     reset(d, "B0-设置", "设置")
     warn, restarted = restore(d, new[0])
     # checked before anything else: the rest means nothing without a restart
-    check("覆盖" in warn and "标点用自带的" in warn and "剪贴板" in warn, f"确认前的提示「{warn[:60]}」")
+    check("覆盖" in warn and "标点用自带的" in warn and "剪贴板最近记录不动" in warn, f"确认前的提示「{warn[:60]}」")
     check(restarted, "应用没有重启")
     c1 = words13().page_cands(d, "dz")
     d.clear()
@@ -206,7 +216,7 @@ def pr10(d):
     d.hide_keyboard()
     home(d, "实体键盘")
     choose(d, "每页候选数", "5")
-    # copied after the backup: the restore replaces the clipboard, it does not merge
+    # copied after the backup: the restore leaves 最近 as the phone has it
     tb = script("05-toolbar")
     tb.copy_word(d, "公园")
     tb.clip_panel(d)
@@ -235,7 +245,7 @@ def pr10(d):
     check(n == "7", f"再恢复后每页候选数「{n}」")
     check("test@example.com" not in c, f"再恢复后 yx {c[:4]}")
     check(pt == "，", f"再恢复后点底排的，打出「{pt}」")
-    check(not any(x.startswith("公园") for x in clip), f"再恢复后剪贴板 {clip[:4]}")
+    check(any(x.startswith("公园") for x in clip), f"再恢复后剪贴板 {clip[:4]}")
     return f"{new[:1]}；提示 {msgs[:1] or '（看截图）'}；重启了；dz {c1[:1]}；{c2[:1]}；基础词库 {rows[:3]}；kemiaotangpu {k[:2]}；再恢复后每页 {n}，yx {c[:2]}，标点「{pt}」"
 
 
@@ -279,6 +289,7 @@ case("PR-13", needs="release:要同一版本的正式包覆盖安装，再导入
 
 
 case("PR-14", needs="release:上一版正式版装上再覆盖安装这一版正式版，签名要一致")(lambda d: None)
+case("PR-75", needs="release:v0.7.1 正式版学词、加词、固定、往后排、屏蔽后覆盖安装这一版正式版（直接读 0.7.1 的文件），签名要一致；发版时手动跑")(lambda d: None)
 
 
 
@@ -287,22 +298,28 @@ case("PR-14", needs="release:上一版正式版装上再覆盖安装这一版正
 def backups(d):
     """用户词库 → 学习备份: the rows under 备份"""
     words13().user_lexicon(d, "学习备份")
-    t = d.all_texts()
-    return t[t.index("备份") + 1:] if "备份" in t else t
+    # the rows come from a coroutine started on resume, the uninstall note below them from the start: filled once a
+    # backup's row or 还没有备份 is there
+    deadline = time.time() + 8
+    while True:
+        t = d.all_texts()
+        rows = [r for r in (t[t.index("备份") + 1:] if "备份" in t else t) if not r.startswith("卸载输入法会丢掉")]
+        if rows or time.time() > deadline:
+            return rows
+        time.sleep(0.5)
 
 
 
 
-case("PR-35", needs="release:gate 3（gates.py backups，只支持 redroid；模拟器上手工做）恢复 fixtures/upgrade/v0.3.0 的备份")(lambda d: None)
+case("PR-35", needs="release:gate 3（gates.py backups，在模拟器上跑）恢复 fixtures/upgrade/v0.3.0 的备份")(lambda d: None)
 
 
-case("PR-36", needs="release:gate 3（gates.py backups，只支持 redroid；模拟器上手工做）恢复 fixtures/upgrade/v0.3.1 的备份")(lambda d: None)
+case("PR-36", needs="release:gate 3（gates.py backups，在模拟器上跑）恢复 fixtures/upgrade/v0.3.1 的备份")(lambda d: None)
 
 
-case("PR-37", needs="release:gate 3（gates.py backups，只支持 redroid；模拟器上手工做）恢复 fixtures/upgrade/v0.3.2 的备份")(lambda d: None)
+case("PR-37", needs="release:gate 3（gates.py backups，在模拟器上跑）恢复 fixtures/upgrade/v0.3.2 的备份")(lambda d: None)
 
 
-case("PR-38", needs="release:这一版正式版的备份装回 v0.3.2 正式版恢复")(lambda d: None)
 
 
 case("PR-42", needs="jvm:KotlinHostTest.anUnreadableFileIsNeverWrittenOverAndTheUserIsTold、"
@@ -310,6 +327,72 @@ case("PR-42", needs="jvm:KotlinHostTest.anUnreadableFileIsNeverWrittenOverAndThe
      "UserDataManagerTest.aBackupAndARestoreAreRefusedWhileNotSettled、"
      "EngineBridgeTest.theKeyboardsPinIsRefusedWhereTheFileWouldBeLost、EngineBridgeTest.theKeyboardsPinIsRefusedWhereDataIsNotSettled、PhraseBookTest.aRefusedSaveTakesNoEffect、"
      "ThemeFilesManagerTest.themesNotSettledAreNotWritten")(lambda d: None)
+
+
+@case("PR-76", base="B0-设置", mutates=True)
+def pr76(d):
+    """the debug build: a stash of three garbage bytes where a restore leaves the backup's learning stands for one
+    that does not read (a newer build's, or damaged); the notice, the set-aside and the typing are the glue's"""
+    import uat
+    if uat.BUILD == "release":
+        raise Blocked("正式包不能 run-as（放一份读不出来的恢复存档）：在 debug 包上跑")
+    told = "恢复的备份里学到的读不出来"
+    py = script("06-pinyin")
+    d.step("先在手机上学一个词（PY-34）：提示说手机上原来学到的照常使用")
+    ensure_ime(d)
+    d.open_page("text")
+    d.switch_im("拼音")
+    py.learn_sentence(d)
+    d.type(py.SENTENCE_PY)
+    learned = d.cands()
+    d.clear()
+    if first(learned) != py.SENTENCE:
+        raise Blocked(f"前提（PY-34）没到：{learned[:3]}")
+    # the learning's write lands before the force-stop
+    time.sleep(2.0)
+    d.step("放一份读不出来的恢复存档，重启")
+    f = d.field()
+    if f is None:
+        raise Blocked("没有聚焦的框")
+    at = f.c
+    # the keyboard down: the notice waits for the next one shown (here the tap below), then stays 2 s (STEADY_MS)
+    d.hide_keyboard()
+    time.sleep(0.8)
+    d.sh(f"run-as {PKG} sh -c 'rm -rf files/engine/learn.restore.unreadable && mkdir -p files/engine/learn.restore/1000 "
+         f"&& printf \"\\001\\002\\003\" > files/engine/learn.restore/1000/learning.fxlb'; am force-stop {PKG}")
+    check("learning.fxlb" in d.sh(f"run-as {PKG} ls files/engine/learn.restore/1000"), "存档没放进去")
+    ensure_ime(d)
+    d.tap(at, 0)
+    # the notice is its own popup window, not the keyboard's
+    note = d.wait(lambda s: s.find(contains=told, where="all"), 15, step=0.2, what=f"键盘上方的「{told}」")
+    d.need_keyboard()
+    d.type("nihao")
+    c = d.cands()
+    d.clear()
+    check(first(c) == "你好", f"提示时 nihao 的候选 {c[:3]}")
+    d.type(py.SENTENCE_PY)
+    kept = d.cands()
+    d.clear()
+    check(first(kept) == py.SENTENCE, f"手机上原来学到的没照常用：{py.SENTENCE_PY} 的候选 {kept[:3]}")
+    files = d.sh(f"run-as {PKG} ls files/engine").split()
+    check("learn.restore.unreadable" in files and "learn.restore" not in files, f"没另放一边：{files}")
+    d.step("再重启不再提示")
+    d.hide_keyboard()
+    time.sleep(0.8)
+    d.sh(f"am force-stop {PKG}")
+    ensure_ime(d)
+    d.tap(at, 0)
+    again = None
+    for _ in range(10):   # the 2 s it would be up
+        again = again or d.screen().find(contains=told, where="all")
+        time.sleep(0.2)
+    d.need_keyboard()
+    d.type("nihao")
+    c2 = d.cands()
+    d.clear()
+    check(not again, "再启动又提示了一次")
+    check(first(c2) == "你好", f"再启动后 nihao 的候选 {c2[:3]}")
+    return f"「{note.text}」；{py.SENTENCE} 照样第一；另放到 learn.restore.unreadable；再启动不提示；nihao → {c[:2]}"
 
 
 case("PR-51", needs="manual:要恢复备份造出同名的 3.0 主题和主题包两张卡，再分别删除")(lambda d: None)
@@ -355,4 +438,226 @@ case("PR-68", needs="jvm:ThemeLayoutsToListTest.aBackupOf060sPacksIsListedAtTheS
                      "ThemeLayoutsToListTest.aRestoreWaitsForASwitchBegunBeforeIt")(lambda d: None)
 
 
-case("PR-71", needs="release:这一版的备份卸载后装 0.6.2 恢复；发版时手动跑")(lambda d: None)
+@case("PR-77", base="B0-设置", mutates=True)
+def pr77(d):
+    d.step("放好数据，备份")
+    setup_dz_word(d)
+    home(d, "实体键盘")
+    choose(d, "每页候选数", "5")
+    _, new, _ = backup(d)
+    check(new and new[0].endswith(".youmobackup"), f"下载里新文件 {new}")
+    d.step("改掉，同一台恢复")
+    home(d, "实体键盘")
+    choose(d, "每页候选数", "7")
+    tb = script("05-toolbar")
+    tb.copy_word(d, "公园")
+    d.hide_keyboard()
+    warn, restarted = restore(d, new[0])
+    check(restarted, "应用没有重启")
+    check("剪贴板最近记录不动" in warn and "留 7 天" in warn, f"确认框「{warn[:60]}」")
+    n = per_page(d)
+    c = words13().page_cands(d, "dz")
+    d.clear()
+    tb.clip_panel(d)
+    clip = [x.text for x in tb.clip_items(d)]
+    tb.back_to_keys(d)
+    check(n == "5", f"恢复后每页候选数「{n}」")
+    check(first(c) == "北京市海淀区", f"dz {c[:3]}")
+    check(any(x.startswith("公园") for x in clip), f"恢复后剪贴板 {clip[:4]}")
+    return f"每页 {n}，dz {c[:1]}，剪贴板 {clip[:2]}"
+
+
+case("PR-79", needs="manual:要 0.7.1 正式版做的 .zip；两种备份各恢复、撤销一次")(lambda d: None)
+case("PR-81", needs="manual:要改过清单的备份；跳过的留手机上的由 PortableRestoreTest.aSkippedItemLeavesThePhonesOwn 查")(lambda d: None)
+case("PR-82", needs="manual:截断的、改了一个字节的备份")(lambda d: None)
+case("PR-83", needs="manual:恢复后撤销，还没写成脚本")(lambda d: None)
+case("PR-85", needs="release:这一版的备份拿到 0.7.1 正式版；发版时手动跑")(lambda d: None)
+case("PR-86", needs="manual:恢复中途 kill -9，还没写成脚本")(lambda d: None)
+case("PR-87", needs="release:0.7.1 正式版放满数据后升级，两份备份各恢复到新装的这一版；发版时手动跑")(lambda d: None)
+case("PR-89", needs="manual:模拟器 debug 包，adb root 后让恢复做不完")(lambda d: None)
+
+
+case("PR-05", needs="manual:密码框里展开的工具栏和数字行的截图、收起键盘再点回框里又展开；栏上的规则由 ToolbarSituationsUatTest 查，还没写成脚本，在模拟器上手工跑")(lambda d: None)
+
+
+HANDED_ROUND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib/engine-rs/backup/tests/handed-round.zip")
+# its theme 薄荷 by the id of its name (backup's theme_id), which the file itself has under another
+HANDED_THEME = "user:theme-ae506736"
+
+
+def _harmony_has(d):
+    """from the backup page: whether the sample's theme is there, and the first candidate of youmohou"""
+    d.leave_themes()
+    d.themes_page()
+    theme = [c for c in d.theme_cards() if c.startswith("user:")] == [HANDED_THEME]
+    d.leave_themes()
+    d.type("youmohou")
+    word = first(d.cands())
+    d.clear()
+    return theme, word
+
+
+def _harmony_clip(d):
+    """from the keyboard: the clipboard's first favourite"""
+    d.bar("clipboard")
+    d._tap_node("clip-favorites")
+    text = (d._node("clip-0") or {}).get("text", "")
+    d._tap_node("clip-back")
+    return text
+
+
+@case("PR-90", mutates=True, platforms="harmony", needs="harmony:鸿蒙的备份页")
+def pr90(d):
+    d.backup_page()
+    asked = d.read_backup(HANDED_ROUND)
+    check("安卓手机" in asked and "与手机上现有的合并" in asked and "会跳过" in asked, f"确认框「{asked[:120]}」")
+    d.restore_read()
+    theme, fresh = _harmony_has(d)
+    check(theme, "安卓的备份恢复后没有主题薄荷")
+    clip = _harmony_clip(d)
+    check(clip == "收藏", f"安卓的备份恢复后剪贴板收藏第一条是「{clip}」")
+    d.type("youmohou")
+    learned = d.cands()[1]
+    # twice, as the engine puts a choice first at its second time; left in the field: deleted right away, it would not
+    # be learned
+    d.pick(learned)
+    d.type("youmohou")
+    d.pick(learned)
+    d.type("youmohou")
+    check(first(d.cands()) == learned, f"选了两次「{learned}」，第一个是「{first(d.cands())}」")
+    d.pick(learned)
+    with tempfile.TemporaryDirectory() as tmp:
+        own = os.path.join(tmp, "own.youmobackup")
+        d.backup_page()
+        d.make_backup(own)
+        d.reach("B0", "text")
+        d.backup_page()
+        asked = d.read_backup(own)
+    check("鸿蒙手机" in asked, f"确认框「{asked[:120]}」")
+    d.restore_read()
+    got = _harmony_has(d)
+    check(got == (True, learned), f"清空后恢复自己的备份：{got}，要「{learned}」")
+    clip = _harmony_clip(d)
+    check(clip == "收藏", f"清空后恢复自己的备份，剪贴板收藏第一条是「{clip}」")
+    d.backup_page()
+    d.undo_restore()
+    got = _harmony_has(d)
+    check(got == (False, fresh), f"撤销后：{got}，要「{fresh}」")
+
+
+@case("PR-91", mutates=True, platforms="harmony", needs="harmony:鸿蒙的备份页")
+def pr91(d):
+    seen = []
+    for wait in (0, 0.15, 0.4):
+        d.backup_page()
+        d.read_backup(HANDED_ROUND)
+        d.tap_and_kill("backup-restore", wait)
+        d.backup_page()
+        undo = "没有可以撤销的恢复" not in d._backup_done("重开")
+        theme, _ = _harmony_has(d)
+        check(theme == undo, f"恢复后 {wait} s 杀掉：能撤销 {undo}，主题 {theme}")
+        seen.append(undo)
+        if undo:
+            d.backup_page()
+            d.undo_restore()
+            check(not _harmony_has(d)[0], "撤销后主题还在")
+    return f"杀掉后恢复成了：{seen}"
+
+
+@case("PR-92", mutates=True, platforms="harmony", needs="harmony:鸿蒙的备份页")
+def pr92(d):
+    d.backup_page()
+    d.read_backup(HANDED_ROUND)
+    before = d.restore_read()
+    d.back_to_field()
+    if not d._node("bar-more"):
+        d._tap_node("bar-menu")
+    d._tap_node("bar-more")
+    d._await("more-clear_recent", "⋯ 的面板")
+    d._tap_node("more-clear_recent")
+    d._await("clear-Today", "清掉最近的三段时间", timeout=5)
+    d._tap_node("clear-Today")
+    d._await("clear-confirm", "清掉最近的确认", timeout=5)
+    d._tap_node("clear-confirm")
+    time.sleep(2)
+    d.backup_page()
+    after = d._backup_done("清掉后")
+    check("没有可以撤销的恢复" not in before, f"恢复后：{before[:80]}")
+    check("没有可以撤销的恢复" in after, f"键盘上清掉最近后：{after[:80]}")
+    return "恢复后能撤销；键盘上清掉今天学到的，撤销没了"
+
+def _hm_learn_address(d, name):
+    """name@qq.com typed in the email field through the bar's first suffix, learned as the field is left"""
+    d.restart("email")
+    time.sleep(1)
+    d.clear()
+    d.type(name)
+    time.sleep(0.6)
+    d._tap_node("address-0")
+    d.expect_field(f"{name}@qq.com", msg="点了后缀后框里是「{got}」")
+    d.open_field("text")
+    time.sleep(1)
+
+
+def _hm_tap_last(d, text):
+    """a dialog's button: the last node of text in the layout"""
+    def last(node):
+        found = None
+        for n in node.get("children", []):
+            found = last(n) or found
+        a = node.get("attributes", {})
+        return found or (a if a.get("text") == text and a.get("bounds") else None)
+    end = time.time() + 5
+    while not (node := last(d.hdc.layout())):
+        if time.time() >= end:
+            raise Blocked(f"鸿蒙的 App 上找不到「{text}」")
+        time.sleep(0.4)
+    d._click(*_middle(node["bounds"]))
+    time.sleep(1)
+
+
+def _hm_remembered(d):
+    d.app_page("addresses")
+    d._await("addresses-remember", "网址和邮箱页")
+    time.sleep(1)
+    return [t for t in _layout_texts(d.hdc.layout()) if t and "@qq.com" in t and not t.startswith("@")]
+
+
+@case("PR-96", base="B0", mutates=True, platforms="harmony", needs="harmony:鸿蒙的备份页")
+def pr96(d):
+    with tempfile.TemporaryDirectory() as tmp:
+        local = os.path.join(tmp, "youmo-backup.zip")
+        _hm_learn_address(d, "zhang")
+        d.backup_page()
+        d.make_backup(local)
+        d.app_page("addresses")
+        d._await("addresses-forget-all", "网址和邮箱页上的全部清空")
+        d._tap_node("addresses-forget-all")
+        _hm_tap_last(d, "删除")
+        _hm_learn_address(d, "li")
+        d.backup_page()
+        d.read_backup(local)
+        d.restore_read()
+        # the book is merged as the next engine opens on the learning
+        d.restart("text")
+        time.sleep(2)
+        restored = _hm_remembered(d)
+        d._back_home()
+        d.backup_page()
+        d.undo_restore()
+        d.restart("text")
+        time.sleep(2)
+        undone = _hm_remembered(d)
+    check(any("zhang@qq.com" in t for t in restored) and any("li@qq.com" in t for t in restored), f"恢复后：{restored}")
+    check(any("li@qq.com" in t for t in undone) and not any("zhang@qq.com" in t for t in undone), f"退回恢复前：{undone}")
+    return f"恢复后 {restored}，退回后 {undone}"
+
+
+case("PR-95", platforms="ios", needs="ios:BackupTests 的 testRestoredThenUndone")(lambda d: None)
+case("PR-97", needs="manual:要 root 换上一个超过 16 MB 的自定义短语文件；备份完点名跳过项的提示没有脚本读")(lambda d: None)
+case("PR-98", needs="manual:要一份 iOS 或鸿蒙做的、带同名「素雅」主题的备份；跳过由 youmo-backup 的 a_themes_directory_is_its_names_whatever_the_files_id 查")(lambda d: None)
+case("PR-99", platforms="ios", needs="manual:iOS 连着恢复两次再备份，看剪贴板收藏；门在 XCTest 外")(lambda d: None)
+case("PR-100", platforms="harmony", needs="manual:鸿蒙连着恢复两次再备份，看剪贴板收藏；门在 hypium 外")(lambda d: None)
+case("PR-101", needs="manual:中断的恢复留下旧文件后导出成 zip；写失败、离开这一页由 BackupPageUatTest 的两条断言")(lambda d: None)
+case("PR-102", platforms="harmony", needs="manual:鸿蒙用 hdc aa start 带参数打开 App，只到首页")(lambda d: None)
+case("PR-103", platforms="ios,harmony", needs="manual:鸿蒙、iOS 恢复前把 clipboard/clips.json 写坏，看拒绝的提示，全部清空后再恢复")(lambda d: None)

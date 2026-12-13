@@ -13,17 +13,20 @@ import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
+import androidx.preference.PreferenceScreen
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.EngineBridge
 import org.fcitx.fcitx5.android.daemon.HostDaemon
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.modified.MySwitchPreference
+import org.fcitx.fcitx5.android.ui.main.settings.openOutputStreamOrThrow
 import org.fcitx.fcitx5.android.ui.main.settings.search.PageEntry
 import org.fcitx.fcitx5.android.ui.main.settings.search.SearchHighlight
 import org.fcitx.fcitx5.android.ui.main.settings.search.SearchablePage
@@ -57,7 +60,7 @@ class DeveloperFragment : PaddingPreferenceFragment() {
             lifecycleScope.launch {
                 try {
                     withContext(Dispatchers.IO) {
-                        ctx.contentResolver.openOutputStream(uri)!!.use { o ->
+                        ctx.contentResolver.openOutputStreamOrThrow(uri).use { o ->
                             file.inputStream().use { i -> i.copyTo(o) }
                         }
                     }
@@ -118,6 +121,13 @@ class DeveloperFragment : PaddingPreferenceFragment() {
                     }
                     .show()
             }
+            // the engine's panics, and why there is none if so: no setting, not searched
+            addPreference(Preference(context).apply {
+                title = engineState(AppPrefs.getInstance().internal.rustEnginePanics.getValue(), EngineBridge.loadFailed) { id, arg -> context.getString(id, arg) }
+                isSelectable = false
+                isIconSpaceReserved = false
+                isSingleLineTitle = false
+            })
             addPreference(R.string.clear_clb_db, key = CLEAR_CLIPBOARD_KEY) {
                 AlertDialog.Builder(context)
                     .setTitle(R.string.clear_clb_db)
@@ -175,6 +185,11 @@ class DeveloperFragment : PaddingPreferenceFragment() {
     }
 
 }
+
+internal fun engineState(panics: Int, failed: Throwable?, string: (Int, Any) -> String): String = listOfNotNull(
+    string(R.string.engine_panics, panics),
+    failed?.let { string(R.string.engine_failed, it.toString()) },
+).joinToString("\n")
 
 internal fun staleDumps(files: List<File>, keep: File?): List<File> =
     files.filter { it.name.endsWith(".hprof") && it != keep }

@@ -1,7 +1,10 @@
 """uat/08-english.md (B0-英文). The .md is the source of truth; each function follows its case's
 前提/操作/预期."""
 
-from uat import block_candidate, case, check, choose, gear, glide_on, keys_at
+import time
+
+import uat
+from uat import Blocked, block_candidate, case, check, choose, gear, glide_on, keys_at
 
 
 def en_settings(d):
@@ -13,7 +16,7 @@ def sym_comma(d):
     d.press(",")
 
 
-@case("EN-02", base="B0-英文", mutates="learn")
+@case("EN-02", base="B0-英文", mutates="learn", platforms="android,ios,harmony")
 def en02(d):
     d.type("teh")
     c = d.cands()
@@ -22,6 +25,64 @@ def en02(d):
     check(c[:2] == ["the", "teh"], f"候选 {c[:4]}")
     check(t == "the ", f"框里「{t}」")
     return f"候选 {c[:3]}，框里「{t}」"
+
+
+@case("EN-37", base="B0-英文", mutates="learn", platforms="harmony", needs="harmony:看 App 的 onChange")
+def en37(d):
+    d.type("ok", after=0.5)
+    t, told = d.field_text(), d.told()
+    check(t == "ok" and told == "ok", f"框里「{t}」，App 收到「{told}」")
+    d.space()
+    d.expect_field("ok ")
+    return f"App 收到「{told}」"
+
+
+def harmony_web(d, key="4"):
+    """the UAT build's web page with its one plain field, tapped: the keyboard up with key on it; gives the field's text,
+    | at the cursor"""
+    b = uat.HARMONY_BUNDLE
+    d.hdc.sh(f"hilog -r; aa force-stop {b}; aa start -a EntryAbility -b {b} --ps uat web")
+    time.sleep(4)
+    web = d._node("uat-web")
+    if not web:
+        raise Blocked("这个鸿蒙包没有网页框页（要 UAT=1 的包）")
+    d._click(*uat._middle(web["bounds"]))
+    end = time.time() + 15
+    d._keys = d._key_places()
+    while key not in d._keys and time.time() < end:
+        time.sleep(0.5)
+        d._keys = d._key_places()
+        # the keyboard comes back in pinyin, its English the nine keys chosen
+        if "space" in d._keys and key not in d._keys:
+            d.press("lang", after=1.5)
+            d._keys = d._key_places()
+    if key not in d._keys:
+        raise Blocked(f"网页框里的键盘没有 {key}：{sorted(d._keys)[:8]}")
+    return lambda: ([l.split("youmo-web: ", 1)[1].rstrip() for l in d.hdc.sh("hilog -x -D 0x5971 | grep 'youmo-web: '")
+                     .splitlines() if "youmo-web: " in l] or [None])[-1]
+
+
+@case("EN-39", base="B0-英文", mutates=True, platforms="harmony", needs="harmony:UAT 包的网页框")
+def en39(d):
+    d.choose_keyboard("english", "九键")
+    shown = harmony_web(d)
+    for _ in range(3):
+        d.burst(["4", "6", "6", "3", "space"])
+        time.sleep(1.5)
+    t = shown()
+    d.shot("ime", "网页框里快打三遍 4663 空格")
+    check(t == "good good good |", f"网页框里是「{t}」")
+    return f"网页框里是「{t}」"
+
+
+@case("EN-38", base="B0-英文", mutates=True, platforms="harmony", needs="harmony:鸿蒙的设置页")
+def en38(d):
+    d.switch("engine/EnglishSuggest", True)
+    d.switch("engine/EnglishSuggest", False, True)
+    d.type("teh")
+    c = d.cands()
+    check("the" in c[:3], f"候选 {c[:4]}")
+    return f"候选 {c[:3]}"
 
 
 @case("EN-19", base="B0-设置", mutates=True)
@@ -53,7 +114,7 @@ def en19(d):
     return f"「{t1}」「{t2}」「{t3}」「{t4}」「{t5}」"
 
 
-@case("EN-27", base="B0-英文", mutates=True)
+@case("EN-27", base="B0-英文", mutates=True, platforms="android,ios,harmony")
 def en27(d):
     d.type("th")
     c = d.cands()
@@ -181,3 +242,29 @@ def en35(d):
     t = d.field_text()
     check(t == "me@qq.com hi. ", f"框里「{t}」")
     return f"框里「{t}」"
+
+
+@case("EN-36", base="B0-英文", mutates="learn")
+def en36(d):
+    from uat import TESTBED
+    d.sh(f"am force-stop {TESTBED}")
+    d.testbed("search")
+    seen = []
+    for name in ("autocomplete", "search_framework", "search_appcompat"):
+        n = d.wait(lambda s: next((x for x in s.app() if x.rid == name and x.pkg == TESTBED), None), 15,
+                   what=f"测试台的 {name} 框")
+        d.tap(n.c, 1.5)
+        d.page = None
+        d.host = None
+        d._keys = None
+        d.switch_im("英文")
+        d.type("teh")
+        c = d.cands()
+        d.space()
+        time.sleep(0.5)
+        t = d.testbed_state()[name]["text"]
+        seen.append(f"{name}: 候选 {c[:3]}，框里「{t}」")
+        check("the" in c[:3], f"{name} 候选 {c[:4]}")
+        check(t == "the ", f"{name} 框里「{t}」")
+    return "；".join(seen)
+case("EN-40", platforms="ios", needs="manual:iOS 网页聊天框发送清空后打下一个词；模拟器上 testEnglishWebSent 只断言打进了词")(lambda d: None)

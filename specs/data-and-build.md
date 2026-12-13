@@ -14,7 +14,9 @@
 | Build-logic's own tests | `./gradlew -p build-logic test` |
 
 Needs: SDK platform 36, build-tools 36.1.0, NDK 28.0.13004108, CMake 3.31.6 (or `cmake.dir` in
-`local.properties`; for `lib/handwriting` and `lib/sherpa-onnx`), a JDK 21 to run Gradle (CI uses 21, as the local build, so the unit tests' screenshots are compared on the JDK they were recorded on;
+`local.properties`; for `lib/handwriting` and `lib/sherpa-onnx`), the Rust `lib/engine-rs/rust-toolchain.toml` names (rustup fetches it) with the Android targets
+(`aarch64-linux-android`, `x86_64-linux-android` for an x86_64 build) and cargo-ndk 4.1.2 in `~/.cargo/bin` for the Rust
+engine, which every build needs (`-Pcargo=<path>` where cargo is not on the PATH; [rust-engine.md](rust-engine.md#the-crate)), a JDK 21 to run Gradle (CI uses 21, as the local build, so the unit tests' screenshots are compared on the JDK they were recorded on;
 the Android modules target Java 21, `lib/ime-core` stays at the JDK 11 API as a guard against JDK-only members; host tools take the JDK's own). Versions are in `build-logic/convention/src/main/kotlin/Versions.kt`. No submodules:
 fcitx5 and chinese-addons are not in the tree. The few upstream files the app carries (punctuation
 table, quick phrase tables, `charselectdata`) are in `app/src/main/host-assets/pkgdata`
@@ -32,7 +34,9 @@ friends) are pinned with their integrity hashes by `kotlin-js-store/package-lock
 packages are named by the JS target's `outputModuleName`, `youmo-engine`: renaming it means
 `./gradlew kotlinUpgradePackageLock`). The root build applies `base` because the Kotlin/JS plugin
 wants the root's `clean`. The JS target is also a library (`binaries.library()`, UMD, ES classes,
-whole-program output): `:lib:keyboard-scene:youmoEngine` writes the theme maker's engine file,
+whole-program output), the skin and 3.0 converters alone: `:lib:keyboard-scene:youmoEngine` puts it and the Rust
+engine's wasm module (`cargoWebEngine`: `lib/engine-rs/ffi-web`, cargo's profile `web`, rustup's
+`wasm32-unknown-unknown`, which setup-build's `wasm` adds) in the theme maker's engine file,
 which is not committed: `web/theme-maker/tools/assemble.mjs --engine` puts it in the page where the
 page is built (the Pages workflow; the node tests, in memory), so CI builds it before them
 (specs/testing.md, the engine in the page).
@@ -80,6 +84,7 @@ GitHub release of this repository, and pinned in `EngineDataPlugin` by tag and S
 | Tones (候选词注音, the zhuyin keyboards' tone keys): Unihan's kMandarin, kHanyuPinlu, kXHC1983, kTGHZ2013, kHanyuPinyin (Unicode-3.0) as mozillazg/pinyin-data (MIT, `UNIHAN_COMMIT`) lists them, in that order (a character's first reading is its usual tone); the words of mozillazg/phrase-pinyin-data's `pinyin.txt` (MIT, `PHRASES_COMMIT`), not its `large_pinyin.txt` (CC-CEDICT, share-alike, and 汉典's, no licence) | pinned files, SHA-256 checked | compiled with the dictionary, `lexicon/tones.tsv` and `misreadings.tsv`'s readings after them (`--char-tones`, `--phrase-tones`, `--tones`) | the tones sections of `engine/pinyin.data` (`ToneTable`); measured by `ime-eval readings`. Version 4 adds each character's readings in order with each reading's commonest words, a dictionary's only (phrase-pinyin-data's, `tones.tsv`'s or `misreadings.tsv`'s, not the model's others: 荣和, 去呢) (`CharReadings`, sections 29–34, `CharReadingsBuilder`: which readings 通用规范 ∪ 现汉, else 频率词典's, else kMandarin's; for the candidates a neutral tone only where the syllable has no full tone or kMandarin reads it so, the card's the others too, flagged `CARD_ONLY` in the tone byte, last; the order 频率词典's, then the model's words) |
 | Voice activity: silero VAD v6.3 (MIT), silero-vad's own `silero_vad.onnx` as it is (2,204,103 bytes, SHA-256 f6f4407b…9b31) | `src/silero_vad/data/silero_vad.onnx` at the v6.3 tag's commit (63d4a2a; the release has no assets), pinned by SHA-256 (`APK_VAD_URL` in `VoiceDataPlugin`; no release of ours) | none | `vad/silero_vad_v6.3.onnx` **in the APK** (some 2 MB compressed, which the asset manager inflates once at the load: stored, the APK would be larger), read through the asset manager (`Vad(assetManager, …)`, `VoiceEngine.vad`), for either voice pack's engine. The voice packs' own `voice/silero_vad.onnx` (v4, `VAD_URL`) stays in them as released and is not read |
 | Code tables, strokes, dictionary | libime's and rime-stroke's sources, pinned archives | compiled in the build | `engine/table/*.data`, `engine/stroke.data` |
+| 五笔 98 (`wbx98.data`, and `wbpy98.data`: the same table with libime wbpy's `@` pinyin entries): 98wubi-tables' `98五笔含词表-【单义】.txt` (yanhuacuo/98wubi-tables, Unlicense, `WUBI98_COMMIT`) | pinned file, SHA-256 checked | `ime-dict-tool wubi98` (UTF-16 with its BOM to wbx's header and rules, the source's order kept; with wbpy.txt, its pinyin lines after and its `拼音长度=12`), then `table` as the others (`convertWubi98` → `compileEngineTables`) | `engine/table/wbx98.data`, `wbpy98.data`, from text pack v2 on |
 | Emoji: the panel's list and groups (Unicode's `emoji-test.txt`, `EMOJI_TEST`), their Chinese keywords (CLDR's `annotations/zh.xml`, `CLDR_RELEASE`), both Unicode-3.0 | pinned files, SHA-256 checked | `ime-dict-tool emoji` with `lexicon/emoji.tsv` and the compiled `pinyin.data` (each word's pinyin for the panel's search, the commoner word first), in the build (`compileEmojiData`) | `engine/emoji.data`, read by the emoji panel and the engine (`EmojiData`) |
 | Characters by their parts (拆字): the open 汉语拆字字典's `chaizi-jt.txt` (kfcd/chaizi, CC BY 3.0, `CHAIZI_COMMIT`) | pinned file, SHA-256 checked | `ime-dict-tool chaizi` with the compiled `pinyin.data` (each part's likeliest reading, a radical read as the character it stands for, 艹 as 草; the commoner character first), in the build (`compileChaiziData`) | `engine/chaizi.data`, read by full pinyin after `u` (`Chaizi`) |
 | A character's radical, strokes and parts (its card): Unihan's kRSUnicode and kTotalStrokes in `Unihan.zip`, each radical's character in `CJKRadicals.txt` (both Unicode 17.0.0, Unicode-3.0), the parts of `chaizi-jt.txt` as above, rime-stroke's orders for a character Unihan counts no strokes of, `lexicon/stroke-order.tsv`, this project's (6,940 simplified characters' and parts' stroke orders as the mainland's 《现代汉语通用字笔顺规范》 gives them, each stroke by its shape in Unicode's CJK Strokes names (HZG 横折钩), its kind 1–5 following; first taken from cnchar's `stroke-order-jian.json`, theajack/cnchar, MIT, its notice in the file's head; cnchar's slips corrected in place, 皙 德 膝 …, and the shapes it writes alike told apart by the part a stroke is in: 横撇 / 横钩, 竖折 / 竖弯 …) | pinned files, SHA-256 checked; the stroke orders checked in | `ime-dict-tool charinfo` (the radical as the mainland writes it where the parts show it, 氵 扌 艹: `CharInfoBuilder.VARIANTS`; `--cover`: how many of the characters handwriting knows have each, and readings; under 94% with the mainland's order fails, about 95% have it; an order whose strokes are not as many as Unihan's kTotalStrokes, or whose kinds are none of rime-stroke's orders of the character, fails unless its line says why: 范 骨 and the 艹 of 茔 荥 荦 荧 莹 萦, which Unihan counts as Taiwan's; a note with nothing to say why of fails too; a character with the order counts its strokes as it does), in the build (`compileCharInfo`) | `engine/charinfo.data` (`DataFile.KIND_CHAR_INFO`, version 3, each stroke a `StrokeShape`), read for a character's card (`CharInfo`): its stroke order the mainland's, for a character it lacks the stroke table's (`engine/stroke.data`) order of Unihan's count, else its first; its strokes counted as the order shown is; none, the card has no radical |
@@ -195,7 +200,7 @@ The `voice` slot takes either of two packs, told apart by the manifest's `engine
 Fun-ASR-Nano's encoder `funasr-encoder-q8_0.gguf` and LLM `qwen3-0.6b-q4_k_m-trim20k.gguf`, with the same polish tagger
 and a silero v4 the app does not read (the APK's v6.3 in its place); no hotwords; about 590 MB). `app/packs.properties` has `voice-fun.version`, `.format`, `.minVersion`;
 its files come from `youmo.voiceFunModelDir` (as `youmo.voiceModelDir`, in ~/.gradle/gradle.properties), made by
-`:app:packVoiceFunPack` into `app/build/packs/youmo-voice-fun-v<N>.youmopack`. An APK before format 2 refuses it before
+`:app:packVoiceFunPack` into `app/build/packs/youmo-voice-enhanced-v<N>.youmopack` (the basic one: `youmo-voice-basic-v<N>`; the file names are not the ids, `AssetPacksPlugin.filePrefix`; builds up to 0.7.0 named them by the id, and uat.py and `releaseBundles` still find those). An APK before format 2 refuses it before
 anything is replaced; across engines the import asks to replace, within one the versions are compared as before.
 `VoiceEngine.load` reads the installed pack's engine and loads `Models.Xasr` (sherpa-onnx) or `Models.Fun` (`FunAsr`).
 
@@ -216,6 +221,8 @@ they stay: a pack carries no code.
   longer read the older data, and the app's `minVersion` when it needs data only a newer pack has. The
   app refuses another format and says which pack and version it needs; a pack below `minVersion` stays
   installed but unused (需要更新到 vN), one above what the app knows says 需要更新应用.
+  Data an older pack lacks and the app can do without is found by the pack's file list, not its version
+  (text v2 added 五笔 98's two tables, minVersion stayed 1: `PackStore.hasWubi98`, `InputMethodCatalog.hasWubi98`).
 - **Signing.** Ed25519, pure Kotlin in ime-core (`Ed25519`, RFC 8032 vectors); the build signs with the
   JDK's. The APK trusts the keys in `BuildConfig.PACK_KEYS`: `app/pack-keys/release.pub`'s, and the
   committed test key (`test-ed25519.pem`, `test.pub`) too only in the build types listed in
@@ -225,7 +232,7 @@ they stay: a pack carries no code.
   both load. The release key's private half is never in the repo: its path is `youmo.packKey` in
   local.properties (or `YOUMO_PACK_KEY`); without it `:app:packs` signs with the test key, which release
   builds refuse.
-- **Import** (`PackShelf` in ime-core, `PackStore`/`PackImports` in the app): the manifest's signature is
+- **Import** (`youmo-pack`'s `Shelf` in Rust, the app's through engine-binding's `RustPackShelf`; ime-core's `PackShelf`, the same rules in Kotlin, held to it by `RustPackShelfParityTest` except where Rust is stricter: a directory entry holding bytes is refused (BadFile), a file the manifest does not list is refused unnamed (`?`, shown as `pack_unlisted_file`), and a pack mapped in place (iOS, HarmonyOS) whose local headers disagree with its central directory, whose entries overlap or repeat a name, or whose data runs into the directory does not open; where the engine library does not load, `PackStore` holds `UnloadedShelf` (`PackStore.unloaded`): every pack, voice too, reads as missing and an import is refused as `engine_unavailable_here`, and the keyboard shows the engine's failure, not the import gate; `PackStore`/`PackImports` in the app; iOS's import reads a pack through with `checkPack` before renaming it into place, refusing one not a text pack, too big for the free space or older than the installed one before anything is written, and its keyboard checks the installed pack's signature again at every open; only the iOS simulator's library, built with the `test-key` feature, trusts the committed test key, so a pack signed with it (`:app:packs` without the release key) is refused on an iPhone, debug builds included; unlike Android, which asks, iOS refuses a pack older than the installed one, having no dialog for it yet): the manifest's signature is
   checked first, then each file is copied into a new generation directory while its size and SHA-256 are
   checked, after a free-space check against the manifest's sizes; only when all are right is the
   `current` pointer swapped atomically (rename; the pack's directory fsynced after each rename, so a power cut keeps them). A pack already there at that version (the same
@@ -233,11 +240,11 @@ they stay: a pack carries no code.
   telling the read), still are it; else (one changed, gone, or not readable now) it is copied anew. An older version over a newer one is asked first (060-pending-decisions): `PackStore.import` reads the manifest's head and calls
   `replaceNewer` before copying; yes imports it (a pack gone wrong taken back), the result saying
   已用 vX 替换了更新的 vN; no (or Back) imports nothing, `ImportResult.KeptNewer`, saying 保留了更新的 vN，没有导入 vX; the question
-  stays pending while the page is closed or turned. One this app cannot use (`PackShelf.usable`: another format, or below
+  stays pending while the page is closed or turned. One this app cannot use (`Shelf.usable`: another format, or below
   `minVersion`) is not asked about: refused as `Refusal.Incompatible` at once, as the import would after a yes (UAT 0.6.1).
   The debug `PackImportProvider` does not ask: it replaces. The generation replaced is deleted only once the host is up
   on the new one (`HostDaemon.restartIfRunning` waits for it, and for a host still starting before
-  restarting it: that one may have read the old files), then `PackShelf.sweep`; a host still starting
+  restarting it: that one may have read the old files), then `Shelf.sweep`; a host still starting
   after 10 s (before or after the restart) is not known to have left them: not deleted then, left
   for the next start's load. A killed import leaves the old pack in use; the next start deletes what is not `current`.
   What fails after the copy (the restart, the state told) is logged: the import stands, counted.
@@ -246,8 +253,8 @@ they stay: a pack carries no code.
   reads it before the first unlock, and an upgrade keeps it. Excluded from cloud and key/value backup
   (over 25 MB); a device transfer carries it. Loading checks the signature and each file's size, not
   every hash (that would read hundreds of MB at each start); a size not the manifest's is
-  `PackStatus.Damaged`. Each generation is read through (`PackShelf.verify`) when due
-  (`PackShelf.due`): at the first start after its import (the import's own check was of the bytes as
+  `PackStatus.Damaged`. Each generation is read through (`Shelf.verify`) when due
+  (`Shelf.due`): at the first start after its import (the import's own check was of the bytes as
   they were written), then once its last read is 30 days old (or in the future by more than a day: the
   clock set back). A read found intact writes `verified` (the time) into the generation. Thirty
   seconds after the start a thread of the lowest priority does what is due
@@ -271,8 +278,8 @@ they stay: a pack carries no code.
   are memory-mapped from the file. When a pack changes, `PackStore.state` bumps a generation and the
   service makes the keyboard and engine anew.
 - **Tests.** JVM tests use `TestShelves` (a shelf of tiny test-key packs, `PackStore.useShelf`;
-  `KeyboardHarness` installs both), and engine-data tests read the build's generated directories as
-  before. Devices: the debug build's `PackImportProvider` (shell or root only) takes `content write` +
+  `KeyboardHarness` installs both; the text pack has the build's pinyin and tables linked in, which the Rust engine
+  `EngineBridge` makes maps), and engine-data tests read the build's generated directories as before. Devices: the debug build's `PackImportProvider` (shell or root only) takes `content write` +
   `content call import`, as `uat/tools/uat.py packs` and CI's emulator job do; a release UAT imports
   through the picker.
 
@@ -287,8 +294,9 @@ each later use slow. Where each number is and why:
 | Theme 3.0 zip | as the pack's | overrides `Keys.MAX_OVERRIDES` | `ThemeAssetLimits` | the same unpacking path (`ThemeFilesManager.openTheme`) |
 | Another input method's skin | archive 64 MB, 32 MB a file, 128 MB in all, ratio 200 | 5000 entries | `SkinLimits` (keyboard-scene); 60 s to convert (`SkinImport.maxMillis`, the app) | others' formats carry many small images; the converted pack then passes the pack's limits: `SkinTheme` allots the pack's 300 entries and 64 MB to the theme, preview, pictures, faces, font and sounds first, then icons (256 px, 128 KB each, `RasterIcon`), pressed icons, last stickers (256 px, 120 at most); what does not fit is noted. A Sogou sealed container is decrypted and inflated within the same 128 MB (`SogouContainer.open`), past it refused as too big; a skin crafted to spin is stopped by the time |
 | Custom layout (`.layout`, 外观 → 布局) | 64 KB, read in no further; strict UTF-8 | 100 layouts, a restore included (the phone's kept first); a restore's each held to the same, its file name its id, the non-strict check (reads, `min-app`), a family the list shows, no app id or key-name prefix | `CustomLayoutFiles` (ime-core `input/layout/`) | one XML file, read whole into `LayoutCheck` (no DOCTYPE: `LayoutReader`); the name on the phone comes only from the id (`[a-z0-9-]`), never the picker's, so no path from the file. The theme pack's per-layout and pack count limits |
-| Resource pack | each file the signed manifest's size; free space checked first | the manifest's files | `PackShelf` | signed: the manifest is the limit |
-| Whole backup zip | not past the free space, the zip's own copy counted | 100,000 entries (files and folders), by the central directory before anything is unpacked, and again entry by entry as they are | `UserDataManager.extractWithinRoom`, `MAX_BACKUP_ENTRIES` | the user's own file; a phone's backup is a few thousand files, and a zip of millions of empty folders fills no disk but takes minutes and inodes. The stream is copied first (a picker's stream cannot seek), only if its first four bytes are a zip's (`PK\3\4`, or an empty zip's `PK\5\6`), at most 2 GB (`MAX_BACKUP_BYTES`) and half the free space (what it unpacks to takes as much again); the count is read off the end record (`ZipEnd`, zip64's past 65,535 entries, never the central directory itself, which `ZipFile` loaded whole: a malicious one ran out of memory), and a file with no end record that holds together is no backup; the entry-by-entry count stays, as an end record may say fewer than the zip has. A copy left by a restore killed midway (`*.restore.zip`, an hour old) goes at the next |
+| Resource pack | each file the signed manifest's size; free space checked first | the manifest's files | `Shelf` (`youmo-pack`) | signed: the manifest is the limit |
+| Whole backup zip (0.7.1 and before) | not past the free space, the zip's own copy counted | 100,000 entries (files and folders), by the central directory before anything is unpacked, and again entry by entry as they are | `UserDataManager.extractWithinRoom`, `MAX_BACKUP_ENTRIES` | the user's own file; a phone's backup is a few thousand files, and a zip of millions of empty folders fills no disk but takes minutes and inodes. The stream is copied first (a picker's stream cannot seek), only if its first four bytes are a zip's (`PK\3\4`, or an empty zip's `PK\5\6`), at most 2 GB (`MAX_BACKUP_BYTES`) and half the free space (what it unpacks to takes as much again); the count is read off the end record (`ZipEnd`, zip64's past 65,535 entries, never the central directory itself, which `ZipFile` loaded whole: a malicious one ran out of memory), and a file with no end record that holds together is no backup; the entry-by-entry count stays, as an end record may say fewer than the zip has. A copy left by a restore killed midway (`*.restore.zip`, an hour old) goes at the next |
+| Backup (`.youmobackup`) | the file 2 GB, unpacked 2 GB, an entry 1 GB and 200 times its packed size (counted as unpacked, stopped within 64 MB past it; the writer stores a file that packs tighter); each volume's share and 64 MB within its free space. The manifest, settings, input methods and favourites 4 MB each, the learning 64 MB, a text file 16 MB (quick phrases 64 MB in all), a theme as the pack's, a layout 64 KB | 50,000 files and folders, their names 4 MB in all, the local headers and the central directory one and the same list | `youmo-backup`'s `limits` and `checks` | 0.7.1's own 2 GB, so what it could back up still goes; streamed, so an iPhone's memory holds. A zip past a limit is refused whole, an item past its own skipped alone and told |
 | Learning backup (`.fxlb`) | 64 MB | — | `LearningRestore.MAX_BACKUP` | |
 | Dictionary to the base lexicon | `.scel` 32 MB, `.dict` 64 MB, text 512 MB, refused as it is copied into the cache | 4 million words, 4096 a line | `PinyinDictManager.maxImported`, `DictionaryCompiler.MAX_WORDS` | the size of the largest real word lists; a `.scel` and a `.dict` are read whole into memory, text is streamed and capped for the cache alone |
 | Dictionary to the user's words | `.txt` 8 MB, `.scel` 32 MB | 100,000 words | `ImportFiles.kt`, `PinyinDictionaryFragment` | |
@@ -300,7 +308,12 @@ What an import leaves out past a count limit is said in its toast (`import_over_
 
 ## Native code
 
-The app has no native code of its own; the fcitx host is Kotlin ([host.md](host.md)).
+The fcitx host is Kotlin ([host.md](host.md)). The input engine is Rust's (`lib/engine-rs`, [rust-engine.md](rust-engine.md#the-crate)):
+cargo-ndk builds `libyoumo_engine_ffi.so` (the core and its `kernel`) for each built ABI, which JNA's
+`libjnidispatch.so` loads; the kernel's int8 products go by SDOT where AT_HWCAP has dotprod or the profile's self-test passed (as libyoumo-matrix's), else
+NEON's MLAL or the scalar loop, bit for bit with `MatrixKernel.JVM`. The two add 3.58 MB to the arm64 release APK
+(27.6 → 31.2 MB at P5). `check<Variant>EngineLibs`, before each assemble, fails an APK that lacks either for an ABI or
+has a `PT_LOAD` aligned below 16 KB (read from the ELF headers): with no engine to fall back to, either leaves no Chinese.
 `lib/handwriting` builds `libyoumo-handwriting` (linked to onnxruntime, loaded only when
 handwriting is used) and `libyoumo-matrix` (`matrix-kernel.cpp`, `matrix-q8.cpp` and
 `matrix-q8-dotprod.cpp`, the last alone with `+dotprod`: the sentence models' kernels, `-O3` even in
@@ -310,7 +323,7 @@ debug, no onnxruntime, no thread pool); `NativeMatrixKernel.loaded` falls back t
 or more in a batch (m ≥ 2) on arm64, else a portable loop (x86_64 always); MLAL falls back to the portable loop where
 an activation is −128, which its int16 sums would overflow. The whole target is built with
 `-ffp-contract=off`: with no fused multiply-adds every kernel gives `MatrixKernel.JVM`'s bits. `lib/sherpa-onnx` builds the recognizer (its models are the voice pack's).
-The APK's `.so` files are those, onnxruntime's and `libc++_shared`. Host tests for native helpers:
+The APK's `.so` files are those, the Rust engine's two, onnxruntime's and `libc++_shared`. Host tests for native helpers:
 `lib/sherpa-onnx/host-test.sh` (CI runs it). `lib/funasr` builds the enhanced voice pack's runtime, arm64 only:
 `libfunasr-jni`, `libllama`, `libggml`, `libggml-base` at plain armv8-a (so a phone without dotprod loads them and
 `FunAsr.cpuMissing()` says so, no SIGILL) and two ggml CPU backends chosen at open from the app's native library directory
@@ -355,8 +368,8 @@ trap in [pitfalls.md](pitfalls.md#kotlin-ic-and-interface-delegation) before bui
 
 | Workflow | When | Runs |
 |---|---|---|
-| `unit_test.yml` | push, PR | three jobs side by side (setup in `.github/actions/setup-build`): `core` (`:lib:ime-core:check`, `:lib:keyboard-scene:check`, dict-tool and eval tests, eval's UAT tests compiled, build-logic tests, the uat/gates tool tests, the theme maker's node tests) and `app`, a matrix of SDK 35 (`:app:testDebugUnitTest`) and SDK 29 (each `-PskipExhaustive`, two test JVMs at once), sherpa-onnx's host tests, Python tool tests (`lexicon/tools`, `lib/ime-eval/tools`), detekt, Kover reports, test failures annotated |
+| `unit_test.yml` | push, PR | five jobs side by side (setup in `.github/actions/setup-build`): `core` (`:lib:ime-core:check`, `:lib:keyboard-scene:check`, dict-tool and eval tests, eval's UAT tests compiled, build-logic tests, the uat/gates tool tests, the theme maker's node tests) and `app`, a matrix of SDK 35 (`:app:testDebugUnitTest`) and SDK 29 (each `-PskipExhaustive`, two test JVMs at once), sherpa-onnx's host tests, the Rust engine's (`lib/engine-rs`: `cargo test`, rustfmt, clippy; its bindings' tests, `:lib:engine-binding:check`, in `verifyCore`; the setup's `rust: host` gives every job that builds the binding for the runner `rust-toolchain.toml`'s Rust and a cargo cache of its own, `rust: android` adds the Android targets and cargo-ndk for the jobs that make an APK), Python tool tests (`lexicon/tools`, `lib/ime-eval/tools`), detekt, Kover reports, test failures annotated; and `uat-rust` (`:lib:ime-eval:uatRust`: the UAT cases through both engines, its `lib/ime-eval/build/uat-rust/` report and uatTest's results uploaded as `uat-rust-report`); and `rust-arm64` (ubuntu-24.04-arm: clippy over the workspace as aarch64 compiles it, the kernel's and the binding's tests, failing on a runner without SDOT rather than leaving it untested) |
 | `key_marks.yml` | push, PR changing the keys' marks or drawing (its `paths`, lib/keyboard-scene's commonMain among them: yield rules, scene layout); Tue 03:37; on demand | `KeyMarksEverywhereUatTest` alone at SDK 35 and 29, which the app jobs above leave out (half their time) |
-| `pull_request.yml` | PR | `assembleRelease` and `packTextPack` on Ubuntu (the APK unsigned, the packs with the test key) |
+| `pull_request.yml` | PR | `assembleRelease` and `packTextPack` on Ubuntu (the APK unsigned, the packs with the test key; the Rust engine's .so built by cargo-ndk) |
 | `engine_downloads.yml` | push to main changing `EngineDataPlugin.kt`, `VoiceDataPlugin.kt` (the APK's VAD, in `downloadEngineData` and the engine cache), `HandwritingDataPlugin.kt`, `lib/handwriting/build.gradle.kts` or the workflow; Mon/Thu 04:41; on demand | the engine data's download tasks alone (the handwriting models and onnxruntime too, a cache of their own), saving the `engine-downloads-*` cache a new pull request's build reads |
 | `emulator_test.yml` | weekly, and PRs labelled `emulator` | instrumented tests (`HostTest`, `SoftKeyboardTest`, `VoiceEngineTest` …) on API 35 and API 29 (minSdk) emulators, the text pack (`:app:packTextPack`) imported first through `PackImportProvider`; CI has no voice model, so the voice cases run locally only |

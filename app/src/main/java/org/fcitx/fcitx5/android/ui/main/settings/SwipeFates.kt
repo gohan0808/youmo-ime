@@ -15,6 +15,9 @@ import org.fcitx.fcitx5.android.data.punctuation.PunctuationStartKeys
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
+import org.fcitx.fcitx5.android.engine.rs.RustCodeRowHeight
+import org.fcitx.fcitx5.android.engine.rs.RustImKeyboards
+import org.fcitx.fcitx5.android.engine.rs.RustScenes
 import org.fcitx.fcitx5.android.engine.table.KeyLabels
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.floating.FloatingHandle
@@ -45,12 +48,10 @@ import org.fcitx.fcitx5.android.input.theme.KeyNames
 import org.fcitx.fcitx5.android.scene.MarkFate
 import org.fcitx.fcitx5.android.scene.Parsed
 import org.fcitx.fcitx5.android.scene.engine.Env
-import org.fcitx.fcitx5.android.scene.engine.SceneBuilder
 import org.fcitx.fcitx5.android.scene.engine.TextMeasurer
 import org.fcitx.fcitx5.android.scene.keys.KeyId
 import org.fcitx.fcitx5.android.scene.look.ThemeLook
 import org.fcitx.fcitx5.android.scene.rules.KeyMarks
-import org.fcitx.fcitx5.android.scene.theme.Cascades
 import timber.log.Timber
 import org.fcitx.fcitx5.android.input.keys.KeyState as KeysState
 import org.fcitx.fcitx5.android.scene.theme.Theme as SceneTheme
@@ -67,9 +68,8 @@ object SwipeFates {
         internal val measurer: TextMeasurer,
         // a table's every root on the letters: its letters' ways drawn nowhere
         internal val rootsShown: Boolean,
-        // the page's own: only its thread works them out, not SceneThemes' shared ones
-        internal val cascades: Cascades,
         internal val ways: Set<Boolean>,
+        internal val pack: Pair<SceneTheme, String>?,
     )
 
     /** Fates by shortcut name; null, no scene made. [roots]: keys a shape code's roots fill, their ways drawn nowhere. */
@@ -96,9 +96,6 @@ object SwipeFates {
         // they listen to the settings while held, so let go with the page ([release])
         private var shown: List<Shown> = shown(imes, tableLabels)
 
-        // made on the main thread, used on the page's thread alone
-        private var cascades: Cascades? = null
-
         fun release() {
             shown = emptyList()
         }
@@ -111,13 +108,13 @@ object SwipeFates {
             val keyboards = HashMap<String, BaseKeyboard>()
             val chosen = prefs.imKeyboards()
             val made = on.mapNotNull { ime ->
-                val layout = ImKeyboards.layoutOf(ime?.uniqueName ?: InputMethodCatalog.ENGLISH, chosen, scheme)
+                val layout = RustImKeyboards.layoutOf(ime?.uniqueName ?: InputMethodCatalog.ENGLISH, chosen, scheme)
                 val name = ime?.let { lettersOf(it.uniqueName, chosen, scheme) } ?: nameOf(layout, scheme)
                 val keyboard = keyboards[name] ?: makers[KeyboardNames.base(name)]?.invoke(KeyboardNames.custom(name))?.also { keyboards[name] = it } ?: return@mapNotNull null
                 // roots fill only the full keyboard's letters
                 val roots = layout == ImKeyboards.Layout.TEXT && ime != null && ime.uniqueName in InputMethodCatalog.TABLES &&
                     KeyLabels.of(tableLabels[ime.uniqueName].orEmpty()) == KeyLabels.ROOTS && !keyboardCompact()
-                Made(ime, keyboard, layout, roots, ime?.let { ImKeyboards.shown(it.uniqueName, chosen, scheme).custom?.name })
+                Made(ime, keyboard, layout, roots, ime?.let { RustImKeyboards.shown(it.uniqueName, chosen, scheme).custom?.name })
             }
             val names = made.map { it.custom ?: boardName(ctx, it.keyboard.themeBoard) }
             return made.mapIndexed { i, m ->
@@ -131,7 +128,6 @@ object SwipeFates {
             val sceneTheme = SceneThemes.of(theme, look) ?: return emptyList<Job>().also { Timber.w("swipe fates: no scene theme of %s", theme.name) }
             val (upright, turned) = KeyboardArea.screens(ctx)
             val keyStyle = (theme as? Theme.Pack)?.let { ThemeManager.keyStyleShown.overPack }
-            val cascades = cascades?.takeIf { it.theme === sceneTheme } ?: Cascades(sceneTheme).also { cascades = it }
             val spots = swipeSpots()
             val on = swipeWays()
             val ways = setOfNotNull(true.takeIf { on.up && spots.symbol != KeyMarks.At.None }, false.takeIf { on.down && spots.shortcut != KeyMarks.At.None })
@@ -154,14 +150,14 @@ object SwipeFates {
                         split = size.split, marks = marks, typed = null, board = layout.id, keyStyle = keyStyle,
                     )
                     // the turned one of the two, not 横屏: a foldable's inner screen is that both ways up
-                    Job(s.label, screen === turned, sceneTheme, shownEnv, layout, measurer, s.rootsShown, cascades, ways)
+                    Job(s.label, screen === turned, sceneTheme, shownEnv, layout, measurer, s.rootsShown, ways, SceneThemes.packOf(theme))
                 }
             }
         }
     }
 
     fun made(job: Job): Seen {
-        val built = SceneBuilder(job.theme, job.env, job.measurer, cascades = job.cascades).build(job.layout.layout, job.layout.fragments)
+        val built = RustScenes.build(job.theme, job.layout.layout, job.layout.fragments, job.env, job.measurer, job.pack)
         val scene = when (built) {
             is Parsed.Ok -> built.value
             is Parsed.Failed -> return Seen(job.label, job.landscape, null, job.ways).also { Timber.e("swipe fates: no scene of %s: %s", job.layout.id, built.problems) }
@@ -190,7 +186,7 @@ object SwipeFates {
             return Size(s.dp(floating.widthDp.toDouble()), floating.keysHeightPx, floating.textScale.toDouble(), false, floating.resize.toDouble())
         }
         val handle = if (prefs.alwaysShowHandle.getValue()) s.dp(FloatingHandle.HEIGHT_DP.toDouble()) else 0
-        val height = KeyboardArea.keysHeight(s, CodeRowHeight.keyboardDp(codeRow, KawaiiBarComponent.codeRowFloats()), handle, rows = rows)
+        val height = KeyboardArea.keysHeight(s, RustCodeRowHeight.keyboardDp(codeRow, KawaiiBarComponent.codeRowFloats()), handle, rows = rows)
         val letters = board == KeyNames.QWERTY
         val splitting = style.splits
         val widthDp = KeyboardArea.widthDp(s, floating = false)

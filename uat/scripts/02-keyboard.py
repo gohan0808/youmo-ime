@@ -1,7 +1,10 @@
 """uat/02-keyboard.md. The .md is the source of truth; each function follows its case's 前提/操作/预期."""
+import os
+import re
 import time
 
-from uat import Blocked, case, check, choose, has, home, open_url, script
+import uat
+from uat import REPO, Blocked, case, check, choose, has, home, open_url, script
 
 
 @case("KB-01")
@@ -834,6 +837,26 @@ def kb115(d):
     return f"编辑菜单往下走 {len(on)} 格还在、滑回收起；下滑菜单 {cells}：松开 {first}，往下走仍 {drift}，右挪 {side}，滑回不变"
 
 
+@case("KB-145", mutates=True, visual=True)
+def kb145(d):
+    d.open_page("text")
+    d.hold(d.keys(refresh=True)["globe"], 900)
+    time.sleep(1.0)
+    s = d.screen()
+    check(s.find(text="选择输入法", where="all"), f"长按地球键后屏幕上 {s.texts('all')[:10]}")
+    ours, sys_ = s.find(text="输入法", where="all"), s.find(text="系统输入法设置", where="all")
+    d.shot("full", "长按地球键：框下面 输入法 和 系统输入法设置")
+    check(ours and sys_, f"框下面的按钮：{s.texts('all')[-6:]}")
+    d.tap(sys_.c, 1.5)
+    top = d.top_activity()
+    d.shot("full", "点 系统输入法设置：系统的输入法设置页")
+    check("settings" in top.lower(), f"点了以后是 {top}，不是系统设置")
+    d.back(1.5)
+    d.open_page("text")
+    check("globe" in d.keys(refresh=True), "回来后键盘没弹出")
+    return f"框下面 输入法、系统输入法设置；点了打开 {top}"
+
+
 @case("KB-116", mutates=True, visual=True)
 def kb116(d):
     listed = q_up_command(d, "选中至文首", "命令列表：光标到结尾后面是选中至文首、选中至文尾", way="下滑")
@@ -1343,14 +1366,7 @@ def kb140(d):
 
 def as_text(d, st, key):
     """[key]'s 下滑 (its preset command) set 显示成文字 in its dialog"""
-    st.key_dialog(d, key)
-    st.dialog_card(d, "下滑")
-    box = d.screen().find(text="显示成文字")
-    if not box:
-        st.dialog_scroll(d)
-        box = d.screen().find(text="显示成文字")
-    if not box:
-        raise Blocked(f"{key} 的下滑卡片里没有「显示成文字」")
+    _, box = st.as_text_box(d, key)
     # a run again finds it ticked: a tap would untick it
     if not box.checked:
         d.tap(box.c, 0.4)
@@ -1404,18 +1420,12 @@ def alias(d, field, words=(), english=None):
 def labelled(d, st, key, words=(), english=None, text=None):
     """[key]'s 下滑 set 显示成文字 (or to the text [text], a (pinyin, word)) and its 显示为 typed as alias() does
     (nothing given: left empty)"""
-    st.key_dialog(d, key)
     if text:
+        st.key_dialog(d, key)
         st.dialog_text(d, "下滑", *text)
         field = d.wait(lambda s: s.find(rid="swipe_slot_text_label"), 5, what="文字的显示为")
     else:
-        st.dialog_card(d, "下滑")
-        box = d.screen().find(text="显示成文字")
-        if not box:
-            st.dialog_scroll(d)
-            box = d.screen().find(text="显示成文字")
-        if not box:
-            raise Blocked(f"{key} 的下滑卡片里没有「显示成文字」")
+        _, box = st.as_text_box(d, key)
         if not box.checked:
             d.tap(box.c, 0.4)
         field = d.wait(lambda s: s.find(rid="swipe_slot_label"), 5, what="显示为")
@@ -1446,3 +1456,574 @@ def kb141(d):
             d.touch(("up", k[0], k[1] + 130))
     d.clear()
     return "键盘一张、两个气泡，看图"
+
+
+@case("KB-146", mutates="learn", platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb146(d):
+    d.type("nihao women ")
+    d.slide("space", -1.5)
+    d.type("zhong ")
+    t = d.field_text()
+    check(t.replace("中", "", 1) == "你好我们" and not t.endswith("中") and " " not in t, f"左滑后打「中」，框里是「{t}」")
+    d.slide("space", 4)
+    # slanted: the injection draws one straight line
+    d.slide("space", -4, -6)
+    d.type("hao ")
+    left = d.field_text()
+    check(left == "好", f"全选后打「好」，框里是「{left}」")
+    return f"「{t}」，全选后「{left}」"
+
+
+@case("KB-147", mutates="learn", platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb147(d):
+    d.type("nihao women ")
+    d.bksp()
+    one = d.field_text()
+    check(one == "你好我", f"点一下后「{one}」")
+    d.slide("backspace", -1)
+    some = d.field_text()
+    check(len(some) < 2 and one.startswith(some), f"左滑后「{some}」")
+    d.type("nihao")
+    d.slide("backspace", -1)
+    check(d.field_text() == some and not d.preedit(), f"打字时左滑后「{d.field_text()}」，拼音行「{d.preedit()}」")
+    d.type("nihao women ")
+    d.keep("backspace", 1200)
+    check(d.field_text() == "", f"按住后「{d.field_text()}」")
+    return f"「{one}」→「{some}」→ 空"
+
+
+@case("KB-346", mutates="learn", platforms="harmony", needs="harmony:UAT 包的网页框")
+def kb346(d):
+    shown = script("08-english").harmony_web(d, "q")
+    d.type("nihao women ")
+    time.sleep(1)
+    typed = shown()
+    d.slide("backspace", -1)
+    said = (d._node("said") or {}).get("text", "")
+    time.sleep(1)
+    kept = shown()
+    d.shot("ime", "网页框里 ⌫ 左滑后")
+    d.bksp()
+    time.sleep(1)
+    one = shown()
+    check(typed == "你好我们|", f"打完后网页框里是「{typed}」")
+    check(kept == typed, f"⌫ 左滑后网页框里是「{kept}」")
+    check(said == "这个页面不能滑动选字", f"提示「{said}」")
+    check(one == "你好我|", f"再点 ⌫ 后是「{one}」")
+    return f"「{typed}」左滑后「{kept}」，提示「{said}」，点 ⌫ 后「{one}」"
+
+
+@case("KB-148", mutates="learn", platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb148(d):
+    d.type("nihao")
+    d.slide("a", 0, 1.5)
+    check(d.field_text() == "你好" and not d.preedit(), f"打字时 a 下滑后「{d.field_text()}」")
+    d.keep("backspace", 600)
+    d.slide("e", 0, -1.5)
+    check(d.field_text() == "3", f"e 上滑后「{d.field_text()}」")
+    d.type("nihao ")
+    d.slide("a", 0, 1.5)
+    d.type("women ")
+    check(d.field_text() == "我们", f"a 下滑后打「我们」，框里是「{d.field_text()}」")
+    d.keep("q", 600)
+    check(d.field_text() == "我们1", f"q 长按后「{d.field_text()}」")
+    d.burst("nihaonihao")
+    p = d.preedit()
+    check(p.replace(" ", "").replace("'", "") == "nihaonihao", f"快按后拼音行「{p}」")
+    for _ in range(3):
+        d.both("n", "a")
+    q = d.preedit()
+    two = q.replace(" ", "").replace("'", "")[10:]
+    check(sorted(two) == sorted("nanana"), f"两指一起按三次后拼音行「{q}」")
+    return f"「{d.field_text()}」，拼音行「{p}」，两指后「{q}」"
+
+
+@case("KB-150", mutates="learn", platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb150(d):
+    d.type("nihao women ")
+    d.slide("backspace", 0, -1.5)
+    check(d.field_text() == "", f"上滑后「{d.field_text()}」")
+    d.slide("backspace", 0, 1.5)
+    check(d.field_text() == "你好我们", f"下滑后「{d.field_text()}」")
+    d.bksp()
+    d.bksp()
+    two = d.field_text()
+    d.slide("backspace", 0, 1.5)
+    check(two == "你好" and d.field_text() == "你好我们", f"删两个「{two}」，下滑后「{d.field_text()}」")
+    d.type("zhong")
+    d.slide("backspace", 0, -1.5)
+    check(not d.preedit() and d.field_text() == "你好我们", f"打字时上滑后「{d.field_text()}」，拼音行「{d.preedit()}」")
+    d.slide("backspace", 0, 1.5)
+    p = d.preedit()
+    check(p.replace(" ", "") == "zhong" and d.field_text() == "你好我们", f"再下滑后拼音行「{p}」，框里「{d.field_text()}」")
+    return f"「{two}」→「{d.field_text()}」，拼音行「{p}」"
+
+
+@case("KB-151", mutates="learn", platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb151(d):
+    d.type("niao")
+    d.slide("space", -0.8)
+    p = d.preedit()
+    check("|" in p and p.replace("|", "").replace(" ", "") == "niao", f"左滑后拼音行「{p}」")
+    d.slide("space", -4)
+    d.slide("space", 4)
+    check(d.preedit().replace(" ", "") == "niao" and d.field_text() == "", f"滑到头再滑回来「{d.preedit()}」「{d.field_text()}」")
+    return f"拼音行「{p}」"
+
+
+@case("KB-160", mutates="learn", platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb160(d):
+    d.settings(key_swipes="@1\tfirst-up\nfull/g.down\tswipe_select\nfull/s.down\tchoose_input_method\nfull/d.up\ttext:好的\nfull/h.up\tclipboard")
+    d.type("nihao women ")
+    d.slide("g", -4, 1.5)
+    kept = d.field_text()
+    d.bksp()
+    check(kept == "你好我们" and d.field_text() == "", f"滑选后「{kept}」，删后「{d.field_text()}」")
+    d.slide("d", 0, -1.5)
+    check(d.field_text() == "好的", f"d 上滑后「{d.field_text()}」")
+    d.slide("s", 0, 1.5)
+    d.type("ok")
+    check(d.field_text() == "好的ok", f"s 下滑换到英文后打 ok「{d.field_text()}」")
+    d.slide("h", 0, -1.5)
+    check(d._node("clipboard"), "h 上滑没打开剪贴板")
+    return f"「{d.field_text()}」"
+
+
+@case("KB-161", mutates="learn", platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb161(d):
+    d.settings(key_drawing="StrokeFilter")
+    d.type("shi")
+    was = d.cands()
+    d.slide("f", 2)
+    c = d.cands()
+    check("是" in was and "是" not in c and "十" in c, f"划横前 {was[:5]}，后 {c[:5]}")
+    d.bksp()
+    back = d.cands()
+    check("是" in back, f"⌫ 后 {back[:5]}")
+    d.slide("f", 0.4)
+    p = d.preedit()
+    check(p.replace(" ", "").replace("'", "") == "shif", f"短划后拼音行「{p}」")
+    return f"{was[:3]} → {c[:3]} → {back[:3]}，「{p}」"
+
+
+@case("KB-162", mutates="learn", platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb162(d):
+    d.settings(key_swipes="@1\tfirst-up\nfull/d.up\ttext:" + "好" * 100)
+    for _ in range(3):
+        d.slide("d", 0, -1.5)
+    x, y = d._keys["backspace"]
+    d.hdc.sh(f"uinput -T -d {x} {y}; sleep 1; uitest uiInput keyEvent Back")
+    time.sleep(0.5)
+    down = not d._node("keyboard")
+    one = d.field_text()
+    time.sleep(1.5)
+    two = d.field_text()
+    d.hdc.sh(f"uinput -T -u {x} {y}")
+    check(down, "键盘没收起")
+    check(0 < len(one) < 300 and one == two, f"按着 ⌫ 收起后 {len(one)} 字，1.5 秒后 {len(two)} 字")
+    return f"300 字，收起后 {len(one)}，再等 {len(two)}"
+
+
+@case("KB-163", mutates="learn", platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb163(d):
+    d.settings(key_swipes="@1\tfirst-up\nfull/g.up\tswipe_select")
+    d.type("nihao ")
+    d.press("enter")
+    d.type("women ")
+    was = d.field_text()
+    # the line steps count from the first sideways one (CrossSteps): left early enough, the rest of the way up moves lines
+    d.slide("g", -1.0, -3.0)
+    d.bksp()
+    check(was == "你好\n我们" and len(d.field_text()) < 3, f"「{was}」往上滑选后删，剩「{d.field_text()}」")
+    return f"「{was}」→「{d.field_text()}」"
+
+
+@case("KB-149", mutates=True, platforms="harmony", needs="harmony:鸿蒙的设置页")
+def kb149(d):
+    d.slide("w", 7)
+    check(not d.preedit() and d.field_text() == "", f"关着时划出「{d.preedit()}」「{d.field_text()}」")
+    d.settings(key_drawing="Glide")
+    d.slide("w", 7)
+    c = d.cands()
+    check("我" in c, f"候选 {c[:5]}")
+    d.pick("我")
+    d.type("ni")
+    p = d.preedit()
+    check(p == "ni", f"点按后拼音行「{p}」")
+    return f"候选 {c[:3]}，拼音行「{p}」"
+
+@case("KB-169", mutates=True, platforms="harmony", needs="harmony:鸿蒙的设置页")
+def kb169(d):
+    said = []
+    for name, slot_keys in (("14 键", "r3c3 r1c4 r2c3 r2c1 r1c5"), ("18 键", "r3c4 r1c6 r2c4 r2c1 r1c6"),
+                            ("注音九键", "r3c2 r2c4 r3c3 r3c3")):
+        d.choose_keyboard("pinyin", name)
+        for k in slot_keys.split():
+            d.press(k)
+        c = d.cands()
+        check("你好" in c[:5], f"{name}的候选 {c[:5]}")
+        d.pick("你好")
+        check(d.field_text() == "你好", f"{name}框里是「{d.field_text()}」")
+        d.keep("backspace", 800)
+        said.append(f"{name} {c[:2]}")
+    return "；".join(said)
+
+
+@case("KB-170", base="B0-英文", mutates=True, platforms="harmony", needs="harmony:鸿蒙的设置页")
+def kb170(d):
+    d.choose_keyboard("english", "九键")
+    d.type("4663")
+    c = d.cands()
+    check({"good", "home"} <= {w.lower() for w in c[:4]}, f"候选 {c[:5]}")
+    d.type("7")
+    first = d.cands()[0]
+    check([next(i for i, l in enumerate(("abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"), 2) if ch in l)
+           for ch in first.lower()] == [4, 6, 6, 3, 7], f"46637 的首选「{first}」")
+    d.press("space")
+    t = d.field_text()
+    check(t.strip() == first, f"首选「{first}」，框里是「{t}」")
+    d.burst(["4", "6", "6", "3", "space"])
+    time.sleep(1)
+    fast = d.field_text()[len(t):].strip().lower()
+    check(fast in ("good", "home"), f"连着快按 4663 空格打出「{fast}」")
+    return f"候选 {c[:3]}，「{t}」"
+
+
+@case("KB-171", mutates=True, platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb171(d):
+    d.slide("k", 0, -1.5)
+    check(d.field_text() == "（）", f"上滑（后「{d.field_text()}」")
+    d.type("nihao ")
+    check(d.field_text() == "（你好）", f"中间打字后「{d.field_text()}」")
+    d.slide("l", 0, -1.5)
+    d.type("women ")
+    check(d.field_text() == "（你好）我们", f"上滑）后「{d.field_text()}」")
+    d.slide("k", 0, -1.5)
+    d.press("bksp")
+    check(d.field_text() == "（你好）我们", f"退格后「{d.field_text()}」")
+    d.up_then("k", "backspace")
+    check(d.field_text() == "（你好）我们", f"马上退格后「{d.field_text()}」")
+    d.up_then("k", "n", "i", "h", "a", "o", "space")
+    check(d.field_text() == "（你好）我们（你好）", f"马上打字后「{d.field_text()}」")
+    return d.field_text()
+
+
+@case("KB-172", base="B0-双拼", mutates=True, platforms="harmony", needs="harmony:鸿蒙的设置页")
+def kb172(d):
+    said = []
+    for name, keys in (("14 键", "r3c3 r1c4 r2c3 r3c2"), ("18 键", "r3c4 r1c6 r2c4 r3c2"), ("九键", "6 4 4 2")):
+        d.choose_keyboard("shuangpin", name)
+        # the keyboard's process ended while the settings were open: it starts with 拼音
+        if keys.split()[0] not in d._keys:
+            d.press("lang", 2, after=2)
+        for k in keys.split():
+            d.press(k)
+        c = d.cands()
+        check("你好" in c, f"{name}的候选 {c}")
+        d.pick("你好")
+        check(d.field_text() == "你好", f"{name}框里是「{d.field_text()}」")
+        d.keep("backspace", 800)
+        said.append(f"{name} {c[:2]}")
+    return "；".join(said)
+
+
+@case("KB-173", mutates=True, platforms="harmony", needs="harmony:鸿蒙的设置页")
+def kb173(d):
+    d.choose_keyboard("pinyin", "注音全键盘")
+    d.type("su3cl3")
+    c = d.cands()
+    check("你好" in c[:3], f"注音的候选 {c[:5]}")
+    d.pick("你好")
+    check(d.field_text() == "你好", f"框里是「{d.field_text()}」")
+    d.keep("backspace", 800)
+    d.choose_keyboard("pinyin", "九键")
+    d.choose_option("t9_multi_tap", "慢（0.9 秒）")
+    d.burst("6644")
+    p = d.preedit().replace(" ", "").replace("'", "")
+    check(p == "nh", f"66 44 连按后拼音行「{p}」")
+    return f"注音 {c[:2]}，连按「{p}」"
+
+
+@case("KB-174", base="B0-英文", mutates=True, platforms="harmony", needs="harmony:鸿蒙的设置页")
+def kb174(d):
+    d.choose_keyboard("english", "九键")
+    d.choose_option("t9_english_typing", "连按")
+    d.burst("4433")
+    t = d.field_text()
+    check(t.lower() == "he", f"44 33 连按后「{t}」")
+    return t
+
+
+@case("KB-175", mutates=True, platforms="harmony", needs="harmony:布局页")
+def kb175(d):
+    said = d.import_layout(os.path.join(REPO, "web/theme-maker/examples/layouts/k17.layout"))
+    check("能用在：拼音的键盘" in said, said)
+    for k in ("r3c4", "r1c6", "hjk", "r2c1", "r1c6"):
+        d.press(k)
+    c = d.cands()
+    check("你好" in c[:5], f"候选 {c[:5]}")
+    d.pick("你好")
+    check(d.field_text() == "你好", f"框里是「{d.field_text()}」")
+    return f"候选 {c[:3]}"
+
+
+@case("KB-301", mutates="learn", platforms="harmony", needs="harmony:画的键盘上滑动")
+def kb301(d):
+    d.settings(key_swipes="@1\tfirst-up\nfull/d.up\ttext:好\nfull/f.down\tfield_start\nfull/g.down\tfield_end\n"
+               "full/j.down\tselect_to_end\nfull/k.down\tselect_to_start")
+    d.type("nihao women ")
+    d.slide("f", 0, 1.5)
+    d.slide("d", 0, -1.5)
+    check(d.field_text() == "好你好我们", f"到开头后「{d.field_text()}」")
+    d.slide("g", 0, 1.5)
+    d.slide("d", 0, -1.5)
+    check(d.field_text() == "好你好我们好", f"到结尾后「{d.field_text()}」")
+    d.slide("f", 0, 1.5)
+    d.slide("d", 0, -1.5)
+    d.slide("j", 0, 1.5)
+    d.bksp()
+    check(d.field_text() == "好", f"选中至文尾删后「{d.field_text()}」")
+    d.type("nihao ")
+    d.slide("k", 0, 1.5)
+    d.bksp()
+    check(d.field_text() == "", f"选中至文首删后「{d.field_text()}」")
+    return "开头、结尾、选首、选尾"
+
+
+def _canvas(d):
+    n = d._node("keyboard")
+    check(n, "找不到键盘画布")
+    return [int(v) for v in re.findall(r"-?\d+", n["bounds"])[:4]]
+
+
+@case("KB-302", mutates="settings", platforms="harmony", needs="harmony:画的键盘")
+def kb302(d):
+    d.type("a")
+    d.press("bksp")
+    x0, y0, x1, y1 = _canvas(d)
+    d.settings(keyboard_height_follow_theme=False, keyboard_height_percent=38, keyboard_height_percent_landscape=60,
+               keyboard_side_padding_follow_theme=False, keyboard_side_padding=24, keyboard_side_padding_landscape=120,
+               keyboard_bottom_padding_follow_theme=False, keyboard_bottom_padding=20, keyboard_bottom_padding_landscape=12)
+    d.type("a")
+    d.press("bksp")
+    a0, b0, a1, b1 = _canvas(d)
+    check(b1 - b0 > y1 - y0, f"键盘没变高：{y1 - y0} → {b1 - b0}")
+    # dp as px on any of the emulators' densities (2 to 4)
+    check(a0 - x0 >= 48 and x1 - a1 >= 48, f"左右没缩进：{x0}..{x1} → {a0}..{a1}")
+    check(y1 - b1 >= 40, f"底边没抬高：{y1} → {b1}")
+    d.type("nihao")
+    check("你好" in d.cands(), "改了大小后打不出「你好」")
+    return f"高 {y1 - y0}→{b1 - b0} px，左 {x0}→{a0}，底 {y1}→{b1}"
+
+
+@case("KB-303", mutates="settings", platforms="harmony", needs="harmony:画的键盘")
+def kb303(d):
+    d.settings(letter_case="Upper", key_border_choice="Off", key_radius_choice="Round", popup_on_key_press=False)
+    d.type("a")
+    d.press("bksp")
+    d.shot("kb", "字母大写、无边框、大圆角")
+    d.type("nihao")
+    check("你好" in d.cands(), "大写显示时打不出「你好」")
+    return "截图看大写和无边框"
+
+
+def _height(d, id):
+    n = d._node(id)
+    check(n, f"找不到 {id}")
+    v = [int(x) for x in re.findall(r"-?\d+", n["bounds"])[:4]]
+    return v[3] - v[1]
+
+
+@case("KB-311", mutates="settings", platforms="harmony", needs="harmony:画的键盘")
+def kb311(d):
+    d.type("nihao")
+    check("你好" in d.cands(), "打不出「你好」")
+    plain, bar = _height(d, "cand-0"), _height(d, "expand")
+    d.clear()
+    d.settings(candidate_text_size=28)
+    d.type("nihao")
+    check("你好" in d.cands(), "候选字号 28 时打不出「你好」")
+    big, tall = _height(d, "cand-0"), _height(d, "expand")
+    check(big > plain * 1.2, f"候选字没变大：{plain} → {big} px")
+    check(tall > bar, f"候选栏没变高：{bar} → {tall} px")
+    d.shot("bar", "候选字号 28")
+    return f"候选字高 {plain}→{big} px，栏高 {bar}→{tall} px"
+
+
+@case("KB-312", mutates="settings", platforms="harmony", needs="harmony:画的键盘")
+def kb312(d):
+    from uat import _layout_texts
+    d.type("nihao")
+    bar = _height(d, "expand")
+    d.clear()
+    d.settings(**{"engine/CandidateReading": "Pinyin"})
+    d.type("nihao")
+    check("你好" in d.cands(), "注音时打不出「你好」")
+    texts = _layout_texts(d.hdc.layout())
+    check("nǐ" in texts and "hǎo" in texts, f"拼音注音没画出 nǐ hǎo：{[t for t in texts if t][:30]}")
+    tall = _height(d, "expand")
+    check(tall > bar, f"拼音注音时候选栏没变高：{bar} → {tall}")
+    d.shot("bar", "候选词注音：拼音")
+    d.pick("你好")
+    d.expect_field("你好")
+    d.clear()
+    d.settings(**{"engine/CandidateReading": "Zhuyin"})
+    d.type("nihao")
+    check("你好" in d.cands(), "注音符号时打不出「你好」")
+    texts = _layout_texts(d.hdc.layout())
+    check("ㄋ" in texts and "ˇ" in texts, f"注音符号没画出来：{[t for t in texts if t][:30]}")
+    check(_height(d, "expand") == bar, "注音符号时候选栏不该变高")
+    d.shot("bar", "候选词注音：注音符号")
+    return f"拼音栏高 {bar}→{tall} px，注音符号不变高"
+
+
+@case("KB-313", mutates="settings", platforms="harmony", needs="harmony:画的键盘")
+def kb313(d):
+    d.settings(candidate_first_block=True)
+    d.type("nihao")
+    check("你好" in d.cands(), "首选词加底色时打不出「你好」")
+    d.shot("bar", "首选词加底色")
+    return "截图看第一个候选的底色"
+
+
+@case("KB-314", mutates="settings", platforms="harmony", needs="harmony:画的键盘")
+def kb314(d):
+    d.settings(code_row_style="Embedded")
+    d.type("nihao")
+    check("你好" in d.cands(), "编码行嵌在键盘里时打不出「你好」")
+    strip, bar = d._node("preedit"), d._node("expand")
+    check(strip and "ni" in strip.get("text", ""), f"编码行里没有拼音：{strip}")
+    s = [int(v) for v in re.findall(r"-?\d+", strip["bounds"])[:4]]
+    b = [int(v) for v in re.findall(r"-?\d+", bar["bounds"])[:4]]
+    check(abs(s[3] - b[1]) <= 4, f"编码行不在候选栏正上方：{s} / {b}")
+    d.shot("kb", "编码行嵌在键盘里")
+    d.clear()
+    after = d._node("preedit")
+    check(after and after["bounds"] == strip["bounds"], f"删完编码行没了或挪了：{after}")
+    return f"编码行 {s[3] - s[1]} px 高，紧贴候选栏"
+
+
+@case("KB-316", mutates="settings", platforms="harmony", needs="harmony:画的键盘")
+def kb316(d):
+    d.settings(code_row_style="InField")
+    d.type("nihao")
+    check("你好" in d.cands(), "编码在输入框里时打不出「你好」")
+    bare = lambda t: re.sub(r"[' ]", "", t)
+    shown = d.expect_field(lambda t: bare(t) == "nihao", msg="拼音没进输入框：框里是「{got}」")
+    strip = d._node("preedit")
+    check(not strip or "ni" not in strip.get("text", ""), f"编码进框了，键盘上方还浮着：{strip}")
+    d.shot("kb", "编码在输入框里")
+    d.pick("你好")
+    d.expect_field("你好", msg="点「你好」后框里是「{got}」")
+    d.type("zai")
+    d.expect_field(lambda t: bare(t) == "你好zai", msg="再打的拼音没进框：「{got}」")
+    d.bksp(3)
+    d.expect_field("你好", msg="删完拼音框里是「{got}」")
+    return f"打字时框里是「{shown}」"
+
+
+
+@case("KB-317", base="B0-英文", mutates=True, platforms="harmony", needs="harmony:鸿蒙的设置页")
+def kb317(d):
+    d.choose_keyboard("english", "九键")
+    d.choose_option("t9_english_typing", "连按")
+    d.settings(t9_letters="abc,def,xyz,jkl,mno,pqrs,tuv,wxyz")
+    # the keyboard started anew opens on 拼音
+    d.press("lang", after=1)
+    d._keys = d._key_places()
+    d.shot("kb", "4 键是 XYZ")
+    d.burst("44")
+    t = d.field_text()
+    check(t.lower() == "y", f"4 键改成 xyz 后连按两下是「{t}」")
+    return t
+
+
+def _column(d, layout=None):
+    """the number pad column's labels in view, top first"""
+    nodes = uat._layout_nodes(layout or d.hdc.layout(), "side-")
+    top = lambda n: int(re.findall(r"-?\d+", n["bounds"])[1])
+    return [k[5:] for k, n in sorted(nodes.items(), key=lambda kn: top(kn[1]))]
+
+
+def _column_undo(d):
+    """the column, the line said and 撤销 tapped, from one reading: the line goes after 3 s"""
+    time.sleep(0.5)
+    layout = d.hdc.layout()
+    said, undo = (d._node("said", layout) or {}).get("text", ""), d._node("undo-act", layout)
+    if undo:
+        d._click(*uat._middle(undo["bounds"]))
+        time.sleep(1)
+    return _column(d, layout), said, undo is not None
+
+
+@case("KB-315", mutates="settings", platforms="harmony", needs="harmony:画的键盘")
+def kb315(d):
+    d.press("numbers", after=1)
+    d._keys = None
+    before = _column(d)
+    d.hold_node("side--")
+    second = [op for op in ("front", "edit", "remove") if d._node(f"column-menu-{op}")]
+    removing = (d._node("column-menu-remove") or {}).get("text", "")
+    d._tap_node("column-menu-front")
+    moved, said, undid = _column_undo(d)
+    undone = _column(d)
+    d.hold_node("side-+")
+    first = [op for op in ("front", "edit", "remove") if d._node(f"column-menu-{op}")]
+    d._tap_node("column-menu-remove")
+    removed, said2, undid2 = _column_undo(d)
+    back = _column(d)
+    d.hold_node("side-+")
+    d._tap_node("column-menu-edit")
+    time.sleep(3)
+    page = [t for t in uat._layout_texts(d.hdc.layout()) if t]
+    d.back_to_field()
+    check(before[:2] == ["+", "-"], f"数字列开头：{before}")
+    check(second == ["front", "edit", "remove"] and removing == "删除「-」", f"第二项的菜单：{second}，{removing}")
+    check(moved[:2] == ["-", "+"] and said == "已移到最前", f"移到最前后：{moved}，提示「{said}」")
+    check(undid and undid2, f"提示没有撤销：移到最前 {undid}，删除 {undid2}")
+    check(undone[:2] == ["+", "-"], f"撤销后：{undone}")
+    check(first == ["edit", "remove"], f"第一项的菜单：{first}")
+    check("+" not in removed and said2 == "已删除「+」", f"删除后：{removed}，提示「{said2}」")
+    check(back[:2] == ["+", "-"], f"删除撤销后：{back}")
+    check(any(t.startswith("共 ") and t.endswith(" 项") for t in page), f"编辑这一列打开的页：{page[:12]}")
+    return f"移到最前 {moved[:3]}、删除 {removed[:3]}，撤销都回到 {back[:3]}；编辑这一列打开滑动列编辑页"
+
+
+case("KB-176", platforms="ios", needs="ios:ios/tools/sim-test.sh 的 testGrouped14、testZhuyin、testEnglishNine")(lambda d: None)
+case("KB-177", platforms="ios", needs="ios:ios/tools/sim-test.sh 的 testSwipeCommands")(lambda d: None)
+case("KB-340", platforms="ios", needs="ios:ios/tools/sim-test.sh 的 testSizes")(lambda d: None)
+case("KB-341", platforms="ios", needs="ios:ios/tools/sim-test.sh 的 testCandidateLooks")(lambda d: None)
+case("KB-342", platforms="ios", needs="ios:ios/tools/sim-test.sh 的 testOneHanded")(lambda d: None)
+case("KB-343", platforms="ios", needs="manual:iOS 真机看振动长短；读设置见 ios/UnitTests/BuzzLengthTests")(lambda d: None)
+case("KB-345", platforms="ios", needs="manual:iOS 的 18 键、双拼九键还没有 XCUITest")(lambda d: None)
+
+
+@case("KB-344", base="B0-九键", mutates="learn", platforms="harmony", needs="harmony:鸿蒙的九键左边那一列")
+def kb344(d):
+    side = lambda: d._node("nine-side") is not None
+    check(side(), "九键左边没有那一列")
+    # ⋯ is on the bar once the toolbar is open, or alone where none of its buttons shows
+    if not d._node("bar-more"):
+        d._tap_node("bar-menu")
+    d._tap_node("bar-more")
+    time.sleep(0.8)
+    d.shot("kb", "⋯ 的面板")
+    under_more = side()
+    d._tap_node("bar-more")
+    time.sleep(0.8)
+    for c in "42":
+        d.type(c)
+        time.sleep(0.35)
+    time.sleep(0.6)
+    d._tap_node("expand")
+    time.sleep(0.8)
+    d.shot("kb", "展开的候选")
+    under_grid = side()
+    d._tap_node("expand")
+    time.sleep(0.8)
+    back = side()
+    check(not under_more, "⋯ 的面板上还有左边那一列")
+    check(not under_grid, "展开的候选上还有左边那一列")
+    check(back, "收起候选后左边那一列没回来")
+    return "⋯ 的面板和展开的候选上没有左边那一列，收起后回来"
+case("KB-347", platforms="ios", needs="manual:iOS Safari 地址栏当网址框；.webSearch 算网址由 FieldTests testAFieldIsAsItSays 断言")(lambda d: None)

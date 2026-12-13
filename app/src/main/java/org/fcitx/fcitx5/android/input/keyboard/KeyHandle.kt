@@ -7,7 +7,8 @@ package org.fcitx.fcitx5.android.input.keyboard
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.ViewGroup
-import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.Event
+import org.fcitx.fcitx5.android.engine.rs.RustKeyGesture
+import org.fcitx.fcitx5.android.input.keyboard.KeyGesture.Event
 import org.fcitx.fcitx5.android.input.keyboard.canvas.KeyboardCanvasView
 import org.fcitx.fcitx5.android.input.scene.KeyRef
 
@@ -20,7 +21,10 @@ interface KeyHandle : KeyGesture.Key {
     /** A key across rows' its first row's: the bubble over its top, not its foot. */
     val previewBounds: Rect? get() = bounds
 
-    val keyGesture: KeyGesture
+    val keyGesture: RustKeyGesture
+
+    /** Its gesture's: what it buzzes on. */
+    val platform: KeyGesture.Platform
 
     var gestureListener: ((KeyHandle, Event) -> Boolean)?
 

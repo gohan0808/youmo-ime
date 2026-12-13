@@ -89,6 +89,7 @@
 - **前提**：B0-设置，"下载"里有一个用一张图片（橙蓝竖条）做主题图的主题文件 `.theme`（脚本推 `web/theme-maker/test/testdata/from-app.theme` 换上这张图，再把它复制一份改名 `uat-zip.zip`）；**外观 → 大小与样式** 里先把 **跟随系统深色模式** 关掉（开着时点主题设的是浅色、深色两个槽，见 ST-36；这里用关着时的普通主题）。
 - **操作**：**主题 → 新增主题**，先选 `uat-zip.zip`，看提示和主题列表；再导入，选这个 `.theme`（3.0 主题，不问，直接导入）；在主题列表里点它，回测试页看键盘。回来长按它，选 **导出**，存到"下载"；再长按它，选 **删除**，确定，回测试页看键盘。再 **新增主题**，选刚导出的文件，确认框里点 **取消**，看主题列表；再选它一次，确认框里点 **导入**；在主题列表里点它；回测试页看键盘。（同名主题换了字体和图再导入是 ST-68，手工跑。）
 - **预期**：选 `.zip` 时提示只能导入主题文件（.theme），主题列表不多出主题；选 3.0 的 `.theme` 不弹确认框，导入的主题出现在主题列表最前面，选用后键盘背景是那张图片；导出得到 `<主题名>.theme`；删除后主题列表里没有它，键盘回到默认主题（跟随系统深色模式关着时的默认，和加主题前一样）；选导出的文件（4.0 包）弹出「导入主题 <主题名>？」确认框（预览图、作者、版本、许可，有要注意的地方时列出），点 **取消** 后主题列表不变、什么都不留；点 **导入** 后主题列表里又有这个主题，选用后键盘背景是那张图片。
+- **iOS**：`TypingUITests.testThemes`（导入带背景图的主题，确认框说不显示背景图；键盘画它；换 机械键帽；删掉正用着的，键盘回到默认主题）、`testTwoThemes`（一次打开两个主题，第一个取消，第二个照样问）、`testThemeThatCrashed`（键盘连着两次在画主题时退出，就用默认主题，App 说一次，主题还在，能再选）、`test5LevelsHeavy`、`testShowingsHeavy`（收得下的最重的主题，连弹 30 次、转一次横屏，内存过门槛）、`ThemesTests`（字体读不了、图太多太大的不收）。
 
 ### ST-68 [P1] 主题：用着时导入同名、换了字体和图的主题
 - **前提**：B0-设置，**外观 → 大小与样式** 里 **跟随系统深色模式** 关掉；"下载"里有两个同名主题文件，都从 `web/theme-maker/test/testdata/from-app.theme` 做（解开改写再把文件放在 zip 顶层打包，同 TB-32）：第一个原样；第二个换一张不同的 `from-app-src.png`（和 `from-app-portrait.png`、`from-app-landscape.png`），再放进一个衬线字体文件：从模拟器取 `adb pull /system/fonts/NotoSerif-Regular.ttf`（系统字体是无衬线，看得出不同），json 里 `text.keyFont` 设成 `NotoSerif-Regular.ttf`（原来是 `null`）。
@@ -131,6 +132,7 @@
 - **操作**：**主题 → 新增主题** 选 `uat-skin.bds`，看确认框，点 **导入**；在主题列表里点它，回测试页看键盘，按住空格和一个字母看键；**大小与样式** 的 **键盘高度** 选 **紧凑** 再看，再改回 **标准**。**新增主题** 选脚本用同样的文件另打的 `uat-skin-mac.zip`（像 macOS 访达压缩一个文件夹那样：文件都在一个顶层文件夹里，带 `__MACOSX/` 和 `._` 开头的项），看到确认框后按返回。再 **新增主题** 选 `uat-bad.ssf`。
 - **预期**：选 `.bds` 弹出「导入主题 UAT 皮肤？」确认框，作者是 `uat`，下面列出「从别的输入法的皮肤转换而来。以下没有转过来：」和「按键的位置和大小」；导入后主题列表最前面是它，选用后键盘上是橙色的键、蓝色的底（候选栏也是面板的蓝色），橙色键面上没有细线（键面图是九宫格拼起来的，拼缝处不透出底下的蓝色；按住的键也一样，脚本从 g 和按住的退格的键中心向上下左右走到键缝，查 1–2 px 宽、从键面色偏向底色的细线；z 按住时有气泡盖着键面，不量）；按住的空格和字母键变暗（皮肤没有按下的样子时也有按下的颜色，设备上看截图；脚本截按住 z 的图（截图约一秒，z 的长按气泡可能也弹出），空格手动看：按住空格久了会进语音）；紧凑时上下键缝比标准时窄（缩到约四成，至少留 1 dp），左右键缝不变。选 `uat-skin-mac.zip` 同样弹出「导入主题 UAT 皮肤？」确认框。访达打包的单个 FlorisBoard `.flex`（`__MACOSX/._x.flex` 不算第二个）只由 JVM 查：ime-core `SkinZipTest.aFinderZipOfOneFlexIsUnpackedLikeAnyOther`。选 `uat-bad.ssf` 弹出「这个搜狗皮肤读不出来（文件可能不完整或是新的格式）」，主题列表不变（加密的搜狗皮肤能导入，见 ST-203）。
 - 另：环境变量 `UAT_SKINS=<目录>` 指向一批真皮肤（`.bds`、`.bdi`、`.ssf`、同文的 `.yaml`、FlorisBoard 的 `.flex`、装着它们的 `.zip`，不进仓库）时，每个都导入一次：收下的选用后截 26 键、九键、符号面板三张图，再删掉；拒绝的截下提示。图要人看，脚本只查导入成没成。
+- **iOS**：`youmo-themes` 的 `tests/import.rs`（同一份 Rust 转换，同文的转成主题，坏的、不支持的说清原因）、`ThemesTests.testTheSkinCodec`。
 
 ### ST-35 [P1] App 里不做主题：新增主题导入或去网页制作，长按看信息、导出或删除
 - **前提**：B0-设置，**外观 → 大小与样式** 里先把 **跟随系统深色模式** 关掉；有一个自己的主题（导入的）。
@@ -284,6 +286,7 @@
 - **操作**：点 q 键，在列表里把 `Q` **设为首选**；回测试页看 q 键的键角，向上滑 q。
 - **预期**：q 的键角显示 Q；上滑打出「Q」。
 - **JVM**：`SettingsEffectUatTest.aCharacterMadeFirstIsTheCornerAndTheSwipe`（Q 设为首选后 q 的角标是 Q，上滑打 Q）；设备上不跑。
+- **iOS**：`ios/tools/sim-test.sh` 的 testUserKeyLists（`key_lists` 里 q 的首选设成 ★：上滑打 ★；w 关掉：没有首选，上滑当点按打 w）；角标见 Rust `key_slots::the_users_lists_draw_their_firsts`。
 
 ### ST-22 [P1] 按键字符：添加、恢复默认
 - **前提**：B0-设置，**按键 → 按键字符和快捷键**。
@@ -338,7 +341,7 @@
 ### ST-199 [P1] 关于页的「本机处理器」和性能档位的自动一致，重启后不变
 - **前提**：B0-设置（新装，性能档位没改过）。
 - **操作**：打开 **⋮ → 关于**，记下 **本机处理器** 一行；打开 **通用输入**，看 **性能档位** 的摘要；`adb shell am force-stop <包名>` 后再打开这两页。
-- **预期**：本机处理器写着「X档 · N 核（M 大）· 有/无 dotprod · 内核 …」（各核一样快时没有「（M 大）」，检测时有核离线、因此定为中档时末尾写「检测时 K 核离线」，读不到处理器信息时是「中档 · … · 读不到处理器信息」，连核数也读不到时没有「N 核」）；性能档位摘要是「自动：根据 CPU 性能推荐（本机：X）」，两处的 X 相同（读不到处理器信息时也是「（本机：中）」，原因只在关于页写）；重启后两行都不变。logcat 里有一行 `device: auto=… source=probed`（第一次）或 `source=stored`（之后）。
+- **预期**：本机处理器写着「X档 · N 核（M 大）· 有/无 dotprod · 内核 …」（各核一样快时没有「（M 大）」，检测时有核离线、因此定为中档时末尾写「检测时 K 核离线」，读不到处理器信息时是「中档 · … · 读不到处理器信息」，连核数也读不到时没有「N 核」）；性能档位摘要是「自动：根据 CPU 性能推荐（本机：X）」，两处的 X 相同（读不到处理器信息时也是「（本机：中）」，原因只在关于页写）；重启后两行都不变。「内核 …」是引擎用的那个（引擎造好以前按性能档案；Rust 引擎只在性能档案选了 SDOT 而自测还没过时自己按处理器报的选，选出的也一样）。logcat 里有一行 `device: auto=… source=probed`（第一次）或 `source=stored`（之后）。
 - **JVM**：`DeviceSummaryTest`（6T 的画像：「中档 · 8 核（4 大）· 无 dotprod · 内核 MLAL」，摘要「自动：根据 CPU 性能推荐（本机：中）」；读不到 MIDR 的画像：「中档 · 8 核（4 大）· 无 dotprod · 内核 MLAL · 读不到处理器信息」，摘要同样是「自动：根据 CPU 性能推荐（本机：中）」）、`DeviceProfilesTest.aProfileIsDecidedOnceAndReadBackWhileTheKeyHolds`（存下后再启动读存储，不再探测）；模拟器上手工做。
 
 ## 拼音的键盘
@@ -523,7 +526,7 @@
 - **前提**：一个 SVG 图标，`viewBox="0 -960 960 960"`（Material Symbols 的写法）。
 - **操作**：电脑浏览器打开 `web/theme-maker/build/index.html`（`./gradlew :lib:keyboard-scene:youmoEngine` 后跑 `node web/theme-maker/tools/assemble.mjs --engine` 组装出来，或用 Pages 站点上的制作页），给一个按键用这个图标，看预览；保存 `.theme` 导入 App 并选用，看同一个键。
 - **预期**：预览里图标画在键的中间，不偏上一整个键；和导入 App 后看到的一样。
-- **JVM**：没有；画法由 lib/keyboard-scene 的 `CanvasPainterTest.anIconsViewBoxOriginIsMovedToTheCorner`（jsTest）查，这一条在电脑浏览器上手工跑。
+- **JVM**：没有；画法由 node 测试 `web/theme-maker/test/painter.test.mjs`（图标 viewBox 的起点挪到键角）查，这一条在电脑浏览器上手工跑。
 
 ### ST-81 [P2] 主题制作网页：关掉再打开恢复草稿；两个标签页交替改，重开恢复最后改的那个（图不串）
 - **不在 0.5.x 跑**：只在电脑浏览器上手工跑。
@@ -560,7 +563,7 @@
 - **前提**：B0-设置；**跟随系统深色模式** 关掉；"下载"里有 `uat-sounds-icons.theme`，同 ST-89 但不带 `<sounds>` 和声音文件（脚本的 `push_icons_pack(d)`）。
 - **操作**：**主题 → 新增主题** 导入并选用它；在测试页 `#text` 看退格、Shift 和空格；在 `#long`（多行框，回车是换行）看回车；回 `#text` 依次按住退格、回车、Shift 看按下的样子和气泡（有气泡时）；脚本按住 Shift 片刻、松开后是单次，隔一秒再点一次回到未按，再隔一秒点一次又是单次，最后点回未按（两次点在长按时间内是双击，锁定）；脚本跑完后手工快速点两下 Shift 看锁定；长按回车打开键盘里画的菜单（只有 Emoji 一项）；在 `#search` 看回车和工具栏；`adb shell cmd uimode night yes` 把系统切到深色（**跟随系统深色模式** 仍关着：两版的主题包自己跟着系统换），在 `#long` 再看一遍，再 `cmd uimode night no`；最后长按这个主题 **删除**，回 `#text` 再看。
 - **预期**：退格是主题的 Material 风格退格（`viewBox="0 -960 960 960"`，画在键中间）；换行时的回车是主题的宽箭头，等比缩小居中（不被拉扁）；Shift 未按时是主题的箭头，下面一横是橙色、不跟 `icon-color` 变；Shift 单次、锁定和搜索框里的回车（主题没换这三个）是自带图标；空格上画着星，星中间半透明的红圆不跟 `icon-color` 变，按下时也不变色。按住退格、回车、Shift 时键上仍是主题的图标（有气泡时气泡上也是）；回车的菜单用主题的颜色画，里面的 Emoji 是自带图标（主题没换 `emoji`；内置布局的长按弹出和菜单里没有退格、回车、Shift，它们换不换由 JVM 查）；工具栏仍是自带图标。深色版同样（是这个主题的深色版，不是内置深色主题）。删掉主题后换回内置主题，四个键都是自带图标，空格上没有红色。
-- **JVM**：`PackIconsTest`（app）、`CanvasPainterTest`（jsTest：写死颜色的半透明路径、等比居中）、`SvgSubsetTest`、`IconPathTest`；模拟器上脚本只断言空格上星的红色（选用后有、删掉后没有），其余按上面的顺序截图给人看：未按、多行框的回车、按住三个键、松开 Shift 后的单次、再点的未按和单次、回车菜单、搜索框和工具栏、深色版、删掉后。
+- **JVM**：`PackIconsTest`（app）、`web/theme-maker/test/painter.test.mjs`（node：写死颜色的半透明路径、等比居中）、`SvgSubsetTest`、`IconPathTest`；模拟器上脚本只断言空格上星的红色（选用后有、删掉后没有），其余按上面的顺序截图给人看：未按、多行框的回车、按住三个键、松开 Shift 后的单次、再点的未按和单次、回车菜单、搜索框和工具栏、深色版、删掉后。
 
 ### ST-91 [P2] 坏的图标和声音导入被拒，各说出原因
 - **前提**：B0-设置；按 ST-89 的包改出几个包，每个只坏一处，坏的文件在 `uat/fixtures/theme-sounds-icons/bad/`：`big.wav`（超过 100 KB，约 113 KB）、`deep.wav`（24 位 PCM）、`junk-tail.mp3`（帧后面有不认识的数据）当某一类的声音；`no-fill.svg`（全部 `fill="none"`）、`zero-opacity.svg`（全部在 `opacity="0"` 的组里）当退格图标。（Opus、2 秒长、扩展名和内容不符的声音见 ST-88。）
@@ -834,9 +837,9 @@
 
 ### ST-120 [P1] 按键字符和快捷键：把一个键的上滑设成笔画
 - **前提**：B0-设置，**输入法 → 拼音** 的 **键盘** 选「九键」；**通用输入** 的 **在键上划** 是「关」（默认）。
-- **操作**：**按键 → 按键字符和快捷键 → 九键**，点 3（DEF），展开 **上滑** 卡片，点 **命令** 旁的 **换**，选「笔画：撇」，确定；回测试页看 3 键；打 wang（9264），在 3 上向上滑；清空后什么都不打，在 3 上向上滑。再把 **在键上划** 改成「笔画筛选」，什么都不打，在 3 上向上滑；回到 **按键字符和快捷键 → 九键**，点 3 展开上滑卡片看最下面。
-- **预期**：命令列表里有「笔画：横」「笔画：竖」「笔画：撇」「笔画：点」「笔画：折」；3 键角上画着撇（丿）。打着 wang 时上滑：编码行多一个 `丿`，候选只剩第一个字起笔是撇的（按大陆规范笔顺，和字卡上的一样：「往」「腰」留着，一横起笔的「艳」不在），和在键上画一撇一样；不打 3 的 DEF。什么都没打时上滑：什么都不打出来，也不打 DEF；选「笔画筛选」时也一样。选了「笔画筛选」后，3 的对话框里上滑的命令下面写着「在键上划选了笔画筛选时，打着拼音滑这个键按画出的形状算，不发这一笔」（在键上划是「关」时没有这一行；九键的 1 和字母键一样有，0、⌫ 这类键没有）：那时打着字在字母键上短划当成画笔画，见 KB-42，字母键（和九键的 1）上设成笔画的槽这时滑不到，这个键的上滑按画出的形状算，向上划不是笔画，什么也不发生。
-- **JVM**：`SwipeSlotsUatTest.aStrokeSlotSendsItsStroke`（键上画撇；九键和全键盘上滑发出撇的笔画键、不打键上的字母、不先上屏，打着拼音和没打字、「在键上划」关和笔画筛选没打字都一样；笔画筛选打着拼音时上滑 3、上滑九键的 1 都什么也不发）、`PopupOverridesFragmentTest$Dialog.aStrokeSetWhileStrokesAreDrawnSaysItIsNotReachedWhileTyping`（只在笔画筛选、字母键和九键的 1 上设的是笔画时说那一行）、`aStrokePickedInTheDialogSaysItIsNotReachedWhileTyping`（从粘贴点「换」选撇后出现，改选无后消失）、`KeySwipeTest.aStrokeSlotIsRunAsItsCommand`、`SwipeSlotsTest.aStrokeIsStoredAsACommandInFormatOne`（存法不升版本，0.6.0 读到只把这一槽当默认）；`StrokeFilterUatTest.nineKeysWangThenAPieKeepsWhatTheMainlandStartsSo`（uatTest，真数据：9264 画撇，编码行 `wang 丿`，首选「往」，没有「艳」，前 60 个候选的首字按大陆笔顺都是撇起笔）、ime-core `StrokeFilterTest.aCharacterTheMainlandWritesGoesByThatOrderAloneOneItDoesNotByAny`；引擎怎么筛候选、编码行的 `丿` 也见 KB-42 的 uatTest；设备上跑。
+- **操作**：**按键 → 按键字符和快捷键 → 九键**，点 3（DEF），展开 **上滑** 卡片，点 **命令** 旁的 **换**，选「笔画：撇」，确定；回测试页看 3 键；打 wang（9264），在 3 上向上滑；清空后什么都不打，在 3 上向上滑。再把 **在键上划** 改成「笔画筛选」，什么都不打，在 3 上向上滑；再打 wang，在 3 上向上滑。
+- **预期**：命令列表里有「笔画：横」「笔画：竖」「笔画：撇」「笔画：点」「笔画：折」；3 键角上画着撇（丿）。打着 wang 时上滑：编码行多一个 `丿`，候选只剩第一个字起笔是撇的（按大陆规范笔顺，和字卡上的一样：「往」「腰」留着，一横起笔的「艳」不在），和在键上画一撇一样；不打 3 的 DEF。什么都没打时上滑：什么都不打出来，也不打 DEF；选「笔画筛选」时也一样。选了「笔画筛选」后打着 wang 上滑 3：照样是编码行多一个 `丿`（这个键的上滑是你设的，赢过画出的笔画，见 KB-144；没设的方向和别的键照样画笔画，见 KB-42），3 的对话框里不再写笔画筛选时滑不到。
+- **JVM**：`SwipeSlotsUatTest.aStrokeSlotSendsItsStroke`（键上画撇；九键和全键盘上滑发出撇的笔画键、不打键上的字母、不先上屏，打着拼音和没打字、「在键上划」关和笔画筛选没打字都一样；笔画筛选打着拼音时上滑 3、上滑九键的 1 也发出撇）、`KeySwipeTest.aStrokeSlotIsRunAsItsCommand`、`SwipeSlotsTest.aStrokeIsStoredAsACommandInFormatOne`（存法不升版本，0.6.0 读到只把这一槽当默认）；`StrokeFilterUatTest.nineKeysWangThenAPieKeepsWhatTheMainlandStartsSo`（uatTest，真数据：9264 画撇，编码行 `wang 丿`，首选「往」，没有「艳」，前 60 个候选的首字按大陆笔顺都是撇起笔）、ime-core `StrokeFilterTest.aCharacterTheMainlandWritesGoesByThatOrderAloneOneItDoesNotByAny`；引擎怎么筛候选、编码行的 `丿` 也见 KB-42 的 uatTest；设备上跑。
 
 ### ST-125 [P1] 按键字符和快捷键：「使用变量」、插入变量、预览、写错的名字
 - **前提**：B0-设置；**按键 → 按键字符和快捷键 → 全键盘**，点 q。
@@ -1012,19 +1015,19 @@
 - **前提**：B0-设置；网页布局编辑器从 26 键新建，把字母键合并成 18 键那样的分组，保存（文件里写 `based-on="qwerty"`、`family="grouped"`），导入手机，用在拼音上；主题里全键盘和 18 键的键样式不同。
 - **操作**：在网页上看预览的键样式、角标；导入时看确认框；到测试页用拼音看键、长按一个字母分组键；看 **外观 → 布局** 这张卡片的预览。
 - **预期**：手机上的键样式、角标、长按候选是全键盘（`qwerty`）的，和网页预览一致，不是 18 键的；只有跟键形有关的默认（分组键的键角、18 键 L 键的 `:`）按 18 键（它自己那一族）；确认框和网页检查里「… 是…的键，这里写的长按、角标、滑动不起作用」写的是全键盘；卡片预览和键盘画的一样。手机画不出它时退回 18 键（它自己那一族的底稿），不画带死分组键的全键盘。
-- **JVM**：`CustomKeyboardTest.oneBasedOnABoardOfAnotherFamilyFallsBackToItsOwnFamilys`（样式和角标取 qwerty 的，键形默认（键角、18 键 L 的 `:`）取 k18 的，画不出时退回 k18）、`LayoutListFragmentTest.aCardBasedOnAnotherFamilysBoardIsPreviewedAsTheKeyboardDrawsIt`（卡片预览）、keyboard-scene `LayoutCheckTest.aGroupedLayoutOnTheTwentySixKeysIsHeldToTheEighteenButToldOfItsOwnBase`（「是全键盘的键」）；网页那半是 keyboard-scene jsTest `YoumoEngineLayoutTest.aGroupedLayoutOnTheTwentySixKeysIsDrawnAsItsOwnBasedOns`（不在 `uat.py jvm` 读的结果里）；设备上不跑。
+- **JVM**：`CustomKeyboardTest.oneBasedOnABoardOfAnotherFamilyFallsBackToItsOwnFamilys`（样式和角标取 qwerty 的，键形默认（键角、18 键 L 的 `:`）取 k18 的，画不出时退回 k18）、`LayoutListFragmentTest.aCardBasedOnAnotherFamilysBoardIsPreviewedAsTheKeyboardDrawsIt`（卡片预览）、keyboard-scene `LayoutCheckTest.aGroupedLayoutOnTheTwentySixKeysIsHeldToTheEighteenButToldOfItsOwnBase`（「是全键盘的键」）；网页那半是 node 测试 `web/theme-maker/test/engine.test.mjs`（a grouped layout on the 26 keys…；不在 `uat.py jvm` 读的结果里）；设备上不跑。
 
-### ST-170 [P1] 导入数字键盘布局并用上：只管它写的那几种
-- **前提**：B0-设置，没导入过布局；「下载」里有 `uat/fixtures/layouts/uat-number-1.0.layout`（1 键上写「壹」，打出的仍是 1；`pads="full phone"`）。
+### ST-170 [P1] 导入数字键盘布局并用上：各种数字框都用它
+- **前提**：B0-设置，没导入过布局；「下载」里有 `uat/fixtures/layouts/uat-number-1.0.layout`（1 键上写「壹」，打出的仍是 1；`pads="full phone"`，0.7.0 的写法，`phone` 算作 `full`）。
 - **操作**：**外观 → 布局 → + → 导入布局文件** 选它，看确认框，点 **导入**；问「现在就用作数字键盘吗？」时点 **用**；看卡片；到测试页普通框点 **123**，点「壹」；再到电话框、数字框，输入测试台的日期框看数字键盘。
-- **预期**：确认框写「数字键盘：123、电话」。导入后问「现在就用作数字键盘吗？」（不问用在哪些输入法），点 **用** 后提示「数字键盘现在用「UAT 数字」」，「UAT 数字」卡片在数字键盘段，下写「用在：数字键盘」。普通框点 123 出的数字键盘 1 键写「壹」，点了打出 1；电话框、数字框（各种数字框都用 123 那块）的数字键盘也是它；日期框（不是它写的那种）还是 App 自带的，1 键写 1。
-- **JVM**：`CustomPanelTest.aNumberBoardIsDrawnForThePadsItIsForTheAppsForTheRest`、`CustomPanelTest.aNumberBoardNamingNoPadsIs123sAlone`、`CustomPanelTest.aNumberBoardForTwoPadsIsMadeOnceForEach`、`CustomPanelTest.aBoardImportedForTheMergedPadsIsTheFullOnes`、keyboard-scene `NumberPadsTest.anOlderCopyWithTheMergedPadsConditionsIsLaidOutAsTheAppsPads`、`KeyboardNamesTest`、`LayoutImportTest.theUatsPanelLayoutsAreTakenWithNoWarning`、`PanelLayoutsTest`。
+- **预期**：确认框写「能用在：数字键盘」。导入后问「现在就用作数字键盘吗？」（不问用在哪些输入法），点 **用** 后提示「数字键盘现在用「UAT 数字」」，「UAT 数字」卡片在数字键盘段，下写「用在：数字键盘」。普通框点 123 出的数字键盘 1 键写「壹」，点了打出 1；电话框、数字框、日期框（各种数字框都用 123 那块，0.7.1 起电话、日期框也是）的数字键盘也是它，1 键写「壹」。
+- **JVM**：`CustomPanelTest.aNumberBoardIsDrawnInEveryNumberField`、`CustomPanelTest.aNumberBoardIsMadeOnceForEveryField`、`CustomPanelTest.aBoardImportedForTheMergedPadsIsTheFullOnes`、keyboard-scene `NumberPadsTest.anOlderCopyWithTheMergedPadsConditionsIsLaidOutAsTheAppsPad`、`KeyboardNamesTest`、`LayoutImportTest.theUatsPanelLayoutsAreTakenWithNoWarning`、`PanelLayoutsTest`。
 
 ### ST-171 [P1] 点卡片「数字键盘用这个」：换回内置的、再换上
 - **前提**：B0-设置；导入了 `uat-number-1.0.layout`，导入后点了 **先不用**。
 - **操作**：**外观 → 布局** 点数字键盘段的「UAT 数字」卡片，点提示条的 **数字键盘用这个**；到测试页点 **123** 看 1 键；回来点 App 自带的「数字」卡片，点 **数字键盘用这个**；再点 **123** 看 1 键。
 - **预期**：没用上时卡片下没有「用在：」，App 自带的「数字」卡片下写「用在：数字键盘」。点「UAT 数字」后提示条写它的名字，带 **数字键盘用这个**；点了提示「数字键盘现在用「UAT 数字」」，它下面写「用在：数字键盘」，自带的那张不再写；123 的 1 键写「壹」。点自带的那张换回后 123 的 1 键写 1，「用在：数字键盘」回到自带的卡片下。
-- **JVM**：`CustomPanelTest.aNumberBoardIsDrawnForThePadsItIsForTheAppsForTheRest`、`PanelLayoutsTest.aPanelDrawsTheUsersOfItsFamilyWhereItIsDrawnTheAppsElse`。
+- **JVM**：`CustomPanelTest.aNumberBoardIsDrawnInEveryNumberField`、`PanelLayoutsTest.aPanelDrawsTheUsersOfItsFamilyWhereItIsDrawnTheAppsElse`。
 
 ### ST-172 [P1] 符号面板用自己的布局
 - **前提**：B0-设置，没导入过布局；「下载」里有 `uat/fixtures/layouts/uat-symbols-1.0.layout`（返回键写「回去」，分类栏在右边、符号格子在左边）。
@@ -1081,11 +1084,11 @@
 - **预期**：「现在就用在」列出拼音、双拼、英文、五笔等码表。键盘第一行从左是 A Z E R T Y U I O P，第二行 Q S D F G H J K L M，第三行 W X C V B N 后面一个 **'**。拼音点 N、I 有中文候选，空格上屏汉字；英文打出 `az'`。
 - **JVM**：`ExampleLayoutsTest.eachChecksCleanWhereItSaysItIsUsed`（拼音、双拼、英文、码表都能用，没有警告）、`ExampleLayoutsTest.eachDrawnInEveryFormAsHeld`（分体时第三行分成两半不缩小）；网页：`test/layout-maker.test.mjs`（AZERTY 的行，双拼、码表时出 `;` `*`）。
 
-### ST-179 [P1] 网页示例「大按键数字键盘」：123 和小数框用它，电话框照旧
+### ST-179 [P1] 网页示例「大按键数字键盘」：123、小数框、电话框都用它
 - **前提**：B0-设置，没导入过布局；「下载」里有 `web/theme-maker/examples/layouts/big-number.layout`（不写 `pads=`：123 和各种数字框）。
 - **操作**：导入它，看确认框，问「现在就用作数字键盘吗？」时点 **用**；到测试页普通框点 **123**，看键盘，点 1、2、⌫、5；再到小数框（`#decimal`）、电话框看数字键盘。
-- **预期**：确认框写「数字键盘：123」。卡片下写「用在：数字键盘」。123 打开的是它：一行四个键（1 2 3 ⌫），回车竖着占两行，左下是 **符**、**返回**，没有 `=`、`,`；点 1、2、⌫、5 打出 15。小数框也是它，6 右边是 `.` 和 `-`；电话框还是 App 自带的数字键盘。
-- **JVM**：`ExampleLayoutsTest.eachChecksCleanWhereItSaysItIsUsed`、`ExampleLayoutsTest.eachDrawnInEveryFormAsHeld`（每种输入框各画一次）、`CustomPanelTest.aNumberBoardIsDrawnForThePadsItIsForTheAppsForTheRest`；网页：`test/layout-maker.test.mjs`（大按键数字键盘的几何和 pads）。
+- **预期**：确认框写「能用在：数字键盘」。卡片下写「用在：数字键盘」。123 打开的是它：一行四个键（1 2 3 ⌫），回车竖着占两行，左下是 **符**、**返回**，没有 `=`、`,`；点 1、2、⌫、5 打出 15。小数框也是它，6 右边是 `.` 和 `-`；电话框也是它（0.7.1 起，回车占两行）。
+- **JVM**：`ExampleLayoutsTest.eachChecksCleanWhereItSaysItIsUsed`、`ExampleLayoutsTest.eachDrawnInEveryFormAsHeld`（每种输入框各画一次）、`CustomPanelTest.aNumberBoardIsDrawnInEveryNumberField`；网页：`test/layout-maker.test.mjs`（大按键数字键盘的几何和 pads）。
 
 ### ST-180 [P2] 导入分体时分不成两半的布局：确认框警告这一行会整行缩小
 - **前提**：B0-设置，没导入过布局；「下载」里有 `uat/fixtures/layouts/uat-split-1.0.layout`（26 键，`on-split="split"`，第一行 Q、W 写 `split="after"`，`split="halves"` 的这一行只剩 8 个键可分）。
@@ -1130,8 +1133,8 @@
   1. 布局页从 26 键新建；把一个键显示的字改成 17 个字，点 **文件 › 保存 .layout**；把它改回来，在 **源码** 里删掉 `a` 键那一行，再把一个键的宽度改得很窄，再保存。
   2. 改一处后不保存，重新载入页面。
   3. **文件 › 打开 .layout 或 .theme…** 选薄荷的 `.theme`。
-  4. 主题制作页 **环境 › 键盘** 选 **打开 .layout…**，选 `uat-names.layout`；再把 `uat-names.layout` 的 id 改成 `qwerty` 另存，用同样的办法打开。
-  5. 布局页 **文件 › 打开 .layout 或 .theme…** 选 `uat-old-group.layout`；主题制作页 **环境 › 键盘 › 打开 .layout…** 也选它。
+  4. 主题制作页点预览上方的 **打开 .layout…**，选 `uat-names.layout`；再把 `uat-names.layout` 的 id 改成 `qwerty` 另存，用同样的办法打开。
+  5. 布局页 **文件 › 打开 .layout 或 .theme…** 选 `uat-old-group.layout`；主题制作页预览上方的 **打开 .layout…** 也选它。
   6. 两个页面的 **设备** 都选「平板 10"」，不转横（布局页 **方向** 选竖，主题制作页不勾 **横屏**），看预览。
   7. 主题制作页 **文件 › 打开** `uat-layouts.theme`，**键盘** 先后选 26 键、18 键，看预览和 **问题**；布局页打开同一个 `.theme`，看列出的键盘。
 - **预期**：
@@ -1142,7 +1145,7 @@
   5. 布局页打开后提示「已打开 uat-old-group.layout；1 个分组键显示的字改成了大写字母（旧版页面写的 {group:…} 超过两个字母，App 读不了）」，那个键写着 `HJK`，**问题** 里没有错误，再保存的文件 App 能导入；主题制作页打开后预览画在这块键盘上，提示「1 个分组键显示的字是旧版布局制作页写的 {group:…}（超过两个字母，App 读不了），这里按大写字母画；在布局制作页打开再保存一次，App 才能导入」，不报某一行读不出。打开后留下的草稿已经改成大写字母，重新载入恢复时不再提示；只有 L8 之前的布局页留下、还写着 `{group:…}` 的草稿，恢复时提示「草稿已恢复；1 个分组键显示的字改成了大写字母（旧版页面写的 {group:…} 超过两个字母，App 读不了）」（设备上做不出这样的草稿，不看）。
   6. 平板竖拿也按横屏排：布局页写「800 dp 宽，按横屏排」；主题制作页的预览是横屏的键盘高度，主题里横屏的样式（`@landscape`、尺寸的第二个值）也按横屏用，和 App 在平板上一样。
   7. 26 键、18 键都按包里的那块画，**问题** 里没有把另一块当片段读不出的行；布局页列出这两块可以从它开始，读不出的 `k14` 写着原因，原因是中文（如「读不出来」），没有英文。
-- **JVM**：web/theme-maker 的 `layout-maker.test.mjs`（`保存: errors keep it from being saved; …`、`a theme pack's boards are offered made layouts of the user's, …`、`the draft is the theme maker's, in the layout maker's own database`）、`layout-smoke.mjs`（保存、草稿找回、打开 .theme）、`maker.test.mjs`（`a .layout opened for the preview: …`，含 `qwerty` 等 App 自带 id 被拒；`the environment is the engine's: …`（平板竖拿按横屏）；`a pack's two boards the app still reads are each drawn as the pack's, its fragment where they include it`）、`layout-maker.test.mjs` 的 `group letters set: …`（旧版 `{group:hjk}` 打开、恢复时改写）和 `LM.refusal` 那几行（原因写成中文）、`layout-smoke.mjs`（平板竖拿「800 dp 宽，按横屏排」）、`panels-smoke.mjs`（环境 › 键盘 › 打开 .layout）；页面上的样子在电脑浏览器上手工看。
+- **JVM**：web/theme-maker 的 `layout-maker.test.mjs`（`保存: errors keep it from being saved; …`、`a theme pack's boards are offered made layouts of the user's, …`、`the draft is the theme maker's, in the layout maker's own database`）、`layout-smoke.mjs`（保存、草稿找回、打开 .theme）、`maker.test.mjs`（`a .layout opened for the preview: …`，含 `qwerty` 等 App 自带 id 被拒；`the environment is the engine's: …`（平板竖拿按横屏）；`a pack's two boards the app still reads are each drawn as the pack's, its fragment where they include it`）、`layout-maker.test.mjs` 的 `group letters set: …`（旧版 `{group:hjk}` 打开、恢复时改写）和 `LM.refusal` 那几行（原因写成中文）、`layout-smoke.mjs`（平板竖拿「800 dp 宽，按横屏排」）、`panels-smoke.mjs`（预览上方的 打开 .layout…）；页面上的样子在电脑浏览器上手工看。
 
 ### ST-200 [P1] 百度皮肤：字号、粗细、角标颜色、按下时图标变色
 <!-- dev/design/063-skin-import §1 -->
@@ -1338,7 +1341,7 @@
 <!-- dev/design/063-number-pad-t9 -->
 - **前提**：B0-设置，拼音九键，开着中文标点。
 - **操作**：**按键字符和快捷键**，看卡片的顺序，点 **滑动列**；点「九键」那一行，勾输入框旁的 **不转中文标点**，加 `#`，长按 `#` 拖到第 2 位，确定；在测试 App 里九键没打字时滑左列点 `#`。回来点「九键」那一行，点 **恢复默认**。再点「数字键盘」那一行，看有没有 **不转中文标点** 和 **使用变量**，把项删光；最后打开 14 键的 QW，长按一项。
-- **预期**：**滑动列** 卡片在 **功能键** 前面，大卡片一类一行（九键、九键英文、数字键盘、电话、日期时间、网址、邮箱），每行写名字和前六项；改过九键后那一行描边，卡片右上角写 1（读屏念「改过 1 类」）；键盘上 `#` 在第 2 位，键帽下边写「原样」，中文标点下打出 `#`。恢复默认后描边和角上的数没了，键盘上是 `, . ? ! … 、 : ~ @`。数字键盘那一类没有 **不转中文标点**、**使用变量**，也没有 **设为首选**；删光时 **确定** 是灰的，写「至少留一项」。长按列表（QW）里的项只点不拖。⋮ 的 **全部恢复默认** 连滑动列一起恢复，提示上的 **撤销** 连滑动列一起撤回；多选时滑动列卡片没有勾选条；↶ 不撤滑动列。
+- **预期**：**滑动列** 卡片在 **功能键** 前面，大卡片一类一行（九键、九键英文、数字键盘、网址、邮箱，0.7.1 起没有电话、日期时间），每行写名字和前六项；改过九键后那一行描边，卡片右上角写 1（读屏念「改过 1 类」）；键盘上 `#` 在第 2 位，键帽下边写「原样」，中文标点下打出 `#`。恢复默认后描边和角上的数没了，键盘上是 `, . ? ! … 、 : ~ @`。数字键盘那一类没有 **不转中文标点**、**使用变量**，也没有 **设为首选**；删光时 **确定** 是灰的，写「至少留一项」。长按列表（QW）里的项只点不拖。⋮ 的 **全部恢复默认** 连滑动列一起恢复，提示上的 **撤销** 连滑动列一起撤回；多选时滑动列卡片没有勾选条；↶ 不撤滑动列。
 - **JVM**：`PopupOverridesFragmentTest$ScrollLists.theScrollListsAreACardBeforeTheFunctionKeysARowEach`、`.onlyTheNineKeysListsOfferNotConvertingAndNoneLeftCannotBeKept`、`.aLongPressEditorsItemsAreNotHeld`、`.aListIsPutBackAloneOrWithEverythingByResetAll`、`.undoAfterResetAllBringsTheScrollListsBackToo`；拖动本身（`View.startDragAndDrop`）Robolectric 发不出，排序规则见 ime-core `PopupEditorTest.aDraggedItemGoesWhereItIsDropped`；键盘上打出的样子在设备上看。
 
 ### ST-219 [P1] 数字键盘列加命令「复制」和文字 `copy`
@@ -1348,26 +1351,32 @@
 - **预期**：编辑框和大卡片里命令画的是复制的图标（读屏念「复制」），文字 `copy` 是另一项，两项都在；键盘上点图标复制了选中的字，在密码框里不执行；点 `copy` 打出 `copy`。
 - **JVM**：`PopupOverridesFragmentTest$ScrollLists.aListsItemsAreAddedDeletedAndACommandAdded`（加命令、加文字、删一项、存下、卡片写改过 1 类、↶ 不可用）；键盘上点了执行、密码框里不执行在设备上看。
 
-### ST-220 [P1] 改网址那一类，只在网址框里生效；电话同理
-<!-- dev/design/063-number-pad-t9 -->
+### ST-220 [P1] 改网址那一类，只在网址框里生效；电话框用数字键盘那一类
+<!-- dev/design/063-number-pad-t9；0.7.1 起没有电话那一类（071-plan M4） -->
 - **前提**：B0-设置。
-- **操作**：**滑动列** 里把「网址」那一类改成只有 `/` `.io`，「电话」那一类加 `;`；在测试 App 的网址框、普通文字框里点 123（网址框里九键或数字键盘的列）看列；在电话框里看列。
-- **预期**：网址框里的列是 `/ .io`，普通框的数字键盘列还是 `+ - * / % , : ( ) #`；电话框里列的最后是 `;`，别的框里没有。
-- **JVM**：`ScrollColumnMenuTest.aPhoneFieldsColumnOnTheNineKeysIsThePhones`（电话框里返回到九键，左列是电话那一类的默认）；设置这边见 ST-218、ST-219；改过的类别在设备上跑。
+- **操作**：**滑动列** 里把「网址」那一类改成只有 `/` `.io`，「数字键盘」那一类加 `;`；在测试 App 的网址框、普通文字框里点 123（网址框里九键或数字键盘的列）看列；在电话框里看列。
+- **预期**：网址框里的列是 `/ .io`；普通框的数字键盘列是 `+ - * / % , : ( ) # ;`；电话框里的列和普通框的一样（最后是 `;`）。
+- **JVM**：`ScrollColumnMenuTest.aPhoneFieldsColumnOnTheNineKeysIsTheNineKeysOwn`（电话框里返回到九键，左列是九键自己那一类，和普通框一样）；设置这边见 ST-218、ST-219；改过的类别在设备上跑。
 
 ### ST-221 [P1] 布局里的横向滑动列
 <!-- dev/design/063-number-pad-t9 -->
 - **前提**：B0-设置，`uat/fixtures/layouts/uat-qwerty-scroll.layout`（26 键底排上面一条横的 `scroll list="nine"`，`show="6"`）。
 - **操作**：**外观 → 布局** 导入它，看确认框；选用；左右滑那一条，点一项；在网址框、电话框里看（电话框里点 返回 到 26 键）；空格上滑动。
-- **预期**：确认框照常（不列 `min-app`；文件写 0.6.3，只有更旧的版本会拒收），能导入；那一条能左右滑，点了照中英文标点打出；网址框里换成网址那一类，电话框里换成电话那一类；空格滑动照常。
+- **预期**：确认框照常（不列 `min-app`；文件写 0.6.3，只有更旧的版本会拒收），能导入；那一条能左右滑，点了照中英文标点打出；网址框里换成网址那一类，电话框里还是它自己的九键那一类（0.7.1 起没有电话那一类）；空格滑动照常。
 - **JVM**：没有（布局和键盘在 A、B）；集成分支上在模拟器上跑。
 
-### ST-222 [P2] 备份、恢复后改过的滑动列还在；在 0.6.2 上恢复，键盘照旧
+### ST-264 [P1] 从 0.7.0 升级或恢复 0.7.0 的备份：电话、日期时间两类去掉，别的改动还在
+- **前提**：装 0.7.0 的正式包；**滑动列** 里给「电话」加 `;`、给「数字键盘」加 **复制**；**备份全部**。
+- **操作**：覆盖安装这一版，打开 **按键 → 按键字符和快捷键 → 滑动列** 看卡片，在测试页的电话框里看左边一列；再把数字键盘那一类恢复默认，从刚才的备份恢复，再看一遍。
+- **预期**：升级后卡片列五类（九键、九键英文、数字键盘、网址、邮箱），没有电话、日期时间，写改过 1 类，数字键盘那一类还有 **复制**；电话框的左边一列是数字键盘那一类（有 **复制**，没有 `;`）；没有报错提示。从 0.7.0 的备份恢复后一样，恢复成功。
+- **JVM**：ime-core `ScrollListStoreTest.theListsMergedAwayAreDropped`（读到电话、日期时间两行时去掉，别的照读）；0.7.0 写的设置和备份在设备上手动，发版时跑。
+
+### ST-222 [P2] 备份、恢复后改过的滑动列还在
 <!-- dev/design/063-number-pad-t9 -->
 - **前提**：B0-设置，**滑动列** 里改过「数字键盘」那一类（加了 **复制**）；**备份全部**。
-- **操作**：把数字键盘那一类恢复默认，再从这份备份恢复；看 **滑动列** 和键盘。卸载，装 0.6.2，从同一份备份恢复，打开数字键盘。
-- **预期**：恢复后数字键盘那一类又有 **复制**，卡片写改过 1 类；0.6.2 上恢复成功，数字键盘是 0.6.2 的样子，没有报错。
-- **JVM**：`BackupUatTest.aBackupBringsTheScrollListsChanged`（`scroll_lists` 跟着设置进备份、恢复回来）；0.6.2 那一半设备上手动，发版时跑。
+- **操作**：把数字键盘那一类恢复默认，再从这份备份恢复；看 **滑动列** 和键盘。
+- **预期**：恢复后数字键盘那一类又有 **复制**，卡片写改过 1 类。
+- **JVM**：`BackupUatTest.aBackupBringsTheScrollListsChanged`（`scroll_lists` 跟着设置进备份、恢复回来）；设备上不跑。
 
 ### ST-223 [P2] 搜「网址」：打开滑动列，网址那一行闪一下
 - **前提**：B0-设置。
@@ -1377,15 +1386,15 @@
 
 ### ST-224 [P1] 键盘布局网页：滑动列页加一列，导入 App 后画出来
 - **前提**：同 ST-189（电脑浏览器打开键盘布局页；手机上 B0-设置）。
-- **操作**：**新建键盘布局**，**从内置键盘开始** 选 18 键，id 填 `my-k18-scroll`；在预览里点第一行的 `Q`，到 **滑动列** 页点 **加一列**，**类别** 选电话、**方向** 选横、**显示几项** 填 5；看预览；**文件 › 保存 .layout**，用文本编辑器看文件里的 `<meta>`；照 ST-189 导入手机，「现在就用在」点 **拼音**，到测试页看键盘，左右滑那一列、点一项。再新建一块，从 26 键开始，点第一行的 `Q`，看 **滑动列** 页。
-- **预期**：18 键 `Q` 的左边多了一列，横着露出 5 项电话那一类（`+ * # - (`），能左右滑；保存的文件写 `min-app="0.6.3"`；App 收下它，拼音打字时那一列在 `Q` 左边、横着露出 5 项，点一项打出它。26 键第一行分成两半，**加一列** 是灰的，并写着放不了的原因。
+- **操作**：**新建键盘布局**，**从内置键盘开始** 选 18 键，id 填 `my-k18-scroll`；在预览里点第一行的 `Q`，到 **滑动列** 页点 **加一列**，**类别** 选数字、**方向** 选横、**显示几项** 填 5；看预览；**文件 › 保存 .layout**，用文本编辑器看文件里的 `<meta>`；照 ST-189 导入手机，「现在就用在」点 **拼音**，到测试页看键盘，左右滑那一列、点一项。再新建一块，从 26 键开始，点第一行的 `Q`，看 **滑动列** 页。
+- **预期**：18 键 `Q` 的左边多了一列，横着露出 5 项数字那一类（`+ - * / %`），能左右滑；保存的文件写 `min-app="0.6.3"`；App 收下它，拼音打字时那一列在 `Q` 左边、横着露出 5 项，点一项打出它。26 键第一行分成两半，**加一列** 是灰的，并写着放不了的原因。
 - **JVM**：web/theme-maker 的 `layout-maker.test.mjs`（`滑动列: added where it can go, its options written, saved with min-app 0.6.3; 加一列 off where the app has none`）；App 一侧 `CustomKeyboardTest.aLetterLayoutsHorizontalColumnShowsTheFieldsListAndTypesIt`；网页到 App 的整条路在电脑浏览器和设备上手工跑。
 
 ### ST-225 [P2] 数字键盘布局的滑动列是别的类别：完整的数字键盘缺 `-` 时提醒
 <!-- dev/design/063-number-pad-t9 -->
-- **前提**：B0-设置，没导入过布局；「下载」里有 `uat/fixtures/layouts/uat-number-nine-column.layout`（App 的数字键盘，`pads="full phone datetime"`，左边的滑动列写 `list="nine"`）。
+- **前提**：B0-设置，没导入过布局；「下载」里有 `uat/fixtures/layouts/uat-number-nine-column.layout`（App 的数字键盘，`pads="full phone datetime"`（0.7.0 的写法，都算作 `full`），左边的滑动列写 `list="nine"`）。
 - **操作**：**外观 → 布局 → + → 导入布局文件** 选它，看确认框。
-- **预期**：确认框只有一条提醒「数字键盘缺 -：数字框里打不出来（比如金额的负号、小数点）」（九键那一类没有 `-`，`.` 有键）；电话框、日期框的数字键盘不提醒（那两种框里列换成电话、日期那一类）；照样能导入。
+- **预期**：确认框只有一条提醒「数字键盘缺 -：数字框里打不出来（比如金额的负号、小数点）」（九键那一类没有 `-`，`.` 有键）；`pads=` 里的 `phone`、`datetime` 不提醒（App 当作 `full` 读，只有网页编辑器提示一句）；照样能导入。
 - **JVM**：ime-core `LayoutImportTest.theUatsNumberBoardWithANineColumnIsToldItsFullPadLacksTheMinus`；规则见 keyboard-scene `ScrollCheckTest.aScrollColumnHoldsWhatAPadLacks`；设备上不跑。
 
 ### ST-226 [P1] 升级到 0.6.3：每个输入法的键盘选单只留下正在用的导入布局
@@ -1418,25 +1427,25 @@
 
 ### ST-230 [P1] 新应用装着基础语音包，导入增强语音包
 - **前提**：B0-设置，导入了文字包和基础语音包（v4）；手机或模拟器 arm64、有 dotprod，内存够。
-- **操作**：**资源包 → 导入资源包**，选 `youmo-voice-fun-v1.youmopack`；看确认框，点替换。导入完看资源包页、**语音输入** 页的 **语音包**；回测试页点麦克风和长按空格说话。
+- **操作**：**资源包 → 导入资源包**，选 `youmo-voice-enhanced-v1.youmopack`；看确认框，点替换。导入完看资源包页、**语音输入** 页的 **语音包**；回测试页点麦克风和长按空格说话。
 - **预期**：确认框写明会替换现在的基础语音包；装好后语音包那一行写「语音包（增强）」带版本和大小，**语音输入 → 语音包** 写「当前：增强语音（Fun-ASR-Nano）」；麦克风和长按空格都能说话上屏。**关于 → 第三方库许可证** 列 Fun-ASR-Nano-2512 和 Qwen3-0.6B（Apache-2.0，写明本项目改过），不再列 X-ASR 和 LibriSpeech。
 - **JVM**：`VoiceEngineSwitchTest.thePackRowSaysWhichVoiceAndForTheEnhancedOneHowThisPhoneKeepsUp`、`.theLicencesNameTheInstalledPacksModelsAndEitherWithoutOne`；确认框和卡片另有资源包页的测试。
 
 ### ST-231 [P1] 增强语音包换回基础语音包
 - **前提**：ST-230 之后（装着增强语音包）。
-- **操作**：导入基础语音包 `youmo-voice-v4.youmopack`，看确认框，点替换；看资源包页和 **语音输入 → 语音包**，说一句话。
+- **操作**：导入基础语音包 `youmo-voice-basic-v4.youmopack`，看确认框，点替换；看资源包页和 **语音输入 → 语音包**，说一句话。
 - **预期**：确认框写明会替换现在的增强语音包；装好后是「语音包（基础）」，**语音输入 → 语音包** 写「当前：基础语音（X-ASR）」；说话照常（X-ASR 的出字）。增强包占的空间释放。
 - **JVM**：`VoiceEngineSwitchTest.theReadyPacksEngineRunsAndAFormatOnePackIsXasrs`；导入和确认另有资源包页的测试。
 
 ### ST-232 [P1] 旧应用（0.6.x）导入增强语音包
 - **前提**：装 0.6.3 的正式包，导入了文字包和基础语音包。
-- **操作**：导入 `youmo-voice-fun-v1.youmopack`。
+- **操作**：导入 `youmo-voice-enhanced-v1.youmopack`。
 - **预期**：拒收，提示要更新应用；基础语音包不动，语音照常能用。
 - 发版时手工跑（要旧版正式包）。
 
 ### ST-233 [P1] 新应用导入 format 1 的基础语音包
 - **前提**：B0-设置，没有语音包。
-- **操作**：导入 `youmo-voice-v4.youmopack`（format 1，manifest 里没有 engine；0.6.x 发布的 v2、v3 也一样）。
+- **操作**：导入 `youmo-voice-basic-v4.youmopack`（format 1，manifest 里没有 engine；0.6.x 发布的 v2、v3 也一样）。
 - **预期**：当作基础语音包装上，「语音包（基础）」，**语音输入 → 语音包** 写「当前：基础语音（X-ASR）」，说话照常。
 - **JVM**：`VoiceEngineSwitchTest.theReadyPacksEngineRunsAndAFormatOnePackIsXasrs`；ime-core `PackShelfTest`。
 
@@ -1460,8 +1469,8 @@
 
 ### ST-246 [P1] 用不了增强语音的手机导入增强语音包：拒收，什么都不改
 - **前提**：装着基础语音包；一台 `hw.ramSize=4096` 的 arm64 模拟器（内存不到 6 GB）。
-- **操作**：**资源包 → 导入资源包**，选 `youmo-voice-fun-v1.youmopack`；看提示；看资源包页的语音包那一行，回测试页说一句话。
-- **预期**：拷贝之前就拒收，提示「youmo-voice-fun-v1.youmopack 是增强语音包：要 6 GB 或更大内存的手机才能用。没有改动任何包。」；语音包那一行还是「语音包（基础）」，版本不变，语音照常。另两种拒收要手工找设备：处理器缺 ARMv8.2 点积和半精度（「这台手机的处理器缺少它要的指令（ARMv8.2 点积和半精度），用不了。」），不是 arm64 的安装包（x86_64 模拟器：「这个安装包载入不了它的运行库（只有 arm64 版带），用不了。」），提示末尾一样是「没有改动任何包。」。
+- **操作**：**资源包 → 导入资源包**，选 `youmo-voice-enhanced-v1.youmopack`；看提示；看资源包页的语音包那一行，回测试页说一句话。
+- **预期**：拷贝之前就拒收，提示「youmo-voice-enhanced-v1.youmopack 是增强语音包：要 6 GB 或更大内存的手机才能用。没有改动任何包。」；语音包那一行还是「语音包（基础）」，版本不变，语音照常。另两种拒收要手工找设备：处理器缺 ARMv8.2 点积和半精度（「这台手机的处理器缺少它要的指令（ARMv8.2 点积和半精度），用不了。」），不是 arm64 的安装包（x86_64 模拟器：「这个安装包载入不了它的运行库（只有 arm64 版带），用不了。」），提示末尾一样是「没有改动任何包。」。
 - **JVM**：`DeviceEngineSupportTest.onlyTheEnhancedEngineAsksForTheCpuAndMemory`、`PackImportsTest.theBasicAndEnhancedVoicePacksAreSaidApartWithWhatIsReplaced`（三种拒收的提示）；设备上手工跑（要小内存的 AVD）。
 
 ### ST-237 [P1] 上滑、下滑卡片的「显示成文字」：只有选了快捷键时能勾，能撤销
@@ -1511,10 +1520,10 @@
 - **操作**：
   1. **文件 › 打开文件…**，在系统的文件选择里找到那个 `.theme`，选它。
   2. 再 **文件 › 打开文件…**，选那张照片。
-  3. 到 **环境 › 键盘 › 打开 .layout…**，选那个 `.theme`；再打开布局制作页的 **打开文件…**，选那个 `.theme`。
+  3. 点预览上方的 **打开 .layout…**，选那个 `.theme`；再打开布局制作页的 **打开文件…**，选那个 `.theme`。
   4. 主题制作页 **字体** 的 **上传字体…**、**按键音** 的 **选文件…** 各选那张照片。
   5. 主题制作页 **文件 › 打开文件…**，选那段视频。
-  6. **环境 › 键盘 › 打开 .layout…** 选那段视频；再在布局制作页的 **打开文件…** 选那段视频。
+  6. 预览上方的 **打开 .layout…** 选那段视频；再在布局制作页的 **打开文件…** 选那段视频。
 - **预期**：
   1. 文件选择里 `.theme` 不是灰的，能选；选了打开成那个主题，预览和手机上一样。
   2. 照片也能选，选了提示「打不开这个文件：这不是主题文件（.theme 或 theme.xml）」，原来的主题不动。
@@ -1523,3 +1532,320 @@
   5. 马上提示「打不开这个文件：文件太大或文件太多，超过了 App 的限制」（不先把视频读进来，页面不卡），原来的主题不动。
   6. 主题制作页马上提示「打不开这个布局：文件 <字节数> 字节，布局最大 64 KB」，键盘还是原来那块；布局制作页马上提示「打不开 <文件名>：文件太大或文件太多，超过了 App 的限制」，原来的布局不动；两页都不卡。
 - **JVM**：没有；由 `node --test` 查：`skin-import.test.mjs` 的 `no picker filters by a suffix Android has no type for`、`a file picked that is neither a theme nor a skin is refused in words the toast shows`；`panels-smoke.mjs` 在无头 Chromium 里经 **打开文件…** 打开导出的 `.theme`、照片得提示，超过 64 MB 的视频和超过 32 MB 的字体不读就拒，**打开 .layout…** 选的大文件只读开头 64 KB 多一个字节就按大小拒；`layout-smoke.mjs` 在布局制作页 **打开文件…** 一个超过 64 MB 的 zip，不读就按大小拒；安卓的文件选择本身只能在手机上看，这一条在手机上手工跑。
+
+### ST-260 [P2] 主题按组给注音键上色：声母、介音、韵母、声调
+- **前提**：B0-注音全键盘；网页主题制作做一个主题，加上 `<style select="zhuyin/*.initial" fill="#e53935"/>`、`<style select="zhuyin/*.tone" fill="#1e88e5"/>`、`<style select="zhuyin-nine/*.tone" fill="#43a047"/>`，导出后在 **外观 → 主题** 里导入、选用。
+- **操作**：看注音全键盘；再换成 B0-注音九键看。
+- **预期**：全键盘上 21 个声母键（ㄅ … ㄙ）是红的，ˇ ˋ ˊ ˙ 四个声调键是蓝的，介音 ㄧ ㄨ ㄩ 和韵母键还是原来的颜色；注音九键左边一列 ˉ ˊ ˇ ˋ 是绿的，别的键不变。
+- **JVM**：keyboard-scene `ZhuyinGroupsTest`（全键盘每个 class 正好选中那一组的键，四组合起来 41 个键；九键只有声调键有 class；别的键盘没有这几个 class）；画出来的样子在设备上看。
+
+### ST-261 [P1] 有背景图的主题，键盘下面的导航栏接着键盘最下面的颜色
+- **前提**：B0；**外观 → 主题** 里新建一个自定义主题，背景用一张上浅下深（最下面一行明显不是主题底色）的图片，选用；再准备一个网页主题制作做的主题（从 Material 新建，只加一张同样上浅下深的背景图，`keyboard` 的填充保持纯色，导出后导入）；手机用三键导航（系统设置里），另在三星 One UI 7（Android 15）或 ColorOS/OxygenOS 的手机上各做一次。
+- **操作**：
+  1. 用第一个主题（键盘透出背景图），点测试页的「普通文本」框，截图，看键盘最下一排键下面那条导航栏。
+  2. 换成第二个主题（背景图上盖着纯色键盘底），同样截图。
+  3. 第二个主题时在 **外观 → 大小与样式 → 键盘底部边距** 选「多」（不跟随主题），再截图。
+  4. 还是第二个主题，**键盘两侧边距** 选「宽」（不跟随主题），再截图，看键盘左右两条边距一直到底下两个角。
+  5. 键盘开着，用 adb 切导航方式：`adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural`，看导航栏那一条；再 `… navbar.threebutton` 切回三键，再看。（手工）
+- **预期**：
+  1. 导航栏那一条和键盘最下面一行的背景图连着（能画到导航栏下面的手机上背景图一直铺到底；系统自己上色的手机上是背景图最下面一行的平均色，截图量导航栏中间和键盘最下一行，相差不超过 8/255 每个通道），看不出一条色带。
+  2. 导航栏那一条是键盘底的那个纯色（和键盘最下一行一样，相差不超过 8/255），不露出背景图下面的深色；导航栏按钮是黑是白看导航栏这条的颜色。
+  3. 底部边距那一条也是同一个纯色，键和导航栏之间没有一条背景图。
+  4. 左右两条边距也是键盘底的那个纯色（相差不超过 8/255），一直到底角，没有竖着露出的背景图。
+  5. 切过去、切回来，键盘不用收起再打开，导航栏那一条的颜色和按钮（手势条）的深浅马上跟着变对，和第 2 步一样。
+  换成没有背景图的主题，导航栏是键盘的底色；主题里写了 `navbar` 的 `color` 时导航栏是那个颜色（底部边距仍是键盘底色）。
+- **JVM**：app `NavigationBarManagerTest.aBarReadAnewIsEvaluatedOnlyAfterAnEvaluation`（窗口边距变了要重读导航栏）；ime-core `NavbarTintTest`（系统什么时候自己给导航栏上色；主题的 `navbar` 颜色优先，其次键盘最下面的填充色盖在下面的东西上（半透明的按透明度混），再次背景图最下一行的平均色、键盘底色；底部边距和导航栏那一条只在底下露出的不是这个颜色时才铺）；keyboard-scene `WindowLooksTest.theKeyboardsBottomIsTheOneColourItsFillLaysThere`（纯色、渐变、九宫格图片、透出背景图各取什么）；app `WindowThemeTest.overAPictureTheKeysFillGoesOnUnderTheBar`（背景图 + 纯色键盘底：底部边距、两侧边距一直到底角、导航栏那条是这个纯色，按钮跟着它变白；键盘透出背景图时不铺）、`WindowThemeTest.overAPictureSeenThroughTheBarFollowsItsBottomRow`（透出背景图时系统上色用的是这个主题自己的背景图最下一行）、`WindowThemeTest.theKeysAreDrawnEndingOnTheColourUnderThem`（渐变的键盘底画到最下面正好是导航栏和边距用的那个颜色）、`PictureHostTest.theBottomRowIsReadWhicheverViewPlacesTheBasesBlurFirst`（哪个视图先把背景图模糊放上去，最下一行都读得到）。真机上颜色画对没有在设备上看；切导航方式后重新上色只在设备上手工看。
+
+### ST-262 [P2] 主题制作网页：键盘在预览上方直接选，有乱序17
+- **前提**：电脑浏览器打开 `web/theme-maker/build/index.html`（`./gradlew :lib:keyboard-scene:youmoEngine` 后跑 `node web/theme-maker/tools/assemble.mjs --engine` 组装出来，或用 Pages 站点上的制作页），从 Material 新建；再在手机 Chrome（或把窗口调到 360 px 宽）里打开一次。
+- **操作**：看预览上方那一排；依次点 **注音**、**注音九键**、**乱序17**、**26 键**；点 **环境** 看对话框里有什么。
+- **预期**：预览上方一排是 26 键、九键、14 键、18 键、乱序17、注音、注音九键、笔画、数字、符号、打开 .layout…，点哪个预览就画哪块、那一项高亮（乱序17 画的是 3 行 6 键、键面 HP、Sh、Zh 的那块）；窄屏上这一排一行放不下时左右滑，页面本身不横向滚动；**环境** 对话框里不再有「键盘」。
+- **JVM**：没有；由 `node --test web/theme-maker/test/maker.test.mjs`（`the environment is the engine's: every board and form builds`，含乱序17）和 `panels-smoke.mjs`（`the keyboards over the preview, 注音 and 乱序17 among them`、360 px 下页面不超宽）查，这一条在浏览器上手工看样子。
+
+### ST-263 [P2] 主题制作网页：一次选几个键、选一组键上色
+- **前提**：同 ST-262 打开制作页，从 Material 新建；点预览上方的 **注音**，打开 **按键** 页（App 自带的注音布局分好了组：`initial`、`medial`、`final`、`tone`，见 ST-260）。
+- **操作**：
+  1. 点 ㄅ，再按住 Shift 点 ㄉ、ㄆ；范围选 **选中的 3 个键**，填充选纯色红。
+  2. 点 **加选**（变成按下的样子），再点 ㄉ；再点 ㄆ，再点 ㄅ（最后剩的那一个）；再点 **加选** 关掉，点 ㄇ。
+  3. 范围选 **一组键**，**哪一组** 选 **韵母**，填充选纯色蓝。
+- **预期**：
+  1. 选中的三个键在预览上有虚线框，下面写「选中的键：1、2、q（注音，3 个）」；「这些改动写成」`zhuyin/1, zhuyin/2, zhuyin/q`，三个键都变红，别的键不变。
+  2. 加选开着时点 ㄉ 把它去掉（剩两个），点 ㄆ 再去掉一个（只剩 ㄅ）；点最后剩的 ㄅ 它仍选中，「选中的键」仍写它，范围不回到全部键；关掉后点 ㄇ 只选中它一个。
+  3. 范围里有「一组键」，选了出现「哪一组」，列出 声母（21 个键）、介音（3 个键）、韵母（13 个键）、声调（4 个键）等，韵母键都有虚线框；写成 `zhuyin/*.final`，这些键都变蓝；导入 App 后注音键盘上也是这些键蓝。没分组的键盘（如 26 键只有地球键的 `alt-text`）范围里只按布局写了的组列。
+- **JVM**：`node --test web/theme-maker/test/form.test.mjs`（`the 按键 panel: its range, scene and state make the select=`：几个键一项一个、`<board>/*.<class>`，引擎读得了）、`maker.test.mjs`（`a board's keys by class are its drawn layout's, and <board>/*.<class> styles those keys`、`a key tapped is picked alone; with 加选 or Shift it is added or dropped, the last one staying picked`）、keyboard-scene 的 `SceneBuilderTest.keyClassesAreTheLayoutsOwn`；`panels-smoke.mjs` 在无头 Chromium 里 Shift 点、加选去掉；导入 App 后的样子要在设备上看。
+
+### ST-265 [P1] 主题里写在部位后面的状态：导入时提醒写 min-app="0.7.1"，照样导入
+- **前提**：B0-设置，**跟随系统深色模式** 关掉；`uat/fixtures/theme-state-after/theme.xml`（内置 Nord 改名 `uat-state-after`，符号面板选中的分类写成 `<style select="picker categories:selected" fill="#404040" color="#ffffff"/>`，没有 `<meta>`）打成包放进「下载」：`cd uat/fixtures/theme-state-after && zip -X /tmp/uat-state-after.theme theme.xml && adb push /tmp/uat-state-after.theme /sdcard/Download/`；再拷一份，把这一行的 `select` 改成 0.7.0 也认的 `picker:selected categories`，`name` 改成 `uat-state-before`，同样打成 `uat-state-before.theme` 放进「下载」。
+- **操作**：
+  1. **主题 → 新增主题** 导入 `uat-state-after.theme`，看确认框，点 **导入**，选用它；回测试页点 **符**，在左边点「箭头」。
+  2. 同样导入 `uat-state-before.theme`，看确认框。
+  3. 电脑浏览器打开主题制作页（同 ST-262），**文件 › 打开文件…** 先后打开这两个 `theme.xml`，各 **文件 › 保存 .theme**，解开看存下的 `theme.xml`。
+- **预期**：
+  1. 确认框里「注意：」下面有一行「· line 8: the theme uses what 0.7.1 added, which an older app refuses or draws wrong: write min-app="0.7.1"」，点 **导入** 照样导入；符号面板左边亮着的「箭头」是深灰 #404040 的底、白字（量截图相差不超过 8/255）。
+  2. 确认框里没有这一行（没有别的提醒时没有「注意：」）。
+  3. 第一个存下的 `theme.xml` 里有 `<meta min-app="0.7.1"/>`（或 `<meta>` 带 `min-app="0.7.1"`）；第二个没有 `min-app`。
+- **JVM**：keyboard-scene `ThemeMinAppTest.aStateAfterThePartNeedsTheNewest`、`ThemeMinAppTest.aStateAfterThePartIsFoundInAnyListedSelector`（部位后面带状态的写法要 0.7.1，`picker:selected categories` 不要）、`PanelLooksTest.thePickerATheme`（两种写法一样读）；`node --test web/theme-maker/test/maker.test.mjs`（`a state written after the part gets min-app 0.7.1 (0.7.0 refuses the whole theme for it); the 0.7.0 spelling nothing`）；确认框和面板上的颜色在设备上手工看。
+
+### ST-266 [P1] 主题：三个色标的渐变键盘底，色标画在写的位置
+- **前提**：B0-设置，**跟随系统深色模式** 关掉；`uat/fixtures/theme-three-stops/theme.xml`（内置 Nord 改名 `uat-three-stops`，`<style select="keyboard" fill="linear(90deg, #ff0000 0%, #00ff00 50%, #0000ff 100%)"/>`）打成包放进「下载」：`cd uat/fixtures/theme-three-stops && zip -X /tmp/uat-three-stops.theme theme.xml && adb push /tmp/uat-three-stops.theme /sdcard/Download/`。三键导航的模拟器一台，另在三星 One UI 7（Android 15）这样由系统给导航栏上色的手机上做一次。（`web/theme-maker/examples/gradient` 的「晚霞」只有 0% 和 100% 两个色标，修前修后画得一样，看不出这一条。）
+- **操作**：**主题 → 新增主题** 导入它，选用；回测试页点「普通文本」框，截图，看键缝里露出的键盘底和键盘下面的导航栏；电脑浏览器在主题制作页 **文件 › 打开文件…** 打开同一个 `theme.xml`，看预览。
+- **预期**：键盘底从左到右是红 → 绿 → 蓝：最左边红，正中间是纯绿（#00ff00，量截图键盘最下一行中间相差不超过 8/255），最右边蓝；不是只看得到红蓝两头、绿挤在一边或没有绿；和制作页的预览一样。导航栏那一条是正中间的绿（系统给导航栏上色的手机上也是绿，相差不超过 8/255），导航栏按钮跟着它的深浅变色。
+- **JVM**：app `WindowThemeTest.theKeysAreDrawnEndingOnTheColourUnderThem`（同一个渐变：画出来的键盘最下一行中间就是导航栏和边距用的 #00ff00）、keyboard-scene `GeometryGuardsTest.aGradientsStopsArePlacedAsTheThemeWritesThem`（渐变的色标换成 0..1、按 CSS 的次序夹住）；画出来的样子在设备上手工看。
+
+### ST-267 [P1] 鸿蒙：导入、使用和删除主题
+- **前提**：B0，鸿蒙。
+- **操作**：**设置 → 主题 → ＋ → 导入主题文件**，选一个图标不合要求的主题包（`theme-sounds-icons`，backspace.svg 换成 `bad/no-fill.svg`）；再选好的，点 **导入**；点它的卡片；回主页点输入框；回主题页长按它，点 **删除**，再点 **删除**。
+- **预期**：坏的说「导入错误」和原因，列表里没有它；好的先说名字再导入，列表里有它；键盘用它画（空格上有星）；删掉后列表里没有它，Pixel 标着「使用中」。
+
+### ST-281 [P1] 鸿蒙：恶意的主题文件一个个被拒，什么都没留下
+- **前提**：B0，鸿蒙。
+- **操作**：**设置 → 主题 → ＋ → 导入主题文件**，依次选四个做坏的 `.theme`：带 `../../evil.txt` 的、字体是乱码的（`hand.ttf`）、解开 300 MB 的（压缩炸弹）、里面没有 theme.xml 的；回主页点输入框。
+- **预期**：每个都说「导入错误」和原因，列表里一个导入的主题都没有；键盘照常出来（Pixel）。
+
+### ST-275 [P1] 鸿蒙：开源软件许可
+- **前提**：B0，鸿蒙。
+- **操作**：**设置 → 关于 → 开源软件许可**；点拆字数据那一行；返回；滚到底。
+- **预期**：列表里有表情、拆字、笔顺、手写模型、onnxruntime 和 Rust 库；点一行看到它的许可全文；返回回到列表原来的位置。
+
+### ST-336 [P1] 鸿蒙：关于页的隐私政策
+- **前提**：B0，鸿蒙。
+- **操作**：**设置 → 关于**，点 **隐私政策**；返回。
+- **预期**：关于页最上面一行链接是「隐私政策」（和 Android 关于页一样排第一）；点它离开本应用，系统打开隐私政策的网址（https://github.com/Sraw/youmo-ime/blob/main/PRIVACY.md，和应用市场里填的同一个）；返回回到关于页。打不开时提示网址，不闪退。
+
+
+### ST-337 [P1] 鸿蒙：功能键的上滑、下滑能改，不闪退
+- **前提**：B0，鸿蒙。
+- **操作**：**设置 → 按键字符和快捷键 → 功能键**，点 **空格**；展开 **下滑**，选 **命令：全选**，点 **确定**；再点空格，选 **空**，确定。
+- **预期**：点功能键打开它的对话框（标题写「空格」，只有上滑、下滑两张卡，没有长按字符），不闪退；确定后空格带框，「功能键」标签写「改过 1」，底下「已修改 · 撤销」；改回空后不再带框。功能键没有长按字符，库给的编辑状态是 null，页面当作没有（之前当成有，读 null 的 first 闪退）。
+
+### ST-338 [P1] 鸿蒙：性能档位等选项很长的行，选项放在标题下面
+- **前提**：B0，鸿蒙。
+- **操作**：**设置 → 通用输入**，看 **性能档位**；点它选 **中档**；再看 **候选词注音**、五笔的 **按键显示**。
+- **预期**：性能档位的标题和说明「档位越高越准，也越费电」一行一行横着排，选项（「自动：根据 CPU 性能推荐（本机：…）」等）在它们下面，不再把标题挤成一个字一行；选中档后写「中档：每次按键按整句通顺程度重排」。选项短的行（候选词注音「关闭」）照旧放在右边。
+
+### ST-310 [P1] 鸿蒙：通用输入里关掉联想下一个词、简拼，键盘跟着变
+- **前提**：鸿蒙，已导入文字包，拼音。
+- **操作**：点「多行」框，打 n i h a o，选「你好」；设置 → 通用输入 · 中文输入法 关掉 **联想下一个词**，回来再打一次；再打开它。打 z g；设置 → 通用输入 · 拼音 关掉 **简拼**，回来再打 z g；再打开简拼。
+- **预期**：开着时选了「你好」后栏上有联想词，关掉后没有；简拼开着时 z g 的候选前五个里有「中国」，关掉后没有。
+
+### ST-311 [P1] 鸿蒙：性能档位写着本机的档位，「按偏到键中间也纠」跟着简拼
+- **前提**：B0-双拼，鸿蒙。
+- **操作**：打开设置，找到 **通用输入** 的几节和 **性能档位**；看 **双拼** 一节的 **按偏到键中间也纠**；关掉 **简拼** 再看；再打开简拼。
+- **预期**：有「通用输入」的所有输入法、手写、中文输入法、拼音四节，联想下一个词、空格上屏联想词、表情候选、自带的日期时间、性能档位、候选词注音、纠正错拼和按偏的键、中英混输、拆字、简拼都在；性能档位写「自动：根据 CPU 性能推荐（本机：X）」，X 是本机定成的低、中或高（按本机处理器定）；简拼开着时「按偏到键中间也纠」是灰的、关着，说明写「先在 通用输入 → 拼音 里关掉简拼才能开…」；关掉简拼后能点。
+
+### ST-312 [P1] 鸿蒙：大小与样式页存下选的档位
+- **前提**：鸿蒙，新装。
+- **操作**：设置 → 外观 → **大小与样式**；**键盘高度** 选「很高」，**按键圆角** 选「大圆角」；退出再进来；两项改回「跟随主题」。
+- **预期**：新装时键盘高度、两侧边距、底部边距和按键样式四项都是「跟随主题」；再进来时键盘高度是「很高」、按键圆角是「大圆角」。
+
+### ST-313 [P1] 鸿蒙：学习备份页由键盘列出，自动备份能关
+- **前提**：B0，鸿蒙，新装。
+- **操作**：设置 → 词库，看 **自动备份**；点 **学习备份**；回主页点输入框，再进学习备份；关掉自动备份，再打开。
+- **预期**：自动备份默认开，说明写「每 7 个打字日存一份…」；开键盘前学习备份页写「键盘还没列过：打开一次键盘再回来」；开过键盘后写「键盘 <时间> 列的」和「还没有备份」，「退回恢复前」是灰的；自动备份关掉后再进设置还是关着。
+
+### ST-314 [P1] 鸿蒙：基础词库页
+- **前提**：B0，鸿蒙，新装。
+- **操作**：设置 → 词库 → **基础词库**；手动：点 **导入词库**，选一个搜狗 .scel 或 .txt 词库，确认「并入基础词库」；再点它，关闭、开启、删除。
+- **预期**：页上有「内置词库」（常用词和近几年的新词，随应用更新 · 只读）、「还没有并入过词库。」和「导入词库」（支持 .txt、.dict 和搜狗 .scel 文件）。手动部分：确认框写词库类型和词数；导入后列出「<名字>」「已开启 · N 个词」，下次打开键盘能打出里面的词；关闭后写「已关闭」，删除前问「删除词库「<名字>」？」。
+
+### ST-315 [P1] 鸿蒙：英文词库
+- **前提**：B0，鸿蒙。
+- **操作**：设置 → 词库 → **英文词库**；点 ＋ 加「youmo」，再加「you mo」；回主页点输入框；再进英文词库；点 youmo 的 **忘掉** 并确认；回主页点输入框，再进英文词库。
+- **预期**：开过键盘后列出「youmo」「不再自动改」和「恢复自动改」，标题下写「「you mo」只能是字母，中间可以有撇号或连字符」；忘掉后写「还没有词」。英文一节也有「英文词库」一行，进的是同一页。
+
+### ST-316 [P1] 鸿蒙：恢复码表顺序
+- **前提**：B0-五笔，鸿蒙。
+- **操作**：设置 → 五笔 一节点 **恢复码表顺序**，确定。手动：先在五笔里把一个码的第二个字选几次，让它排到第一，再恢复码表顺序，回到输入框重打那个码。
+- **预期**：行的说明写「忘掉调频学到的顺序，码表原有的字词回到码表的位置。固定、屏蔽不变」；点了先问「让这个码表的字词回到码表原有的顺序？调频学到的顺序会忘掉。」；确定后提示「下次打开键盘时恢复码表顺序」。手动部分：重打时那个字回到码表原来的位置。
+
+### ST-317 [P1] 鸿蒙：导入词库问并入哪个词库，重名时改为并入用户词库
+- **前提**：B0，鸿蒙。
+- **操作**：设置 → 词库 → **导入和导出词库** → **导入词库**，选一个 3 个词的 `uat-并入测试.txt`；选 **并入基础词库（推荐）**；进 **基础词库**；回去再导入同一个文件，点取消。
+- **预期**：导入时问「并入哪个词库？」，写读出的格式和词数，两项的说明照安卓；并入后基础词库页列出「uat-并入测试」「已开启 · 3 个词」；同名再导入时问「基础词库里已有名为「uat-并入测试」的词库。改为并入用户词库吗？」，按钮是「并入用户词库」。
+
+### ST-318 [P1] 鸿蒙：按键字符和快捷键改一个键的上滑，撤销
+- **前提**：B0，鸿蒙。
+- **操作**：设置 → 键盘一节点 **按键字符和快捷键**；全键盘页点 q，上滑选 **文字**，填「uat」，确定；回主页点输入框，在 q 上往上滑；再进这一页，点底下提示条的 **撤销**；回输入框再在 q 上往上滑。
+- **预期**：q 的键带框，右上角写「uat」，底下出现「已修改 · 撤销」；改后上滑打出「uat」，撤销后上滑打出长按首选「1」。
+
+### ST-319 [P1] 鸿蒙：按键字符和快捷键的翻转上下滑、多选、预设
+- **前提**：B0，鸿蒙。
+- **操作**：进 **按键字符和快捷键**，点 **翻转上下滑**；回输入框在 e 上往下滑；回到这一页点 **多选**，点 e，点 **设为空**、选 **两个都**；点 **完成**，点 **预设**，选「上滑长按首选，下滑快捷键」并确定。
+- **预期**：翻转后 e 下滑打出「3」；多选时写「已选 1 个」；设为空后 e 带框；预设后 e 不再带框、全键盘页没有「改过」，右上角的 **撤销** 可点。
+
+### ST-320 [P1] 鸿蒙：按键字符和快捷键改长按字符，全部恢复默认
+- **前提**：B0，鸿蒙。
+- **操作**：进 **按键字符和快捷键**，点 q；长按菜单的输入框填「★」点 **添加**，点 ★，点 **设为首选**，确定；回到输入框在键盘上 q 上滑；再进这一页点右上角 **全部恢复默认** 并确定。
+- **预期**：添加后长按菜单写「首选 ★ · 共 N 个」；确定后 q 的键带框（主题的强调色）、长按首选 ★ 画在键上（读屏念「改过 q」和 ★）；确定后回到输入框，键盘上 q 上滑打出「★」（键盘读 key_lists，角标同）；全部恢复默认问「将所有按键的长按字符和滑动列恢复为内置默认值？」，确定后 q 不再带 ★。
+
+### ST-321 [P1] 鸿蒙：按键字符和快捷键的滑动列
+- **前提**：B0，鸿蒙。
+- **操作**：进 **按键字符和快捷键**，点 **滑动列** 卡片，点 **数字键盘** 一行；填「§」点 **添加**，点 **加命令…** 选 **复制**，确定；回到输入框切数字键盘点右边那一列的「§」；再进滑动列点数字键盘一行，点 **恢复默认**。
+- **预期**：编辑页写「共 N 项」，加了以后多两项；确定后数字键盘一行带框，行里能看到前几项；恢复默认后不再带框。改滑动列不算撤销的一步（右上角撤销仍不可点，同安卓）。确定后回到输入框切数字键盘，右边那一列末尾有「§」和「复制」，点「§」打出「§」（键盘读 scroll_lists）。
+
+### ST-322 [P1] 鸿蒙：按键字符和快捷键的对话框折叠卡、变量预览、拖动排序
+- **前提**：B0，鸿蒙。
+- **操作**：进 **按键字符和快捷键**，点 q；点 **上滑** 卡片的标题，选 **文字**，填「$year年$yaer」，勾 **使用变量**；取消。点 **滑动列** 卡片，点 **数字键盘** 一行，按住第一项拖到第三项上松手；取消。
+- **预期**：对话框打开时只有 **长按菜单** 展开，**上滑**、**下滑** 收起，标题旁写这一项现在是什么（同安卓 FoldCard）；点上滑后长按菜单收起、上滑展开。勾使用变量后写「现在打出：<今年>年」，下面红字「不认识 $yaer，会被去掉；要打出 $ 就写 $$」（同安卓 TextVariableHelp）。拖动后第一项挪到第三项的位置，其余的顺序不变（同安卓长按拖动）。
+
+### ST-323 [P1] 鸿蒙：按键字符和快捷键的键由引擎画、按键位宽度排，笔画有自己的标签页
+- **前提**：B0-笔画，鸿蒙。
+- **操作**：进 **按键字符和快捷键**，看全键盘页；再点 **笔画** 标签卡。
+- **预期**：键是键盘主题画的键（和键盘上一样的底色、角标），每个键在键盘上的位置和宽度：第二行 a 比第一行 q 往右错开半个键左右，空格行的键不按格子平分（同安卓 KeyCaps、PageRowPlaces）。加了笔画输入法就有 **笔画** 标签卡（同安卓：乱序17 在双拼用乱序17 时有，自定义布局用着时各有一张），里面是笔画键盘的键。
+
+### ST-324 [P1] 鸿蒙：按键字符和快捷键说画不下的上下滑
+- **前提**：B0，鸿蒙，手机竖屏，键盘大小默认。
+- **操作**：进 **按键字符和快捷键**，点 j，展开 **下滑** 卡片选 **文字**，打「现在怎么样了」，**显示为** 也填「现在怎么样了」，停一下；点 **确定**，看页面键下面；点撤销。
+- **预期**：停一下后下滑卡片最下面一行灰字说键上实际画成什么（如「竖拿显示为图标，横拿显示为「现在…」」；竖拿横拿一样时一句「画不下，键上显示为…」；几种开着的输入法的键盘说法不同时前面带键盘名，同安卓 SwipeFates）；确定后页面键下面有「j 下滑：」同一句，回键盘看 j 上画的和说的一样；撤销后这句没了。看的是所有开着的输入法的键盘（安卓 SwipeFates.Page），大小同键盘（编码行嵌在键盘里时算上它，紧凑时同键盘一样小字）。只打长文字不填显示为时，键上先截成「现在…」再画，画得下，安卓鸿蒙都不说画不下（q 上滑「你好你好你好你好」同理）。
+
+### ST-332 [P1] 鸿蒙：编码行「输入框里（实验性）」
+- **前提**：B0，鸿蒙。
+- **操作**：设置 → 外观 → **大小与样式**，**编码行** 选 **输入框里（实验性）**，看弹出的说明，点 **确定**。
+- **预期**：先弹说明「拼音带着下划线直接出现在输入框里，选了字才换成字。…」（同安卓 code_row_in_field_note），取消则不改；确定后编码行写「输入框里（实验性）」，设置 `code_row_style` 为 InField；键盘侧见 KB-316。
+
+### ST-333 [P2] 鸿蒙：剪贴板「去除链接中的跟踪参数」
+- **前提**：B0，鸿蒙。
+- **操作**：设置 → **剪贴板**，看 **粘贴后回到键盘** 下面一行；点它的开关。
+- **预期**：一行「去除链接中的跟踪参数」，说明「复制的链接存入剪贴板历史前，按 ClearURLs 规则清理。不改动系统剪贴板。」，默认开；点了关掉，设置 `clipboard_clear_urls` 为 false；「记录剪贴板历史」关着时变灰（同安卓 enableUiOn）。
+
+### ST-334 [P2] 鸿蒙：五笔显示全部字根时，按键字符和快捷键说字根占了位置
+- **前提**：B0-五笔，鸿蒙；五笔的 **按键显示** 选 **全部字根**（`engine/Wubi/KeyLabels` = `Roots`）。
+- **操作**：进 **按键字符和快捷键**，点 j，展开 **下滑** 卡片选 **文字**，打「好」，停一下；点 **确定**，看页面键下面。
+- **预期**：下滑卡片最下面一行灰字、页面键下面「j 下滑：」都说「字根占了位置，键上不显示（滑动照常有效）」，不说「画不下」；拼音、英文的全键盘照常画，所以前面带五笔那块键盘的名字（同安卓 SwipeFates：字根只占全键盘的字母键，紧凑时不显示字根）。
+
+### ST-330 [P1] 鸿蒙：导入主题前先照键盘画一遍
+- **前提**：B0，鸿蒙，新装。
+- **操作**：设置 → 主题 → ＋ → 导入主题文件，选 `uat-sounds-icons` 夹具打成的 `.theme`（`uat/fixtures/theme-sounds-icons`，浅色和深色两版），确认框里点 **导入**。
+- **预期**：点 **导入** 后先转一会儿圈，主题出现在列表里；系统日志 `theme trial: 58 boards drawn` 说两版各画了 29 次键盘（四种键盘平常和按住、横竖屏、大写锁定、符号锁定、九键打字中、八种回车），之外还有长按列表和按键气泡；画不出来的主题（键盘会退回默认主题的那种）提示「这个主题画不出来」，不进列表。
+
+### ST-331 [P1] 鸿蒙：键盘连着两次在画主题时退出，就用默认主题，App 说一次
+- **前提**：B0，鸿蒙，新装；UAT 包（`UAT=1 harmony/tools/build-hap.sh`）。
+- **操作**：导入 `uat-sounds-icons` 主题并选用，回首页看键盘；强停应用，用 `aa start … --ps uat theme-ended --ps theme user:uat-sounds-icons` 留下键盘连着两次画它时退出的记号，再强停；打开 App，点输入框看键盘；再强停、打开 App；点输入框看键盘；进主题页再选它，回首页看键盘。
+- **预期**：选用后空格上有红星；留下记号后第一次打开键盘就是默认主题（没有红星），不会再画一次它；之后打开 App 弹一次「主题 uat-sounds-icons 上次显示时出错，已换回默认主题」，键盘仍是默认主题；主题页里它还在，再选它键盘又画出红星。
+
+### ST-325 [P1] 鸿蒙：网址和邮箱
+- **前提**：B0，鸿蒙。
+- **操作**：设置 → 通用输入一节 **网址和邮箱**；点 **邮箱后缀**，在底下的框里填「Company.COM」点 **添加**，再填「company.com」点 **添加**；返回；点 **记住打过的邮箱地址** 的开关。
+- **预期**：页面上 **邮箱后缀** 下写「@qq.com  @163.com …」，**网址后缀** 下写「.com  .cn …」，**记住的邮箱地址** 下写「还没有」（同安卓 AddressSettingsFragment）。邮箱后缀页列出各项（带 @），加了以后末尾多「@company.com」，再加同一个时框下红字「不是可用的后缀，或者已经有了」；返回后邮箱后缀一行末尾有「@company.com」。开关关掉后设置 `address_remember` 为 false。记住的地址点一个问删除、末尾「全部清空」问「删掉记住的全部 N 个地址？」；键盘侧学地址见 HM-KB 的用例。
+
+### ST-339 [P1] 鸿蒙：不是域名的后缀加不进去
+- **前提**：B0，鸿蒙。
+- **操作**：设置 → **网址和邮箱** → **邮箱后缀**，在底下的框里填「not a domain」点 **添加**；返回，点 **网址后缀**，填「a b」点 **添加**。
+- **预期**：两次都在框下红字「不是可用的后缀，或者已经有了」，列表不多出一行（不会出现「@null」「null」），框里的字还在（同安卓 AddressSettingsFragment 拒收不是域名的）。
+
+### ST-326 [P1] 鸿蒙：按键字符和快捷键的宠物卡、插入变量
+- **前提**：B0，鸿蒙（内置主题，没有宠物）。
+- **操作**：进 **按键字符和快捷键**，点 **宠物** 标签卡；再点 **全键盘**，点 q，点 **上滑** 卡片标题，选 **文字**，勾 **使用变量**，点 **插入变量**，选 `${year}`；取消。
+- **预期**：宠物卡写「轻点、双击、划一下宠物做什么…」和「当前主题没有宠物：换成带宠物的主题后才用得上」，三行 **轻点**、**双击**、**划一下** 都写「不做什么」、变淡点不了，**宠物位置恢复默认** 变淡（同安卓 PetActionsCard）。换成带宠物的主题后点一行出命令列表（不做什么 + 宠物能做的命令），选了以后那一行带框、标签卡写「改过 1」，全部恢复默认会清掉。插入变量列出 22 个变量（名字、说明、现在打出什么，同安卓 TextVariableHelp），选 `${year}` 后上滑的文字框末尾多「${year}」，下面写「现在打出：<今年>」。
+
+### ST-327 [P2] 鸿蒙：按键音音色、按键音音量、宠物可以站到键盘上面
+- **前提**：B0，鸿蒙。
+- **操作**：设置 → 声音与振动，看 **按键音音色**、**按键音音量**；设置 → 外观 → **大小与样式**，关掉 **宠物可以站到键盘上面**。
+- **预期**：按键音音色两项「跟随主题」「系统」，默认跟随主题；按键音音量 0–100，0 时写「系统默认」；按键音设成禁用时这两行变灰（同安卓 InputFeedbacks）。宠物开关默认开，关掉后设置 `pet_above` 为 false，键盘上的宠物待在候选栏右边。
+
+### ST-335 [P2] 鸿蒙：振动强度
+- **前提**：B0，鸿蒙。
+- **操作**：设置 → 声音与振动，看 **振动强度**；选 **强**，回到输入框打 a；再回设置看这一行，选回 **系统默认**。
+- **预期**：振动强度四项「系统默认」「轻」「中」「强」，默认系统默认；选强后这一行写「强」（四个值同安卓 35/45 ms、220/255），按键照常打字（模拟器没有马达，振不振要真机）；系统默认时按键是系统的清脆短振 `haptic.effect.sharp`（同安卓 KEYBOARD_TAP 的 click，机器没有这个效果才用 soft），长按是 `haptic.effect.hard`；按键时振动设成禁用时这一行变灰（同安卓 InputFeedbacks）。
+
+### ST-341 [P1] 鸿蒙：从键盘打开设置，底下的页不透出来
+- **前提**：B0，鸿蒙；App 停在首页（幽默输入法、导入文字包、设置、试一试），切到别的应用。
+- **操作**：在别的应用里点一个输入框，点键盘的 ⚙ 打开设置；马上上滑回到桌面再点 App 图标，看设置页；返回首页，再点 **设置**，看一次；深色模式下再做一遍。在设置里点 **网址和邮箱**、**按键字符和快捷键**、**主题**、**学习备份**，每页都看一眼，返回。
+- **预期**：每次看到的设置页只有设置自己的字和行（输入法、双拼键盘、英文键盘……），底下首页的「幽默输入法」「导入文字包」「设置」「试一试」不透出来、不叠在一起；每个页都有自己的底色（深色时是深色），翻页、半路切走再回来都一样。
+- **设备**：模拟器和真机上各手工照做（翻页半路切走的时机，脚本掐不准；键盘打开 App 的页，App 只认自己的 uid）。
+
+### ST-342 [P1] 鸿蒙：在网页上制作打开浏览器，打不开时给网址
+- **前提**：B0，鸿蒙；装着浏览器。
+- **操作**：**主题 → 新增主题 → 在网页上制作（做好后回到这里导入）**，看打开了什么，返回；**布局 → 新增布局 → 在网页上做布局**，同样看；**关于 → 隐私政策** 也点一次。
+- **预期**：三处都用浏览器打开对应的网页（主题制作页 https://sraw.github.io/youmo-ime/theme-maker/，布局制作页 …/theme-maker/layout/，隐私政策）。浏览器打不开时（没有浏览器，或系统不让拉起）不是没反应：弹出「打不开浏览器」，写着网址，点 **复制网址** 后提示「已复制」，剪贴板里是那个网址。
+- **设备**：手工照做（打不开的那一支要停用浏览器才看得到）。
+
+### ST-343 [P2] 主题制作页在太旧的浏览器里只说换浏览器
+- **前提**：一个运行不了主题制作页绘制引擎的浏览器（版本低于 Chrome/Edge 97、Firefox 113、Safari 16.4，或开着会禁用 WebAssembly 的模式，如 iPhone 的锁定模式）。
+- **操作**：用它打开主题制作页 https://sraw.github.io/youmo-ime/theme-maker/ 和布局制作页 …/theme-maker/layout/。
+- **预期**：两页都只有一行「这个浏览器运行不了绘制引擎（WebAssembly）：请换新版的 Chrome、Edge、Firefox 或 Safari 打开……」；不出现「这个页面没有带绘制引擎：./gradlew …」那句开发用的提示（那句只在没带引擎构建的页面上出现）。
+- **设备**：手工照做；两句话怎么选由 `tools/assemble.mjs` 的 `NO_ENGINE` 设的 `youmo-engine-left-out` 定。
+
+### ST-344 [P1] 鸿蒙：布局页的卡片、导入、用在…、信息、导出、删除
+- **前提**：B0，鸿蒙，没导入过布局；「下载」里有 `uat/fixtures/layouts/` 的 `uat-qwerty-1.0.layout`、`uat-qwerty-1.1.layout`、`uat-qwerty-bad.layout`，和 `web/theme-maker/examples/layouts/big-number.layout`（数字键盘）。
+- **操作**：设置 → **布局**，看三段卡片；点 **+ → 导入布局文件** 选 `uat-qwerty-bad.layout`；再导入 `uat-qwerty-1.0.layout`，看确认框，点 **导入**，在「现在就用在」里勾 **拼音**，**确定**；看「UAT 26 键」卡片下面一行；导入 `uat-qwerty-1.1.layout`，看确认框，点 **导入**，问「现在就用在」（还没用上的双拼、英文这些）时点 **先不用**；点「UAT 26 键」，点 **用在…**，去掉拼音，**确定**；长按它看 **信息**，再 **导出** 到「下载」；导入 `big-number.layout`，问用作数字键盘时点 **用**；点 App 自带的「数字键盘」卡片，点 **数字键盘用这个**；最后长按「UAT 26 键」选 **删除**，看确认框，**删除**。
+- **预期**：字母键盘段是 26 键、18 键、14 键、九键（App 自带的，长按没有菜单），数字键盘、符号面板段各有 App 自带的一张，下面写「用在：数字键盘」「用在：符号面板」。坏的那个弹出「这个布局导入不了」，列出问题，列表不变。1.0 的确认框标题「导入布局 UAT 26 键？」，有预览、作者、版本、能用在哪的键盘，键盘不支持的动作写「鸿蒙版还不支持这些键的动作：…」；导入后提示「已导入 UAT 26 键」，卡片下写「用在：拼音」，拼音打字用它。1.1 的确认框写「替换已有的『UAT 26 键』1.0 → 1.1」，导入后提示「已更新 UAT 26 键，拼音 照常用它」，「现在就用在」里只列还没用它的输入法（没有拼音），点先不用后卡片下仍写「用在：拼音」、拼音仍用它，列表里仍只有一张。用在…里去掉拼音后卡片下那一行没了，拼音回到原来的键盘。信息里有作者、版本、能用在哪；导出的文件名是 `UAT 26 键.layout`，内容和 1.1 一样。用作数字键盘后提示「数字键盘现在用「…」」、数字框里是它；点自带的数字键盘用这个后换回内置的。删除的确认框写「删除「UAT 26 键」吗？给它的键设的长按、上下滑留着，再导入同一个布局就回来。」（正在用时还写谁换回什么），删后卡片不见。改动在下次打开键盘时生效。
+- **设备**：手工照做（要往鸿蒙的「下载」里放文件、用系统的文件选择）；规则和每句话由 Rust `ffi-ohos` 的 `layout_page::tests`、`youmo-board` 的 `layout_page` 测试查。
+
+### ST-345 [P1] 鸿蒙、iOS：要更新版本的布局导入不了
+- **前提**：B0，鸿蒙或 iOS，没导入过布局；「下载」（iOS 是「文件」）里有 `uat/fixtures/layouts/uat-qwerty-newer.layout`（`uat-qwerty-1.0` 加 `min-app="99.0.0"`）。
+- **操作**：设置 → **布局** → **+ → 导入布局文件**，选 `uat-qwerty-newer.layout`。
+- **预期**：弹出「这个布局导入不了」，问题里写「需要幽默输入法 99.0.0 或更新（min-app）」；没有确认框，列表不变，没有留下布局文件。安卓的发布包同样拒收，开发包不查 `min-app`（同 ST-85）。
+- **设备**：手工照做（iOS 可用 App 的启动参数 `-importLayout <文件>` 跳过文件选择）；拒收由 Rust `youmo-scene` 的 `layout::user` 测试 `a_layout_newer_than_this_build_is_refused` 断言，已在手机上的这种布局不画、哪个键盘都用不上由 `ffi-ohos` 的 `a_layout_for_a_newer_app_is_read_with_its_problem_and_not_drawn` 断言；安卓的拒收由 ime-core `LayoutImportTest` 里 min-app 0.6.2 那条查。
+
+### ST-346 [P1] iOS 15：三处要输入文字的小框
+- **前提**：B0，iOS 15 的模拟器。
+- **操作**：打开 **快速输入** 的 **新建目录** 和 **改名**、**网址和邮箱** 后缀的 **添加**、**九键按键字母** 里一个键的字母；各输一点字点 **确定**，再打开一次点 **取消**；后缀里输一个已有的和一个不合格的。
+- **预期**：每处弹出带标题和输入框的小表单；**确定** 存下并关掉，**取消** 什么都不存；后缀已有或不合格时 **确定** 是灰的。（iOS 16 起是带输入框的提示框，由 UI 测试 nineField、suffixField、quickFolderName 查。）
+- **iOS**：手工照做（要 iOS 15 的模拟器）。
+
+### ST-347 [P2] iOS：名字带「/」的主题导出
+- **前提**：B0，iOS；导入一个名字是 `a/b` 的主题（如 uat-zip 那个 .theme 的拷贝，把名字改成 `a/b`）。
+- **操作**：长按这个主题，选 **导出**；再把导出的文件导入一次。
+- **预期**：弹出系统的分享面板，文件名是 `a_b.theme`；再导入这个文件照常能导入。
+- **iOS**：手工照做；文件名里的 `/`、`\`、`:` 换成 `_` 在 `ThemesView.swift`。
+
+### ST-348 [P1] 鸿蒙：邮箱后缀拖动排序后左滑删除，删掉的是滑的那一行
+- **前提**：B0，鸿蒙；邮箱后缀是默认的（第一个 @qq.com，第二个 @163.com）。
+- **操作**：设置 → **网址和邮箱** → **邮箱后缀**，在底下的框里依次添加 a1.com、a2.com、a3.com；长按「@a3.com」拖到最上面；把第二行往左滑，点 **删除**；再把新的第二行往左滑，点 **删除**；把最后一行往左滑，点 **删除**；返回。
+- **预期**：拖完第一行是「@a3.com」；第一次删掉的是「@qq.com」，第二次是「@163.com」，第三次是「@a2.com」，别的行都还在、顺序不变（最后一行是「@a1.com」）；返回后 **邮箱后缀** 一行以「@a3.com」开头，没有 @qq.com、@163.com、@a2.com。
+- **设备**：手工照做，或脚本按 id `addresses-item-<i>` 滑、`addresses-delete-<i>` 点。
+
+### ST-349 [P2] 鸿蒙：按键滑动选撤销、重做、语音输入时说明鸿蒙上用不了，滑了当点按
+- **前提**：B0，鸿蒙。
+- **操作**：设置 → **按键字符和快捷键** → 点 q → 上滑 → **命令**，看列表；选「撤销」，保存；回到「普通文本」框打 a，再在 q 上上滑；最后把 q 的上滑恢复默认。
+- **预期**：「撤销」「重做」「语音输入」下面有灰字「鸿蒙上用不了，滑了当点按」，别的命令没有；在 q 上上滑打出 q（框里是「aq」或候选按 q 继续），没有撤销任何东西。
+- **设备**：手工照做。
+
+### ST-290 [P1] iOS：按键页和工具栏按钮
+- **前提**：B0，iOS。
+- **操作**：设置 → **按键**；把 **长按延迟** 改成 **长**；点 **工具栏按钮**，打开 **快速输入**；回到试打字框，点栏左边的 ›；再回 **工具栏按钮** 点 **恢复默认**。
+- **预期**：按键页有 工具栏按钮、键面（按键时弹出显示字符、中文键盘字母大小写）、长按和滑动（长按延迟、上滑、下滑）、空格和语言键（滑动空格移动光标）；工具栏按钮页列出剪贴板、快速输入、分隔线（以下一直显示在栏的右边）、表情、隐藏键盘，能拖动排序；打开快速输入后栏上有 **快速输入**；恢复默认后它又关上。
+- **iOS**：`ios/tools/sim-test.sh` 的 testToolbarPage。
+
+### ST-291 [P1] iOS：声音与振动、剪贴板与表情、在键上划
+- **前提**：B0，iOS。
+- **操作**：设置 → **声音与振动**，**振动强度** 选 **强**，**按键时振动** 选 **禁用**；设置 → **剪贴板与表情**，**默认表情肤色** 选一个；设置 → **通用输入**，**在键上划** 选 **笔画筛选**，再选 **关**；**候选词注音** 选 **拼音**。
+- **预期**：振动禁用时振动强度变灰；剪贴板与表情页有 **剪贴板** 和 **默认表情肤色**；**笔画筛选灵敏度** 和 **首页至少几个单字** 只在选了笔画筛选时出现；各项回到这一页仍是选的那个。
+- **iOS**：`ios/tools/sim-test.sh` 的 testSoundAndSharedPages。
+
+### ST-292 [P1] iOS：键盘大小与按键样式
+- **前提**：B0，iOS。
+- **操作**：设置 → **外观** → **大小与样式**；键盘高度选 **很高**，两侧边距选 **窄**，底部边距选 **多**，按键圆角选 **大圆角**；编码行选 **输入框里（实验性）**，在问的框里点 **取消**；退出再进来；都改回 **跟随主题**。
+- **预期**：三个大小默认是 **跟随主题**，底部边距没有「贴底」；选输入框里先弹出说明，取消后仍是 **浮在键盘上方**；退出再进来还是选的档位。
+- **iOS**：`ios/tools/sim-test.sh` 的 testLookPage。
+
+### ST-340 [P1] iOS：按键音音色和音量，键盘动效、禁用动画、宠物可以站到键盘上面
+- **前提**：B0，iOS；选用测试主题 `fx-corner`（带按键音、宠物和按键动效，见 MN-62）。
+- **操作**：设置 → **声音与振动**：按键音设成 **禁用** 看下面两行；设成 **启用**，按键音音色选 **系统**，在框里按一个字母；音色改回 **跟随主题**，按键音音量调到 80，再按一个字母。设置 → **外观** → **大小与样式**，看最后一节；关掉 **宠物可以站到键盘上面**，回到框里看宠物；关掉 **键盘动效**，点 W；都改回。
+- **预期**：声音与振动页在按键音下面有 **按键音音色**（跟随主题 / 系统，默认跟随主题）和 **按键音音量**（0 是系统默认）两行，按键音禁用时两行变灰；音色选系统时放系统的键盘声，跟随主题时放主题的声音、照 80 的音量放。大小与样式页最后一节「动效和宠物」有 **键盘动效**（开）、**禁用动画**（关）、**宠物可以站到键盘上面**（开）；关掉站上面后宠物待在候选栏右边；键盘动效关掉后按键不缩不沉（同 MN-73）。写在 key_sound_source、button_sound_volume、keyboard_motion、disable_animation、pet_above，和安卓同一个键，键盘下一次弹出时照新的。
+- **iOS**：`ios/tools/sim-test.sh` 的 unit（SettingValuesTests.testEveryRowIsASettingOfIos：五行都是共用设置表里 iOS 的设置）；页面和声音手工看。
+
+### ST-293 [P1] iOS：邮箱、网址和只能打英文的框也是幽默输入法
+- **前提**：B0，iOS。
+- **操作**：在邮箱框、网址框、ASCII 框里各点一下，按空格。
+- **预期**：三个框里出来的都是幽默输入法的键盘（不被系统换成别的键盘），空格打进框里。
+- **iOS**：`ios/tools/sim-test.sh` 的 testAsciiFields。
+
+### ST-294 [P1] iOS：主题带的布局加进布局列表
+- **前提**：B0，iOS；一个 layouts/ 里有布局的主题文件。
+- **操作**：设置 → **外观** → **导入主题文件**，选它，点 **导入**；再导入一次；打开设置 → **布局**。
+- **预期**：导入前的说明里写着这个主题带 1 个布局；布局列表里有它，只有一份（第二次导入替换了第一次的）；没有自动用上。
+- **iOS**：`ios/tools/sim-test.sh` 的 unit（ThemesTests.testAThemesBoardsBecomeTheUsersLayouts）。
+
+### ST-295 [P1] iOS：按键字符和快捷键（长按字符、上滑下滑、预设、多选、滑动列、撤销）
+- **前提**：B0，iOS。
+- **操作**：设置 → **按键** → **按键字符和快捷键**；点全键盘的 q，下滑选 **文字** 填「莫猴」，长按菜单里添加 ä，点 **确定**；返回再进来，点右上的 ↶；点 **多选**，选 a、s，**设为空** → **两个都**，**完成**；**预设** → **上滑长按首选，下滑快捷键** → **确定**；点 **滑动列** 标签，点 **九键**，选中第一项点 **删除**，**确定**。
+- **预期**：页面有全键盘、九键、14 键、18 键、注音九键、注音全键盘、数字键盘、功能键和滑动列几个标签；q 改完后带框，读作「下滑 莫猴」，底下出「已修改 · 撤销」；离开再回来 ↶ 仍可点，撤销后 q 不再带框；a、s 设为空后带框、没有下滑；预设后所有键回到预设，不再带框；九键一行写着「已修改」。设置写在 key_swipes、key_lists、scroll_lists 里（键盘读长按字符和滑动列归 IOS-KB）。
+- **iOS**：`ios/tools/sim-test.sh` 的 testSwipeKeysPage。
+
+### ST-296 [P1] iOS：网址和邮箱（后缀列表、记住的邮箱地址），成对输入和算式替换两个开关
+- **前提**：B0，iOS；键盘在邮箱框里记住过 zhang@qq.com。
+- **操作**：设置 → **通用输入**；看「所有输入法」一节；点 **网址和邮箱**；点 zhang@qq.com → **删除**；关掉再打开 **记住打过的邮箱地址**；点 **邮箱后缀**，点 ＋ 填「@Company.com」→ **确定**；把 @qq.com 向左滑动删掉，点底下的 **撤销**，再删一次；返回；再进 **邮箱后缀**，右上 ⋯ → **重置** → **确定**。
+- **预期**：「所有输入法」里有「括号和引号成对输入，光标停在中间」「点算式结果时替换整个算式」两个开关和 **网址和邮箱**（说明「网址框、邮箱框里候选栏给的建议」）；页面顶上是排序说明，邮箱后缀一行列出 @qq.com @163.com …，网址后缀一行列出 .com .cn …；删掉后「记住的邮箱地址」下写「还没有」，有地址时末尾是 **全部清空**（问「删掉记住的全部 N 个地址？」）；开关离开再回来仍是关的；填的后缀变成 company.com 排在最后，已有的或不是域名的「确定」点不了；删掉后底下出「已移除 @qq.com」和 **撤销**，撤销后 @qq.com 回到原来的第一位、条消失（同安卓的提示条）；返回后邮箱后缀一行没有 @qq.com、有 @company.com；重置后回到默认 7 个。设置写在 address_email_suffixes（一行一个）、address_remember，记住的地址在 App Group 的 `addresses` 里，键盘下一个邮箱框就按新列表给。
+- **iOS**：`ios/tools/sim-test.sh` 的 testAddressPage。

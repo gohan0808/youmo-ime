@@ -12,6 +12,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.engineMissing
 import org.fcitx.fcitx5.android.daemon.HostConnection
 import org.fcitx.fcitx5.android.engine.learn.backup.BackupHead
 import org.fcitx.fcitx5.android.engine.learn.backup.LearnBackup
@@ -59,14 +60,20 @@ internal class LearningRestore(
     /** The engine's reason is logged only (an exception's text); an unreadable file is told apart in [from]. */
     private suspend fun failed(ctx: Context, op: BackupOp, result: BackupResult?) {
         Timber.w("learning %s failed: %s", op.javaClass.simpleName, result?.error)
-        ctx.toast(if (result == null) R.string.learning_not_now else fcitx().runOnReady { failedMessage(op) })
+        ctx.toast(if (result == null) engineMissing(ctx) ?: R.string.learning_not_now else fcitx().runOnReady { failedMessage(op) })
     }
 
     fun run(op: BackupOp, done: (BackupResult) -> Unit = {}) {
         val ctx = ctx
         fragment.lifecycleScope.withLoadingDialog(ctx) {
-            val result = backups(op)
-            if (result?.ok != true) failed(ctx, op, result) else done(result)
+            // the page says it, not the engine's own notice too
+            val result = fcitx().runOnReady { keeping { learning(op) } }.first as? BackupResult
+            when {
+                result?.ok != true -> failed(ctx, op, result)
+                // the engine's own answer, which its next try goes by: 退回恢复前 goes back to before the first try still
+                result.pending -> ctx.toast(R.string.learning_not_all_saved)
+                else -> done(result)
+            }
             ran()
         }
     }
@@ -105,7 +112,7 @@ internal class LearningRestore(
                 }
                 val peeked = backups(BackupOp.Peek(bytes))
                 when {
-                    peeked == null -> ctx.toast(R.string.learning_not_now)
+                    peeked == null -> ctx.toast(engineMissing(ctx) ?: R.string.learning_not_now)
                     // the engine's reason logged: what the user can do is the same
                     !peeked.ok -> {
                         Timber.w("learning restore: %s", peeked.error)

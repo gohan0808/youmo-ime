@@ -15,8 +15,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.InputMethodNames
+import org.fcitx.fcitx5.android.core.engineMissing
 import org.fcitx.fcitx5.android.daemon.HostConnection
 import org.fcitx.fcitx5.android.daemon.launchOnReady
+import org.fcitx.fcitx5.android.data.Restores
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.engine.InputMethodCatalog
 import org.fcitx.fcitx5.android.engine.learn.control.LearningOp
@@ -29,6 +31,7 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyboardPicker
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardStyles
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fcitx.fcitx5.android.input.learning.clearAndTell
+import org.fcitx.fcitx5.android.input.learning.clearedAny
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.utils.AppUtil
 
@@ -150,7 +153,10 @@ class PanelActions(
             .setPositiveButton(R.string.learning_clear) { _, _ ->
                 scope.launch {
                     // a restart first while learning is not saving
-                    service.say(fcitx.runOnReady { clearAndTell(LearningOp.ClearRecent(span)) })
+                    val notNow = engineMissing(context) ?: R.string.learning_not_now
+                    val said = fcitx.runOnReady { clearAndTell(LearningOp.ClearRecent(span), notNow) }
+                    service.say(said)
+                    if (clearedAny(said)) Restores.dropUndo(context)
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -161,9 +167,17 @@ class PanelActions(
     companion object {
         const val TRAD_SIMP = "chttrans"
 
+        /** The engine's status action a bar button flips, by fcitx's name. */
+        fun action(button: ToolbarButton): String? = when (button) {
+            ToolbarButton.TradSimp -> TRAD_SIMP
+            ToolbarButton.FullWidth -> "fullwidth"
+            ToolbarButton.Punctuation -> "punctuation"
+            else -> null
+        }
+
         /** One with no slot on the bar is there already */
         val OWN = setOf(
-            ToolbarButton.TradSimp, ToolbarButton.Floating, ToolbarButton.OneHanded, ToolbarButton.Habits, ToolbarButton.ClearRecent,
+            ToolbarButton.TradSimp, ToolbarButton.FullWidth, ToolbarButton.Punctuation, ToolbarButton.Floating, ToolbarButton.OneHanded, ToolbarButton.Habits, ToolbarButton.ClearRecent,
             ToolbarButton.Theme, ToolbarButton.InputMethodSettings, ToolbarButton.Keyboard,
         )
     }

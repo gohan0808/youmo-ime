@@ -15,11 +15,12 @@ import org.fcitx.fcitx5.android.engine.runtime.UserWord
  * two characters or more; the text keeps its length. Made on the engine's thread, read on any.
  */
 class VoiceHomophones internal constructor(
-    private val words: List<Word>,
-    // every word of the user's: never replaced, nor what is inside one
-    private val own: Set<String>,
+    val words: List<Word>,
+    /** Every word of the user's: never replaced, nor what is inside one. */
+    val own: Set<String>,
     private val chars: (Char) -> IntArray?,
-    private val added: Int = 0,
+    /** How many of [words], first, the user added. */
+    val added: Int = 0,
 ) {
     /** [bonus]: what the word model's log10 odds against it are outweighed by; [ALWAYS] goes in unasked. */
     class Word(val text: String, val readings: List<IntArray>, val bonus: Float = ADDED_BONUS)
@@ -292,6 +293,16 @@ class VoiceHomophones internal constructor(
 
         // by Char, as the characters' readings are looked up: a word with one beyond the BMP has none and is no candidate
         internal fun isHan(c: Char): Boolean = Character.isIdeographic(c.code)
+
+        /**
+         * As an engine across a binding built it: [words] in their order, the first [added] of them added by hand; [own]
+         * every word of the user's; [chars] a character's readings as [reading] packs them, null for none (a copy, not the
+         * engine's mapped table, so the value outlives the engine).
+         */
+        fun of(words: List<Word>, own: Set<String>, chars: (Char) -> IntArray?, added: Int): VoiceHomophones {
+            require(added in 0..words.size) { "added $added of ${words.size} words" }
+            return VoiceHomophones(words, own, chars, added)
+        }
 
         /** [words] in Engines.userWords' order; [readingsOf] null: takes no part. */
         fun of(

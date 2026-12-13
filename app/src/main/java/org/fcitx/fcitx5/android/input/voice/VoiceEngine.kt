@@ -42,6 +42,7 @@ import org.fcitx.fcitx5.android.data.pack.PackStore
 import org.fcitx.fcitx5.android.funasr.FunAsr
 import org.fcitx.fcitx5.android.pack.PackKind
 import org.fcitx.fcitx5.android.pack.PackStatus
+import org.fcitx.fcitx5.android.pack.manifest
 import org.fcitx.fcitx5.android.utils.appContext
 import timber.log.Timber
 import java.io.File
@@ -438,17 +439,23 @@ internal fun trimLetsGo(level: Int): Boolean =
         level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
 
 /**
- * The pack's [dir] and [status] of one moment: PackShelf replaces a pack's whole state at an import or a verify, a
- * status kept only with its directory, so the same status read on both sides of [dir] is that directory's.
+ * The pack's [dir] and [status] of one moment: an equal status (not the same object: the Rust shelf makes one each read)
+ * on both sides of a directory read twice, which a new import never reuses. Unsettled past [tries]: no pack, not a hang.
  */
-internal fun <D> onePack(status: () -> PackStatus, dir: () -> D): Pair<D, PackStatus> {
-    while (true) {
+internal fun <D : Any> onePack(status: () -> PackStatus, tries: Int = ONE_PACK_TRIES, dir: () -> D?): Pair<D?, PackStatus> {
+    repeat(tries) {
         val before = status()
         val read = dir()
-        // Missing is one object, the same after an import and a removal between the reads: the directory read again
-        if (status() === before && (before !== PackStatus.Missing || dir() == read)) return read to before
+        val after = status()
+        val manifest = before.manifest
+        val same = after::class == before::class && (manifest == null || after.manifest?.sameAs(manifest) == true)
+        if (same && dir() == read) return read to before
     }
+    Timber.w("the voice pack's status unsettled after %d reads: taken as missing", tries)
+    return null to PackStatus.Missing
 }
+
+internal const val ONE_PACK_TRIES = 8
 
 internal fun modelsOutdated(users: Int, loadedDir: File?, loaded: Boolean, dir: File?): Boolean =
     users == 0 && loaded && loadedDir != dir

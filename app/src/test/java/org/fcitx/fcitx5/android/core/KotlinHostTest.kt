@@ -16,7 +16,6 @@ import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.Uat
 import org.fcitx.fcitx5.android.assertRows as assertNamedRows
-import org.fcitx.fcitx5.android.data.UserDataManager
 import org.fcitx.fcitx5.android.until
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.PinyinKeyboard
@@ -530,10 +529,7 @@ class KotlinHostTest {
         suspend fun setPageSize(size: String) = fcitx.setImOptions(InputMethodCatalog.PINYIN, fcitx.imOptions(InputMethodCatalog.PINYIN)!! + ("PageSize" to size))
         fun restore(vararg entries: Pair<String, String>) {
             fcitx.stop()
-            val other = File(home.parentFile, "kotlin-host-restore").apply { deleteRecursively() }
-            val dirs = dirsUnder(other, external = home, config = File(home, "config"))
-            UserDataManager.import(backupZip(*entries), dirs).getOrThrow()
-            other.deleteRecursively()
+            restoredOver(home, backupZip(*entries))
             start()
         }
         // set after the backup and not yet on disk: stop() writes it, the restore replaces it
@@ -573,10 +569,7 @@ class KotlinHostTest {
 
         """.trimIndent()
         fcitx.stop()
-        val other = File(home.parentFile, "kotlin-host-restore").apply { deleteRecursively() }
-        val dirs = dirsUnder(other, external = home, config = File(home, "config"))
-        UserDataManager.import(backupZip("external/config/profile" to zeroFourProfile), dirs).getOrThrow()
-        other.deleteRecursively()
+        restoredOver(home, backupZip("external/config/profile" to zeroFourProfile))
         start()
         idle()
         assertEquals(listOf(InputMethodCatalog.PINYIN, InputMethodCatalog.ENGLISH), fcitx.enabledIme().map { it.uniqueName })
@@ -629,7 +622,7 @@ class KotlinHostTest {
     fun aStopWhoseCloseThrowsStillLetsTheHostStartAgain() {
         fcitx.stop()
         val closing = object : KotlinHost.EngineSide by ScriptedEngine(home) {
-            override fun close() = error("close failed")
+            override fun close(waits: Boolean) = error("close failed")
         }
         fcitx = KotlinHost(appContext, closing)
         repeat(2) {
@@ -638,6 +631,22 @@ class KotlinHostTest {
             assertThrows(ExecutionException::class.java) { fcitx.stop() }
             assertEquals(HostLifecycle.State.STOPPED, fcitx.lifecycle.currentState)
         }
+        start() // tearDown stops this one
+    }
+
+    // the main thread waits for the stop: the engine's close there waits for no writes (an ANR), elsewhere it does
+    @Test
+    fun aStopOnTheMainThreadDoesNotWaitForTheEnginesWrites() {
+        fcitx.stop()
+        val waited = ArrayList<Boolean>()
+        val closing = { s: ScriptedEngine -> object : KotlinHost.EngineSide by s { override fun close(waits: Boolean) { waited += waits } } }
+        start(closing)
+        assertTrue(Looper.getMainLooper().isCurrentThread)
+        fcitx.stop()
+        start(closing)
+        val off = Thread { fcitx.stop() }.apply { start() }
+        off.join(WAIT_MILLIS)
+        assertEquals(listOf(false, true), waited)
         start() // tearDown stops this one
     }
 

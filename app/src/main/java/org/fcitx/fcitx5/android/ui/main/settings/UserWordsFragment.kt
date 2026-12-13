@@ -20,13 +20,17 @@ import androidx.preference.SwitchPreferenceCompat
 import java.util.Locale
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.engineMissing
+import org.fcitx.fcitx5.android.daemon.engineOrNull
 import org.fcitx.fcitx5.android.daemon.launchOnReady
+import org.fcitx.fcitx5.android.data.Restores
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.engine.learn.control.BackupOp
 import org.fcitx.fcitx5.android.engine.learn.control.LearningOp
 import org.fcitx.fcitx5.android.engine.learn.control.LearningResult
 import org.fcitx.fcitx5.android.engine.runtime.UserWord
 import org.fcitx.fcitx5.android.input.learning.clearAndTell
+import org.fcitx.fcitx5.android.input.learning.clearedAny
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
@@ -143,6 +147,7 @@ class UserWordsFragment : PaddingPreferenceFragment() {
             if (kind == UserWord.Kind.BLOCKED) addListed(LearningOp.Listed.NO_PREDICT)
         }
         addListed(LearningOp.Listed.PINS)
+        addListed(LearningOp.Listed.DEMOTED)
         // the page the English settings open
         words.addPreference(R.string.english_words, key = ENGLISH_KEY) {
             navigateWithAnim(SettingsRoute.UserWordList(UserWord.Kind.LEARNED.name, english = true))
@@ -174,19 +179,28 @@ class UserWordsFragment : PaddingPreferenceFragment() {
 
     private fun refreshCounts() {
         lifecycleScope.launch {
-            val counts = viewModel.fcitx.runOnReady { userWordCounts() }
+            val counts = viewModel.fcitx.engineOrNull("user word counts") { userWordCounts() }
+            if (counts == null) return@launch saidWhyNot()
             lists.forEach { (kind, pref) -> pref.summary = count(counts[kind] ?: 0) }
-            val overview = viewModel.fcitx.runOnReady { learning(LearningOp.Overview) } as? LearningResult.Overview ?: return@launch
+            val overview = viewModel.fcitx.runOnReady { learning(LearningOp.Overview) } as? LearningResult.Overview ?: return@launch saidWhyNot()
             notSaving.isVisible = !overview.saving
             listed[LearningOp.Listed.PINS]?.summary = count(overview.pinned)
             listed[LearningOp.Listed.NO_PREDICT]?.summary = count(overview.noPredict)
+            listed[LearningOp.Listed.DEMOTED]?.summary = count(overview.demoted)
         }
+    }
+
+    // no engine (or no text pack): each row says why, not an empty count
+    private fun saidWhyNot() {
+        val why = context?.let(::engineMissing)?.let(::getString) ?: return
+        (lists.values + listed.values).forEach { it.summary = why }
     }
 
     /** Says what goes and stays, and that unticked 「全部清空」 brings blocked words back: counted first, never a not-yet 0. */
     private fun confirmClear() {
         lifecycleScope.launch {
-            val counts = viewModel.fcitx.runOnReady { userWordCounts() }
+            val counts = viewModel.fcitx.engineOrNull("user word counts") { userWordCounts() }
+                ?: return@launch requireContext().let { ctx -> ctx.toast(engineMissing(ctx) ?: R.string.learning_clear_failed) }
             // the tables' blocks under a code go too: they come back as the blocked words do
             val tableBlocks = viewModel.fcitx.runOnReady { learning(LearningOp.ListItems(LearningOp.Listed.TABLE_BLOCKS)) }
             showClearDialog(blockedThatReturn(counts, tableBlocks))
@@ -219,7 +233,10 @@ class UserWordsFragment : PaddingPreferenceFragment() {
         lifecycleScope.withLoadingDialog(ctx) {
             // works locked too (the record in memory then): only the disk can fail
             // not on disk (locked since boot) is not now, as ⋯'s 清掉最近 says it (PanelActions)
-            ctx.toast(viewModel.fcitx.runOnReady { clearAndTell(LearningOp.ClearLearned(all)) })
+            val notNow = engineMissing(ctx) ?: R.string.learning_not_now
+            val said = viewModel.fcitx.runOnReady { clearAndTell(LearningOp.ClearLearned(all), notNow) }
+            ctx.toast(said)
+            if (clearedAny(said)) Restores.dropUndo(ctx.applicationContext)
             refreshCounts()
         }
     }
@@ -254,7 +271,7 @@ class UserWordsFragment : PaddingPreferenceFragment() {
                 row(R.string.learning_use_habits, HABITS_KEY, R.string.learning_use_habits_summary),
                 row(R.string.learning_auto_backup, AUTO_BACKUP_KEY, R.string.learning_auto_backup_summary),
             ) + UserWord.Kind.entries.map { row(title(it), listKey(it)) } +
-                listOf(LearningOp.Listed.NO_PREDICT, LearningOp.Listed.PINS).map { row(LearnedItemsFragment.title(it), listedKey(it)) } +
+                listOf(LearningOp.Listed.NO_PREDICT, LearningOp.Listed.PINS, LearningOp.Listed.DEMOTED).map { row(LearnedItemsFragment.title(it), listedKey(it)) } +
                 listOf(
                     row(R.string.english_words, ENGLISH_KEY),
                     row(R.string.learning_clear_learned, CLEAR_KEY, R.string.learning_clear_learned_summary),

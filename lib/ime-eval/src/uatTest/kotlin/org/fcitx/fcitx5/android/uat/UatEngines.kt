@@ -17,6 +17,7 @@ import org.fcitx.fcitx5.android.engine.platform.jvm.JvmClock
 import org.fcitx.fcitx5.android.engine.platform.jvm.JvmFile
 import org.fcitx.fcitx5.android.engine.platform.jvm.JvmFiles
 import org.fcitx.fcitx5.android.engine.runtime.BackgroundWork
+import org.fcitx.fcitx5.android.engine.runtime.EngineDoors
 import org.fcitx.fcitx5.android.engine.runtime.EngineSettings
 import org.fcitx.fcitx5.android.engine.runtime.Engines
 import org.fcitx.fcitx5.android.engine.runtime.ModelLevel
@@ -34,17 +35,22 @@ import java.util.concurrent.Executor
 
 /** One [Engines] over the app's own data (`uat.assets`), shared by every case: read once, each case starting from [fresh] as from `pm clear`. */
 object UatEngines {
-    /** Learning's clock: the system's, moved on by [days]; back to now on [fresh]. */
+    /**
+     * Learning's clock: the system's at [fresh], moved on only by a replay's user away ([away]) and by [days], so a
+     * case's script replays at the same times ([EngineScript]); back to now on [fresh].
+     */
     object Clock : EngineClock {
         @Volatile private var shift = 0L
+        @Volatile private var start = System.currentTimeMillis()
+        @Volatile private var upStart = JvmClock.uptimeMillis()
 
-        override fun now() = System.currentTimeMillis() + shift
+        override fun now() = start + ahead + shift
         override fun offset(at: Long) = JvmClock.offset(at)
 
         // moved on by a replay's user away ([away]), so engine timing (a table's space after a commit) sees time pass
         @Volatile private var ahead = 0L
 
-        override fun uptimeMillis() = JvmClock.uptimeMillis() + ahead
+        override fun uptimeMillis() = upStart + ahead
 
         fun away(millis: Long) {
             ahead += millis
@@ -57,6 +63,8 @@ object UatEngines {
         fun reset() {
             shift = 0L
             ahead = 0L
+            start = System.currentTimeMillis()
+            upStart = JvmClock.uptimeMillis()
         }
     }
 
@@ -97,8 +105,21 @@ object UatEngines {
     /** Where the tables keep their index of [dictionary]'s words; null for none. */
     var indexes: File? = null
 
+    /** No merged dictionary. */
+    val NO_DICTIONARY: () -> DictionaryFile? = { null }
+
     /** The merged dictionary (the app's merged.ymd), null for none: read at [Engines.reload]. */
-    var dictionary: (() -> DictionaryFile?) = { null }
+    var dictionary: (() -> DictionaryFile?) = NO_DICTIONARY
+
+    /** [dictionary]'s file, for the Rust replay's script; null where it is none or not read from one. */
+    var dictionaryFile: File? = null
+        private set
+
+    /** The merged dictionary read from [file] at each [Engines.reload]. */
+    fun merged(file: File) {
+        dictionary = { DictionaryFile.open(JvmFile(file)) }
+        dictionaryFile = file
+    }
 
     // each data file mapped once, as the app maps it once: a new Engines reads the same buffers
     private val mapped = HashMap<String, ByteBuffer>()
@@ -114,36 +135,66 @@ object UatEngines {
         Runtime.getRuntime().addShutdownHook(Thread { dir.deleteRecursively() })
     }
 
-    private fun make() = Engines(
+    /** `-Puat.engine=rust`: the cases on the Rust engine's binding (RustUatEngines), every assertion as on Kotlin's. */
+    val rust: Boolean = System.getProperty("uat.engine") == "rust"
+
+    /** What the Rust engine is made of here, as [makeKotlin] makes Kotlin's. */
+    class Made(
+        val roots: List<File>,
+        val userDir: File,
+        val installFile: File,
+        val onError: (IOException) -> Unit,
+        val additions: () -> Engines.Additions,
+        val dictionaryFile: () -> File?,
+        val indexes: () -> File?,
+        val clock: EngineClock,
+    )
+
+    private val rustMaker: ((Made) -> EngineDoors)? by lazy {
+        if (!rust) return@lazy null
+        @Suppress("UNCHECKED_CAST")
+        Class.forName("org.fcitx.fcitx5.android.uat.RustUatEngines").getDeclaredConstructor().newInstance() as (Made) -> EngineDoors
+    }
+
+    private fun make(): EngineDoors = rustMaker?.invoke(
+        Made(roots, userDir, installFile, { synchronized(errors) { errors += it } }, ::additions, { dictionaryFile }, { indexes }, Clock),
+    ) ?: makeKotlin()
+
+    private fun additions() = Engines.Additions(
+        phrases = phrases,
+        dictionaries = "",
+        savePhrases = { phrases = CustomPhrases.format(it.all) },
+        dictionary = { dictionary() },
+        indexes = indexes?.let(::JvmFiles),
+        commonWords = commonWords,
+        saveCommonWords = { commonWords = it.format() },
+        rareChars = rareChars,
+    )
+
+    private fun closed() {
+        engines.close()
+        // the Rust engine's handle let go once its writes are done, as the app lets it go
+        if (rust) check(engines.awaitWrites(SETTLE_NANOS / 1_000_000)) { "the Rust engine still writes after 30 s" }
+    }
+
+    private fun makeKotlin() = Engines(
         blobs = ::mappedOnce,
         userDir = JvmFiles(userDir),
         installFile = JvmFile(installFile),
         onError = { synchronized(errors) { errors += it } },
-        additions = {
-            Engines.Additions(
-                phrases = phrases,
-                dictionaries = "",
-                savePhrases = { phrases = CustomPhrases.format(it.all) },
-                dictionary = { dictionary() },
-                indexes = indexes?.let(::JvmFiles),
-                commonWords = commonWords,
-                saveCommonWords = { commonWords = it.format() },
-                rareChars = rareChars,
-            )
-        },
+        additions = ::additions,
         // on the caller's thread: what a case sees does not depend on a warm-up's timing
         warmUps = Executor(Runnable::run),
         clock = Clock,
     )
 
-    var engines: Engines = make().also { it.settings = BASELINE }
-        private set
+    private var engines: EngineDoors = make().also { it.settings = BASELINE }
 
     /** The engines as `pm clear` leaves them, the mapped data kept; fails if the case before left an error of the user's files. */
-    fun fresh(): Engines {
+    fun fresh(): ScriptedEngines {
         // the case before's background work (compaction, backup, a table's coding) done first, or it lands in the next
         settle()
-        engines.close()
+        closed()
         settle()
         userDir.listFiles()?.forEach { it.deleteRecursively() }
         installFile.delete()
@@ -151,13 +202,20 @@ object UatEngines {
         phrases = ""
         commonWords = ""
         rareChars = ""
-        dictionary = { null }
+        dictionary = NO_DICTIONARY
+        dictionaryFile = null
         indexes = null
         val left = synchronized(errors) { errors.toList().also { errors.clear() } }
         check(left.isEmpty()) { "user files: ${left.joinToString { it.toString() }}" }
+        // a set install id, as the script's `@userdir` sets it, so backups name the same install in a replay
+        installFile.parentFile.mkdirs()
+        installFile.writeText(INSTALL_ID.toString())
+        EngineScript.fresh(BASELINE, INSTALL_ID)
         engines = make().also { it.settings = BASELINE }
-        return engines
+        return ScriptedEngines(engines)
     }
+
+    private const val INSTALL_ID = 4242L
 
     /**
      * B0's settings, read from the host's fresh options so the replays cannot drift from the device's, at the high
@@ -167,21 +225,22 @@ object UatEngines {
     val BASELINE: EngineSettings
         get() = EngineOptions().toSettings(ModelLevel.HIGH).copy(shuangpin = EngineSettings.ZIRANMA)
 
-    fun restart(): Engines {
+    fun restart(): ScriptedEngines {
         val settings = engines.settings
         settle()
-        engines.close()
+        closed()
         settle()
+        EngineScript.reopen()
         engines = make().also { it.settings = settings }
-        return engines
+        return ScriptedEngines(engines)
     }
 
     /** A glide across [keys]' centres on [layout] as the engine read it (what the GLIDE key carries): both replays' one rule, as [ink]. */
-    fun glide(engines: Engines, im: String, keys: String, layout: GlideLayout, shift: Boolean = false) =
-        checkNotNull(engines.glide(im, Glide(keys.flatMap { layout.centre(it).toList() }.toFloatArray(), layout, shift = shift))) { "$im does not glide" }
+    fun glide(engines: ScriptedEngines, im: String, keys: String, layout: GlideLayout, shift: Boolean = false) =
+        checkNotNull(engines.glide(im, Glide(keys.flatMap { layout.centre(it).toList() }.toFloatArray(), layout, shift = shift), EngineScript.layout(layout))) { "$im does not glide" }
 
     /** The recognizer's [readings] for a new ink piece after [last], over [im]'s keys: both replays' one rule. */
-    fun ink(engines: Engines, im: String, readings: List<String>, last: Int): Action.Ink {
+    fun ink(engines: ScriptedEngines, im: String, readings: List<String>, last: Int): Action.Ink {
         val piece = maxOf(last + 1, engines.inkEnded + 1)
         return Action.Ink(piece, InkReading(readings, DoubleArray(readings.size) { -it.toDouble() })).also { engines.ink(it, shown = true, im = im) }
     }

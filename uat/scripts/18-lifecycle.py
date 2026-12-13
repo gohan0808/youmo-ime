@@ -1,5 +1,6 @@
 """uat/18-lifecycle.md. The .md is the source of truth; each function follows its case's
 前提/操作/预期. A turn of the device is the display resized to landscape (Device.rotate)."""
+import re
 import time
 
 from uat import BROWSER, PKG, TESTBED, Blocked, case, check, choose, home, open_url, script
@@ -159,6 +160,7 @@ def lc08(d):
 def lc10(d):
     home(d, "更多选项")
     d.goto("开发者", "重启 Fcitx 实例")
+    confirm_restart(d)
     d.reload_n += 1
     d.sh(f"am start -a android.intent.action.VIEW -d 'http://127.0.0.1:8000/fields.html?r={d.reload_n}#text' -n {BROWSER}")
     time.sleep(1.0)
@@ -624,3 +626,156 @@ def lc34(d):
     check(not row, f"键盘上方还有「{row}」")
     check(end == "你", f"最后框里「{end}」")
     return f"「{before}」发出，再打「{t.get('text')}」→「{end}」"
+
+
+def confirm_restart(d):
+    """the row asks first: unconfirmed, leaving the page dismisses it and no host restarts"""
+    d.tap_text("确定", where="all", scroll=False, after=1.0)
+
+
+def restart_host(d):
+    """⋮ → 开发者 → 重启 Fcitx 实例, then its first key once READY taken whole (LC-38)"""
+    home(d, "更多选项")
+    d.goto("开发者", "重启 Fcitx 实例")
+    confirm_restart(d)
+    d.open_page("text")
+    for _ in range(30):
+        if keyboard_up(d) and "不可用" not in d.im_label():
+            break
+        time.sleep(1.0)
+    d.type("ni")
+    c, row = d.cands(), d.preedit()
+    d.clear()
+    check(c and row.replace(" ", "") == "ni", f"重启好后的第一个 n i：编码行「{row}」候选 {c[:3]}")
+
+
+def queue_backup(d):
+    """a write queued just before a restart: this install's automatic backup deleted (学习备份 → 删除), then a commit
+    makes it again, in the background and slowed by `slow` (LC-38)"""
+    backup = script("15-privacy-backup")
+    rows = backup.backups(d)
+    check(any("这次安装存的" in r for r in rows), f"学习备份里没有这次安装的自动备份：{rows}")
+    d.tap_text("这次安装存的", contains=True, after=0.8)
+    d.tap_text("删除", where="all", scroll=False, after=0.8)
+    d.tap_text("确定", where="all", scroll=False, after=1.0)
+    rows = backup.backups(d)
+    check(not any("这次安装存的" in r for r in rows), f"删除后还在：{rows}")
+    d.open_page("text")
+    d.type("ni")
+    d.cands()
+    d.space()
+
+
+def learned_probe(d):
+    """what LC-38 looks at after a restart: each code's first candidates"""
+    out = {}
+    for code in ("wangxiaoming", "lanjinghuayuan", "shi", "ta", "nihao"):
+        d.type(code)
+        out[code] = d.cands()
+        d.clear()
+    return out
+
+
+@case("LC-38", mutates=True)
+def lc38(d):
+    import uat
+    if uat.BUILD != "debug":
+        raise Blocked("要 debug 包：拖慢写入的开关在 RustEngineProbe 里")
+    # writes queued at a restart are waited for, not lost: the edits' writes slowed past the way to the developer
+    # page, and one queued at the restart (G8, 200 restarts under load, is pending: not written yet)
+    uat.engine_probe(d, "slow", "8000")
+    try:
+        return lc38_steps(d)
+    finally:
+        uat.engine_probe(d, "slow", "0")
+
+
+def lc38_steps(d):
+    import uat
+    script("06-pinyin").learn_sentence(d)
+    script("13-words").add_word(d, "澜境花园", "lan jing hua yuan")
+    d.open_page("text")
+    d.type("shi")
+    pinned = d.cands()[2]
+    d.long_pick(3)
+    d.tap_text("固定首位", where="all", scroll=False, after=0.8)
+    d.clear()
+    d.type("ta")
+    demoted = d.cands()[0]
+    d.long_pick(1)
+    d.tap_text("往后排", where="all", scroll=False, after=0.8)
+    d.clear()
+    d.type("nihao")
+    blocked = d.cands()[1]
+    uat.block_candidate(d, 2, "屏蔽")
+    d.clear()
+    # one write surely still to do at the first restart: the backup made again, held 8 s
+    queue_backup(d)
+    # the check below proves a wait only if the write is still pending as the restart begins
+    out = d.sh(f"content query --uri content://{PKG}.uat.idle")
+    m = re.search(r"background=(\d+)", out)
+    check(m and int(m.group(1)) > 0, f"重启前自动备份已经写完（{out.strip()[:120]}），这次没测到等待")
+    seen = []
+    for n in (1, 2):
+        restart_host(d)
+        if n == 1:
+            rows = script("15-privacy-backup").backups(d)
+            check(any("这次安装存的" in r for r in rows), f"重启时排着的自动备份没有写成：{rows}")
+            d.open_page("text")
+        p = learned_probe(d)
+        seen.append(f"第 {n} 次重启后：{ {k: v[:2] for k, v in p.items()} }")
+        check(uat.first(p["wangxiaoming"]) == "汪小明", f"{seen[-1]}：汪小明不在第一")
+        check(uat.first(p["lanjinghuayuan"]) == "澜境花园", f"{seen[-1]}：澜境花园不在第一")
+        check(uat.first(p["shi"]) == pinned, f"{seen[-1]}：固定的「{pinned}」不在第一")
+        check(uat.first(p["ta"]) != demoted, f"{seen[-1]}：往后排的「{demoted}」还在第一")
+        check(blocked not in p["nihao"], f"{seen[-1]}：屏蔽的「{blocked}」还在")
+        got = uat.engine_probe(d)
+        check(got.get("failed") == "none", f"{seen[-1]}：引擎没能加载 {got.get('failed')}")
+    return "；".join(seen)
+
+
+case("LC-39", needs="release:0.7.1 的「备份全部」恢复到这一版；发版时手动跑")(lambda d: None)
+case("LC-40", needs="manual:要去掉 libyoumo_engine_ffi.so 后用 debug 密钥重签的 APK（check<Variant>EngineLibs 不让 Gradle 打出），手工装上照 .md 跑")(lambda d: None)
+case("LC-42", platforms="ios", needs="manual:iOS 拉下控制中心再回来，打括号、看网址框的后缀")(lambda d: None)
+
+
+@case("LC-43", base="B0", mutates=True, platforms="harmony", needs="harmony:数据组包；hdc 停 App、读 faultlog")
+def lc43(d):
+    import uat
+    b = uat.HARMONY_BUNDLE
+    logs = f"ls /data/log/faultlog/faultlogger/ | grep jscrash-{b} || true"
+    before = set(d.hdc.sh(logs).split())
+    seen, suffixed = [], 0
+    for i in range(5):
+        d.hdc.sh(f"aa force-stop {b}; ime -s {b}; aa start -a EntryAbility -b {b}")
+        # the earlier the taps, the likelier the keyboard is told of a field before its data directory is found
+        time.sleep(1 + 0.4 * i)
+        try:
+            d.open_field("email")
+            # the new process's first field gets the suffixes once the data directory is found: drawn on the bar as
+            # address-<i>, not as candidates (TB-314)
+            end = time.time() + 3
+            while time.time() < end:
+                if (d._node("address-0") or {}).get("text", "").startswith("@"):
+                    suffixed += 1
+                    break
+                time.sleep(0.3)
+            for name in ("url", "text"):
+                time.sleep(0.2)
+                d.open_field(name)
+        except Blocked as e:
+            # the page not drawn yet: one more try, not the end of the case
+            seen.append(f"第 {i + 1} 次：{e}")
+        time.sleep(2)
+    # before the keyboard is asked to come up: one that keeps crashing would end the case as Blocked
+    new = sorted(set(d.hdc.sh(logs).split()) - before)
+    check(not new, f"键盘闪退了：{' '.join(new)}")
+    if len(seen) == 5:
+        raise Blocked("5 次都没点到框：" + "；".join(seen))
+    check(suffixed > 0, f"5 次里首先点的邮箱框栏上一次也没有 @qq.com 这些后缀；{'；'.join(seen)}")
+    d._come_up()
+    d.type("nihao")
+    d.space()
+    d.shot("ime", "5 次重启后打的字")
+    d.expect_field("你好")
+    return f"5 次停掉再马上点框：没有闪退，{suffixed} 次首个邮箱框有后缀，打出「你好」"
