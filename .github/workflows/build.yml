@@ -56,14 +56,14 @@ jobs:
           /tmp/gradle/gradle-9.6.1/bin/gradle --no-daemon wrapper --project-dir build-logic --gradle-version 9.6.1
           rm -rf gradle-9.6.1-bin.zip /tmp/gradle
 
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
       - name: Install Rust Android target and cargo-ndk
         run: |
           # 1. 添加 arm64-v8a 对应的 Rust 编译目标
-          rustup target add aarch64-linux-android
+          tc=$(sed -n 's/.*channel = "\([^"]*\)".*/\1/p' $(find . -maxdepth 4 -name "rust-toolchain.toml" | head -n 1))
+          rustup toolchain install "${tc:-1.99.1}" --target aarch64-linux-android --profile minimal
           # 2. 安装 cargo-ndk（使用 --locked 确保依赖版本稳定）
           cargo install cargo-ndk --locked
 
