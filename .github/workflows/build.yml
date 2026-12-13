@@ -52,8 +52,8 @@ jobs:
         run: |
           wget -q https://services.gradle.org/distributions/gradle-9.6.1-bin.zip
           unzip -q gradle-9.6.1-bin.zip -d /tmp/gradle
-          /tmp/gradle/gradle-9.6.1/bin/gradle wrapper --gradle-version 9.6.1
-          /tmp/gradle/gradle-9.6.1/bin/gradle wrapper --project-dir build-logic --gradle-version 9.6.1
+          /tmp/gradle/gradle-9.6.1/bin/gradle --no-daemon wrapper --gradle-version 9.6.1
+          /tmp/gradle/gradle-9.6.1/bin/gradle --no-daemon wrapper --project-dir build-logic --gradle-version 9.6.1
           rm -rf gradle-9.6.1-bin.zip /tmp/gradle
 
 
