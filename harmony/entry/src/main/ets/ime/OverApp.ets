@@ -5,7 +5,8 @@ import {
 } from 'libyoumo_ohos.so';
 import { KeyFeedback, pressFeel } from './KeyFeedback';
 import { ENGLISH } from '../common/InputMethods';
-import { BarIcon, CANDIDATES, CandidateState } from './CandidateBar';
+import { BarIcon, barIconVp, CANDIDATES, CandidateState } from './CandidateBar';
+import { startThatFits } from './CodeEdges';
 import { CODE_PADDING, CodeLine, CodeRow, inSight } from './CodeRow';
 import { cellSaid } from './KeyRules';
 import { labelAlone, noticeRegion, stripRegion } from './NoticePlace';
@@ -247,7 +248,11 @@ export struct OverApp {
   codeText(fills: boolean) {
     Stack({ alignContent: Alignment.TopStart }) {
       this.syllableMark()
-      Text(this.code())
+      Text(this.code()) {
+        ForEach(this.pieces(fills), (p: CodePiece) => {
+          Span(p.text).fontColor(css(this.pieceColor(p.kind)))
+        }, (p: CodePiece, i: number) => `${i}:${p.kind}:${p.text}:${this.pieceColor(p.kind)}`)
+      }
         .id('preedit')
         .fontSize(`${this.fontSize()}vp`)
         .maxFontScale(fills ? 1 : undefined)
@@ -274,14 +279,34 @@ export struct OverApp {
     .flexShrink(1)
   }
 
+  private pieceColor(kind: string): number {
+    const plain = this.bar.look?.preedit ?? 0;
+    return kind === 'corrected' ? this.bar.look?.plain.commentColor ?? plain : kind === 'cursor' ? this.bar.shell?.cursor ?? plain : plain;
+  }
+
+  // none: the code is of one colour, or its room is not laid out yet; ArkUI cuts a plain text's start itself, not one of spans
+  private pieces(fills: boolean): CodePiece[] {
+    if (this.shown.status.length > 0 || this.shown.code.length === 0 ||
+      this.shown.corrected.length === 0 && (this.shown.codeCursor < 0 || this.bar.shell?.cursor === undefined)) {
+      return [];
+    }
+    const text = this.code();
+    // the strip grows with the code, to the bar's width where no syllable stands beside it
+    const beside = this.syllables().length > 0;
+    const room = this.row.lineRoom(beside, !fills && !beside ? this.bar.wide / this.room.density : this.row.width);
+    let from = 0;
+    if (this.codeWide(text) > room) {
+      if (!fills && beside || room <= 0) {
+        return [];
+      }
+      from = startThatFits(text, room, (rest: string) => this.codeWide(rest));
+    }
+    return codePieces(this.shown, text, from);
+  }
+
   // a syllable's places in code, past the aux text and the cursor drawn
   private drawnAt(i: number): number[] {
-    const aux = keptHead(this.shown).length + this.shown.aux.length;
-    const cursor = this.shown.codeCursor;
-    return [0, 1].map((k: number) => {
-      const place = this.shown.codeSyllables[2 * i + k];
-      return aux + place + (cursor >= 0 && cursor <= place ? 1 : 0);
-    });
+    return [0, 1].map((k: number) => drawnPlace(this.shown, this.shown.codeSyllables[2 * i + k]));
   }
 
   // behind the text, not a span of it: the code's cut at its start is a plain text's; nor the text's background, a builder
@@ -517,11 +542,11 @@ export struct OverApp {
     Row() {
       // the button's edge: a tap on it is the button's
       Column().width(1).height(20).backgroundColor(css(this.colors['divider'] ?? 0)).margin({ right: 12 })
-      Text(this.shown.act).fontSize(NOTICE_FONT).maxFontScale(MOST_SCALE).fontWeight(FontWeight.Medium).fontColor(css(this.colors['accentKey'] ?? 0))
+      Text(this.shown.act).fontSize(NOTICE_FONT).maxFontScale(MOST_SCALE).fontWeight(FontWeight.Medium).fontColor(css(this.colors['noticeAction'] ?? 0))
         .maxLines(1).textAlign(TextAlign.Center)
     }
     .justifyContent(FlexAlign.Center).constraintSize({ minWidth: 49, minHeight: `${this.noticeRoom().least}px` })
-    .padding({ right: 16 }).flexShrink(0)
+    .padding({ right: 16 }).flexShrink(0).alignSelf(ItemAlign.Stretch)
     .accessibilityGroup(true).accessibilityText(this.shown.act).onClick(() => Typing.undoAct()).id('undo-act')
   }
 
@@ -562,12 +587,14 @@ export struct OverApp {
       this.magnifier()
       if (this.told()) {
         Row() {
-          Row() {
+          // a Row as wide as what is in it does not shrink its words, and the button went off the screen
+          Flex({ alignItems: ItemAlign.Center }) {
             this.words()
             if (this.shown.undoable) {
               this.choice()
             }
           }
+          .width('auto')
           // a long notice wraps or ends in … within the screen, its button kept whole on it
           .constraintSize({ minHeight: `${this.noticeRoom().least}px`, maxWidth: '100%' })
           .borderRadius(18)
@@ -611,7 +638,7 @@ export struct TitleRow {
   build() {
     Row() {
       Stack() {
-        BarIcon({ icon: BACK, color: css(this.bar.look?.icon ?? 0) })
+        BarIcon({ icon: BACK, color: css(this.bar.look?.icon ?? 0), side: barIconVp(this.bar.look, '', Math.max(this.room.bar, 40 * this.room.density)) })
       }
       .width(`${Math.max(this.room.bar, 40 * this.room.density)}px`)
       .height('100%')
@@ -654,4 +681,33 @@ export function keptHead(shown: Shown): string {
 export function codeLine(shown: Shown): string {
   return shown.status.length > 0 ? shown.status :
     keptHead(shown) + (shown.im === ENGLISH && !shown.quick && shown.aux.length === 0 ? '' : shown.aux + shown.code);
+}
+
+// a place of preedit's in the code line, past the aux text and the cursor drawn
+function drawnPlace(shown: Shown, place: number): number {
+  const cursor = shown.codeCursor;
+  return keptHead(shown).length + shown.aux.length + place + (cursor >= 0 && cursor <= place ? 1 : 0);
+}
+
+export interface CodePiece {
+  text: string;
+  // corrected: read other than as typed; cursor; plain
+  kind: string;
+}
+
+/** The code [line] by its colours, from its place [from] where the start is cut off. */
+export function codePieces(shown: Shown, line: string, from: number): CodePiece[] {
+  const cursor = shown.codeCursor < 0 ? -1 : keptHead(shown).length + shown.aux.length + shown.codeCursor;
+  const at = shown.corrected.map((place: number) => drawnPlace(shown, place));
+  const out: CodePiece[] = from > 0 ? [{ text: '…', kind: 'plain' }] : [];
+  for (let i = from; i < line.length; i++) {
+    const kind = i === cursor ? 'cursor' : at.some((first: number, k: number) => k % 2 === 0 && i >= first && i <= at[k + 1]) ? 'corrected' : 'plain';
+    const last = out[out.length - 1];
+    if (last?.kind === kind) {
+      last.text += line[i];
+    } else {
+      out.push({ text: line[i], kind: kind });
+    }
+  }
+  return out;
 }

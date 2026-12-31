@@ -1,4 +1,5 @@
-//! `engine-bg`: a thread of the engine's own running its queued work (compactions, backups; or a table's index), each
+//! `engine-bg`: a thread of the engine's own running its queued work (compactions, backups; or a table's index; or,
+//! `engine-learn`, what typing learned to be written), each
 //! piece caught if it panics. Closing stops new work and waits only for this engine's.
 
 use crate::error::caught;
@@ -11,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use youmo_engine::runtime::background::Queued;
-use youmo_engine::store::{Background as Work, Executor};
+use youmo_engine::store::{Background as Work, Executor, Writer};
 
 // the debug seam G8's switch test sets: each round of the writes' thread waits this long first
 #[cfg(feature = "debug-seams")]
@@ -19,7 +20,7 @@ static SLOWED_MS: AtomicU64 = AtomicU64::new(0);
 
 /// Answers at once: loading the library and checking its binding ahead of the first engine, off the thread that
 /// makes it.
-#[uniffi::export]
+#[cfg_attr(feature = "binding", uniffi::export)]
 pub fn library_ready() -> bool {
     true
 }
@@ -27,7 +28,7 @@ pub fn library_ready() -> bool {
 /// A debug build's test seam, process-wide: every engine's writes (compactions, backups, tables' indexes) wait [ms]
 /// before they start, so a switch lands while they are still to do; 0 for none. Exported in every build, as the
 /// bindings name it, but does nothing without the `debug-seams` feature (a release's binding).
-#[uniffi::export]
+#[cfg_attr(feature = "binding", uniffi::export)]
 pub fn slow_engine_writes(ms: u64) {
     #[cfg(feature = "debug-seams")]
     SLOWED_MS.store(ms, Ordering::SeqCst);
@@ -127,6 +128,12 @@ impl Executor for Background {
                 resume_unwind(payload);
             }
         }))
+    }
+}
+
+impl Writer for Background {
+    fn settle(&self, timeout: Duration) -> bool {
+        self.queued.settle(timeout)
     }
 }
 

@@ -62,6 +62,31 @@ extension TypingUITests {
         Thread.sleep(forTimeInterval: 0.5)
     }
 
+    /// A page's cursor goes by characters, and not at all where there are fewer: FakeProxy's page and the look back over the
+    /// last character count on it. (Other fields go by UTF-16 units: ProxyCases.)
+    func testWebMoves() throws {
+        try proxyOn()
+        launch(["-webField", encoded("page <input size=12 value='seen'>")], methods: "keyboard-us,engine-pinyin")
+        let web = app.webViews.textFields.firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout: 10))
+        for x in [0.1, 0.97] {
+            web.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+            sleep(1)
+        }
+        for c in ["😀", "👨‍👩‍👧", "🇨🇳", "e\u{301}"] {
+            proxy(["op": "delete", "times": 12])
+            proxy(["op": "insert", "text": "ab" + c])
+            for (by, before, after) in [(-1, "ab", c), (-3, "ab", c), (1, "ab" + c, "")] {
+                usleep(300_000)
+                proxy(["op": "move", "by": by])
+                usleep(500_000)
+                let now = proxy(["op": "read"])
+                XCTAssertEqual([now["before"] as? String ?? "", now["after"] as? String ?? ""], [before, after], "\(c) \(by)")
+            }
+            XCTAssertEqual(web.value as? String, "ab" + c)
+        }
+    }
+
     /// What UIKit tells the keyboard (textWillChange, textDidChange, selectionDidChange, counted by the keyboard's
     /// probe) after its own letters and after the app's own change, in each kind of field: a field that tells of
     /// neither leaves English unable to see a chat's send. Then each cell of FieldNewsTable, how much of a long text each
@@ -244,6 +269,54 @@ extension TypingUITests {
         XCTAssertEqual(LifecycleTable.shape(homeAndBack), LifecycleTable.homeAndBack)
     }
 
+    /// 复制 and 剪切 of a whole field, and a line up, as the harness has them on FakeProxy.cut: several paragraphs, of
+    /// which the real proxy shows a few sentences, in the kinds of field that answer it differently.
+    // @Uat("KB-520", "TB-28")
+    func testWholeField() throws {
+        try proxyOn()
+        let text = "第一句。第二句😀？\n第二段👨‍👩‍👧长\n\n末段。末句"
+        launch()
+        for (name, page) in [("textview", ["-nativeFields", "YES"]),
+                             ("textarea", ["-webField", "page <textarea id=w rows=3 cols=20></textarea>"])] {
+            // the page's extra fields push the pack's status off the screen, where launch would look for it
+            start(["-focusField", "-fieldTests", "YES", "-pinyinKeyboard", "Full", "-inputMethods", "engine-pinyin,keyboard-us",
+                   "-engineOptions", "key_swipes=@1\\nfull/q.down\tcursor_up\\nfull/e.down\ttext:x"] + page)
+            show(app.buttons["key-lang"])
+            let f = name == "textview" ? app.textViews["nativeView"] : app.webViews.textViews.firstMatch
+            for _ in 0..<4 where !f.waitForExistence(timeout: 2) { app.swipeUp() }
+            f.tap()
+            sleep(1)
+            func swipe(_ key: String) {
+                let k = app.buttons["key-\(key)"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                k.press(forDuration: 0.05, thenDragTo: k.withOffset(CGVector(dx: 0, dy: 60)))
+            }
+            func has(_ text: String, _ what: String) {
+                let there = expectation(for: NSPredicate { _, _ in (f.value as? String ?? "") == text }, evaluatedWith: nil)
+                XCTAssertEqual(XCTWaiter().wait(for: [there], timeout: 20), .completed, "\(name) \(what): \(f.value ?? "")")
+            }
+            proxyClear()
+            has("", "cleared")
+            proxy(["op": "insert", "text": text])
+            proxy(["op": "move", "by": -3])
+            swipe("c")
+            // what it says is gone in a second: told by what a paste puts in, where the cursor was before the copy
+            sleep(2)
+            has(text, "copied")
+            swipe("v")
+            let twice = String(text.dropLast(3)) + text + String(text.suffix(3))
+            has(twice, "the copy pasted")
+            swipe("x")
+            has("", "cut")
+            swipe("v")
+            has(twice, "pasted")
+            swipe("q")
+            sleep(1)
+            swipe("e")
+            let blank = try XCTUnwrap(twice.range(of: "\n\n", options: .backwards))
+            has(twice.replacingCharacters(in: blank, with: "\nx\n"), "a line up")
+        }
+    }
+
     /// 控制中心 and an alert of the system's over the keyboard and gone: LifecycleTable.overAndBack, what is typed still there.
     // @Uat("LC-42")
     func testOverlayLife() throws {
@@ -279,6 +352,48 @@ extension TypingUITests {
             alert.tap()
             XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         })
+    }
+
+    /// 数字键盘 locked, 控制中心 pulled down and put away, the keyboard up and then put away: still locked in another field of
+    /// the app. The controller put away has to outlive the overlay: it alone hears that its own host is back.
+    // @Uat("PAN-42")
+    func testTheLockedNumbersThroughControlCentre() throws {
+        try proxyOn()
+        launch()
+        // as testFieldNews: the extra fields push the pack's status off the screen
+        start(["-focusField", "-nativeFields", "YES", "-fieldProbe", "YES", "-pinyinKeyboard", "Full",
+               "-inputMethods", "engine-pinyin,keyboard-us", "-engineOptions", ""])
+        show(app.buttons["key-lang"])
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func over() {
+            board.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.005))
+                .press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
+            sleep(5)
+            board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+                .press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+            sleep(2)
+        }
+        func numbers(_ field: String, _ note: String) {
+            reach(app.textFields[field])
+            app.textFields[field].tap()
+            // as [show]: a tap may only stop the page still scrolling
+            for _ in 0..<2 where !app.buttons["key-space"].waitForExistence(timeout: 4) { app.textFields[field].tap() }
+            XCTAssertTrue(app.buttons["key-back"].waitForExistence(timeout: 5), "\(note): \(app.debugDescription)")
+        }
+        app.buttons["key-numbers"].tap()
+        // the lock is the keyboard process's: left on, the next test's keyboard comes up with the numbers
+        addTeardownBlock { [app] in
+            if let back = app?.buttons["key-back"], back.exists { back.tap() }
+        }
+        app.buttons["key-back"].press(forDuration: 0.8)
+        over()
+        XCTAssertTrue(app.buttons["key-back"].waitForExistence(timeout: 5), "the same field")
+        numbers("nativeField", "another field")
+        app.buttons["bar-hide"].tap()
+        XCTAssertTrue(app.buttons["key-back"].waitForNonExistence(timeout: 5))
+        over()
+        numbers("nativeField2", "put away meanwhile")
+        print("youmo: life \(proxyLife().calls.suffix(40))")
     }
 
     /// The real proxy does each of ProxyCases as FakeProxy does; then each gesture the harness gives as values, once

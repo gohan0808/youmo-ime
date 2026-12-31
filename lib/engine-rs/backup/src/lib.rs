@@ -10,19 +10,21 @@ mod items;
 mod journal;
 mod limits;
 mod manifest;
+pub mod opened_file;
 mod paths;
 mod slot;
 mod snapshot;
+mod undone;
 mod zip;
 
 #[cfg(test)]
 mod tests;
 
 pub use checks::{
-    Checked, Checks, PACK_LAYOUTS, PACKS, THEME_BYTES, THEME_FILE_BYTES, THEME_FILES, THEME_XML, THEME_XML_BYTES,
-    ThemeFault, listed,
+    Checked, Checks, OLD_BUILT_IN, PACK_LAYOUTS, PACKS, THEME_BYTES, THEME_FILE_BYTES, THEME_FILES, THEME_XML,
+    THEME_XML_BYTES, ThemeFault, listed,
 };
-pub use data::Favorite;
+pub use data::{Favorite, merged_input_methods};
 pub use disk::{LOCK, TRASH, full};
 pub use export::{CustomTheme, Lacks, Own, Summary, Why, export, theme_id};
 pub use inspect::{
@@ -30,8 +32,8 @@ pub use inspect::{
     SkipReason, Token, inspect,
 };
 pub use items::{
-    ALL, AUX_CODE, Dst, FCITX_CONFIGS, How, ItemKind, KNOWN_V, QUICK_PHRASE_STATE, RootId, classify, entry_fits,
-    replaced,
+    ALL, AUX_CODE, Dst, FCITX_CONFIGS, How, ItemKind, KNOWN_V, QUICK_PHRASE_STATE, RootId, SCHEMES, classify,
+    entry_fits, replaced,
 };
 pub use journal::{
     INPUT_METHODS, LEARNING_REVERT, LocalState, Pending, Reason, Role, SETTINGS, Step, abandon, commit, leave_theme,
@@ -45,6 +47,7 @@ pub use manifest::{AppInfo, FORMAT, Item, Line, MANIFEST, Manifest, digest, sha2
 pub use paths::{Names, check_name, to_id, to_nfc, valid_id, valid_name};
 pub use slot::{KEPT_DIR, Place, UNDO, begin, discard, drop_kept, heartbeat, kept_aside};
 pub use snapshot::{LearningUndo, UNDO_DIR, UNDO_MILLIS, UndoInfo, drop_undo, undo, undo_info};
+pub use undone::{Does, Undone, android_alone, undone};
 pub use zip::{Discard, Entry, Sink, Source, read, write};
 
 use std::io;

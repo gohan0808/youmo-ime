@@ -9,7 +9,8 @@ use youmo_engine::learn::habits::LogHabits;
 use youmo_engine::learn::{LearnRecord, Take};
 use youmo_engine::phrase::{CustomPhrases, PhraseBook};
 use youmo_engine::pinyin::NineKeyLetters;
-use youmo_engine::session::{Action, Context, HandedBack, Session};
+use youmo_engine::session::{Action, Context, Session};
+use youmo_engine::table::{HandedBack, LookUpSession};
 use youmo_engine::text::{Text, lossy, u16s};
 
 fn letters() -> (Learner, Typist) {
@@ -59,7 +60,9 @@ fn a_commit_follows_the_word_before_it() {
     s.first();
     assert_eq!(l.whole().1, "你");
     // (the field's text, sent as a message, the word the next commit follows)
-    for (text, cleared, prev) in [("我點", false, "点"), ("你好", true, ""), ("你好，", false, "")] {
+    for (text, cleared, prev) in
+        [("我點", false, "点"), ("你好", true, ""), ("你好，", false, ""), ("你好 ", false, "你好")]
+    {
         s.context(Context { cleared, ..Context::of(u16s(text)) });
         s.keys("zai");
         s.first();
@@ -264,7 +267,7 @@ fn a_phrase_taken_learns_nothing_and_the_word_after_it_still_counts_as_first() {
 #[test]
 fn a_fault_of_the_record_loses_no_commit() {
     let l = Learner::new(few_words());
-    l.log.lock().unwrap().appended = Some(Box::new(|_, _| panic!("a fault")));
+    l.log.lock().unwrap().appended = Some(Box::new(|_| panic!("a fault")));
     let told: Arc<Mutex<Vec<String>>> = Arc::default();
     let to = told.clone();
     let habits = LogHabits::new(l.log.clone(), Arc::new(move |e| to.lock().unwrap().push(e.to_string())));

@@ -1,5 +1,7 @@
 //! The Rust engine bound for Android (and any JVM): one exported object, [RustEngine], whose methods are the app's
 //! doors (`EngineDoors`), each run on the thread that made it, a panic caught and answered as an error.
+// without the binding the exports the app alone calls are unused: what typist calls is the rest
+#![cfg_attr(not(feature = "binding"), allow(dead_code))]
 
 // every door catches its panic as an error; under abort one would end the host's process
 #[cfg(panic = "abort")]
@@ -8,47 +10,99 @@ compile_error!("the doors catch panics with catch_unwind: build with panic = \"u
 mod aux_code_door;
 mod background;
 #[path = "../../backup/door/uniffi.rs"]
+#[cfg(feature = "binding")]
 mod backup;
+#[cfg(feature = "binding")]
 mod bar_door;
+#[cfg(feature = "binding")]
 mod board_door;
+#[cfg(feature = "binding")]
 mod board_touch_door;
 mod bound;
 mod cards;
 mod convert;
+#[cfg(feature = "binding")]
 mod dictionary_door;
+#[cfg(feature = "binding")]
 mod edit_door;
 mod error;
+#[cfg(feature = "binding")]
+mod files_bytes;
+#[cfg(feature = "binding")]
+mod files_door;
+#[cfg(feature = "binding")]
 mod floating_door;
+#[cfg(feature = "binding")]
+mod fun_door;
+#[cfg(feature = "binding")]
 mod fun_hints_door;
 mod guide_door;
+#[cfg(feature = "binding")]
 mod hardware_door;
 mod host;
+#[cfg(feature = "binding")]
 mod ink_door;
+#[cfg(feature = "binding")]
 mod jni_door;
+#[cfg(feature = "binding")]
 mod keys_door;
+#[cfg(feature = "binding")]
+mod last_commit_door;
+#[cfg(feature = "binding")]
+mod layouts_door;
+#[cfg(feature = "binding")]
+mod letter_door;
 mod listener;
 mod mapped;
+#[cfg(feature = "binding")]
+mod mark_offers_door;
+#[cfg(feature = "binding")]
 mod notice_door;
+#[cfg(feature = "binding")]
+mod opened_file_door;
 mod owner;
 mod pack_door;
+#[cfg(feature = "binding")]
+mod pages_door;
+#[cfg(feature = "binding")]
 mod panel_door;
+#[cfg(feature = "binding")]
 mod policy_door;
+#[cfg(feature = "binding")]
 mod popup_door;
+#[cfg(feature = "binding")]
 mod quickphrase_door;
 mod replay_door;
+#[cfg(feature = "binding")]
+mod restored_methods_door;
 mod scene;
+#[cfg(feature = "binding")]
 mod scene_door;
+#[cfg(feature = "binding")]
+mod scheme_door;
 mod settings_door;
+#[cfg(feature = "binding")]
+mod skin_door;
+#[cfg(feature = "binding")]
 mod swipe_door;
+#[cfg(feature = "binding")]
+mod swipe_page_door;
 mod text;
+#[cfg(feature = "binding")]
 mod touch_door;
+#[cfg(feature = "binding")]
+mod voice_board_door;
 mod voice_door;
+#[cfg(feature = "binding")]
 mod voice_text_door;
+#[cfg(feature = "binding")]
 mod words_door;
 
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "debug-seams")]
+pub use background::slow_engine_writes;
 pub use bound::{Door, ThreadBound};
 pub use convert::*;
 pub use error::EngineError;
@@ -72,25 +126,28 @@ use youmo_engine::data::Bytes;
 use youmo_engine::learn::Simplifier;
 use youmo_engine::learn::backup::learn_backup;
 use youmo_engine::learn::clock::wall_time;
-use youmo_engine::learn::control::{BackupResult, LearningResult};
+use youmo_engine::learn::control::{BackupResult, LearningResult, TakenBack};
 use youmo_engine::phrase::{CommonWords, CustomPhrases};
 use youmo_engine::platform::{LogFile, StdFile, StdFiles, UserFiles};
 use youmo_engine::rerank::kernel::MatrixKernel;
 use youmo_engine::runtime::Engines;
 use youmo_engine::runtime::learner::OnError;
 use youmo_engine::runtime::lexicon::{Additions, MergedRef};
+use youmo_engine::runtime::removal::Removal;
 use youmo_engine::runtime::settings::{EngineSettings, ModelLevel};
 use youmo_engine::runtime::upkeep::Start;
 use youmo_engine::session::{Action, Clock};
-use youmo_engine::store::Executor;
+use youmo_engine::store::{Executor, Writer};
 use youmo_engine::text::Text;
 use youmo_engine_kernel::{Kind, Neon};
 
+#[cfg(feature = "binding")]
 uniffi::setup_scaffolding!();
 
 /// What the app has added to pinyin (`Engines.Additions`), read by the app; the merged dictionaries' file by path
 /// and the stamp `MergedDictionary.current` read with it.
-#[derive(Clone, Debug, Default, uniffi::Record)]
+#[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "binding", derive(uniffi::Record))]
 pub struct RsAdditions {
     pub phrases: String,
     pub dictionaries: String,
@@ -102,16 +159,21 @@ pub struct RsAdditions {
     pub dictionary_stale: bool,
     /// The additions did not read: which dictionaries the user has is unknown.
     pub unread: bool,
+    /// The app makes [indexes], the keyboard only opens them.
+    #[cfg_attr(feature = "binding", uniffi(default = false))]
+    pub indexes_made: bool,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "binding", derive(uniffi::Record))]
 pub struct RsMergedRef {
     pub path: String,
     pub stamp: String,
 }
 
 /// What the engine starts with beyond the files the listener opens.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "binding", derive(uniffi::Record))]
 pub struct RsStart {
     /// Where the user's data lives (`files/engine`); none: learning in memory alone.
     pub user_dir: Option<String>,
@@ -132,21 +194,25 @@ pub struct RsStart {
     pub kernel: Option<String>,
     /// The app's CPU profile ran SDOT on every core and it passed (`SdotTrial.PASSED`): SDOT taken even where the CPU
     /// does not report it, as Kotlin's `useKernel(kind, tested)`.
-    #[uniffi(default = false)]
+    #[cfg_attr(feature = "binding", uniffi(default = false))]
     pub kernel_tested: bool,
+    /// What a restore merged at a start brought of imports noted in the user's directory, where the host holds only so
+    /// many.
+    #[cfg_attr(feature = "binding", uniffi(default = false))]
+    pub notes_restored: bool,
     pub time: Time,
 }
 
 /// The host's text as it shows the engine's (繁體), for a learning op or a card: the engine is lent to the doors it
 /// calls, as the conversion asks `withheld`.
-#[uniffi::export(with_foreign)]
+#[cfg_attr(feature = "binding", uniffi::export(with_foreign))]
 pub trait TextShown: Send + Sync {
     fn shown(&self, text: Utf16) -> Utf16;
 }
 
 /// The host sends a long press's event for a candidate (`learning`'s act): the engine is lent to the doors it calls.
 /// A `learning` from inside it with an act of its own answers a panic (the controls are lent out), unlike Kotlin's.
-#[uniffi::export(with_foreign)]
+#[cfg_attr(feature = "binding", uniffi::export(with_foreign))]
 pub trait CandidateAct: Send + Sync {
     fn act(&self, event: i32, index: i32, text: Utf16) -> bool;
 }
@@ -199,13 +265,19 @@ enum Held {
     AutoBackup(Time, bool),
 }
 
-#[derive(uniffi::Object)]
+/// The most the keyboard's going away waits for a disk that does not answer: on the host's thread, whose next key may
+/// come at once in another field.
+const HIDE_WAIT: Duration = Duration::from_millis(300);
+
+#[cfg_attr(feature = "binding", derive(uniffi::Object))]
 pub struct RustEngine {
     inner: ThreadBound<Inner>,
     listener: Arc<dyn EngineListener>,
     learn_clock: Arc<DoorClock>,
     tells: Arc<Tells>,
     bg: Option<Arc<Background>>,
+    // writes what typing learned; not bg, whose folds would keep it from the disk for seconds
+    learn: Option<Arc<Background>>,
     warm: Option<Arc<Background>>,
     panics: AtomicU32,
     // a panic opening it, which every door answers after: read on any thread, as [Inner::failed] is not
@@ -222,11 +294,12 @@ struct DoorCounts {
 }
 
 /// A voice session's homophones as the engine reads them: its words crossed once, not at every pick.
-#[derive(uniffi::Object)]
+#[cfg_attr(feature = "binding", derive(uniffi::Object))]
 pub struct RsVoiceSet(youmo_engine::voice::homophones::VoiceHomophones);
 
 /// The doors called so far and the time spent inside them, the core's answer made into the records included.
-#[derive(Clone, Copy, Debug, uniffi::Record)]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "binding", derive(uniffi::Record))]
 pub struct RsDoorStats {
     pub calls: u64,
     pub core_nanos: u64,
@@ -265,6 +338,7 @@ fn additions(a: RsAdditions, listener: &Arc<dyn EngineListener>) -> Additions {
         rare_chars: a.rare_chars,
         dictionary: a.dictionary.map(|d| MergedRef { path: d.path, stamp: d.stamp }),
         indexes: a.indexes.map(|p| Arc::new(mapped::MappedFiles(Arc::new(StdFiles::new(p)))) as Arc<dyn UserFiles>),
+        indexes_made: a.indexes_made,
         dictionary_stale: a.dictionary_stale,
         dictionary_pending: Some(Rc::new(move || l3.dictionary_pending())),
         merged_unreadable: Some(Rc::new(move || l4.merged_unreadable())),
@@ -369,6 +443,30 @@ impl RustEngine {
         self.call(None, |e, _| e.set_settings(settings))
     }
 
+    /// The keyboard goes away: waits up to [timeout] for what typing learned to be written. Any thread.
+    pub fn settle_learned(&self, timeout: Duration) -> bool {
+        self.learn.as_ref().is_none_or(|b| b.settle(timeout))
+    }
+
+    /// The keyboard goes away, on the engine's own thread: what is learned and in memory alone goes on its way too, then
+    /// [settle_learned](Self::settle_learned) for a moment.
+    pub fn put_away(&self, time: &Time) {
+        let _ = self.call(Some(time), |e, _| e.put_away());
+        self.settle_learned(HIDE_WAIT);
+    }
+
+    /// For after [close_engine](Self::close_engine), any thread: what was learned and no write has begun for is given
+    /// up, told as unkept; true if none is under way either, so the record is written to no more.
+    pub fn abandons_learned(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+        let (learn, tells) = (self.learn.clone(), self.tells.clone());
+        move || {
+            let ended = learn.as_ref().is_none_or(|b| b.queued.abandon());
+            // no door of a closed engine delivers what was told on its own thread
+            tells.deliver();
+            ended
+        }
+    }
+
     /// While the engine is not yet made: [held] kept for it, a crossing counted, true.
     fn held(&self, held: impl FnOnce() -> Held) -> Result<bool, EngineError> {
         let inner = self.inner.get()?;
@@ -464,10 +562,10 @@ impl RustEngine {
     }
 }
 
-#[uniffi::export]
+#[cfg_attr(feature = "binding", uniffi::export)]
 impl RustEngine {
     /// The engine over the files [listener] opens. If pinyin's data does not open, every door answers why.
-    #[uniffi::constructor]
+    #[cfg_attr(feature = "binding", uniffi::constructor)]
     pub fn open(listener: Arc<dyn EngineListener>, start: RsStart) -> Arc<RustEngine> {
         hook_panics();
         let tells = Tells::new(listener.clone());
@@ -477,13 +575,14 @@ impl RustEngine {
             listener: listener.clone(),
         });
         let clock = Clock::shared();
-        let (bg, warm) = if start.background {
+        let (bg, learn, warm) = if start.background {
             (
                 Some(Background::writes("engine-bg", listener.clone())),
+                Some(Background::writes("engine-learn", listener.clone())),
                 Some(Background::start("engine-warm", listener.clone())),
             )
         } else {
-            (None, None)
+            (None, None, None)
         };
         let kernel = kernel_of(start.kernel.as_deref(), start.kernel_tested);
         let made = catch_unwind(AssertUnwindSafe(|| -> Result<Unbuilt, EngineError> {
@@ -528,6 +627,8 @@ impl RustEngine {
                     .map(|f| Arc::new(StdFile::new(f)) as Arc<dyn LogFile>)
                     .collect(),
                 background: bg.clone().map(|b| b as Arc<dyn Executor>),
+                notes_restored: start.notes_restored,
+                writer: learn.clone().map(|b| b as Arc<dyn Writer>),
                 warm_ups: warm.clone().map(|b| b as Arc<dyn Executor>),
             };
             let files = start.user_dir.clone().map(|d| {
@@ -572,6 +673,7 @@ impl RustEngine {
             learn_clock,
             tells,
             bg,
+            learn,
             warm,
             panics: AtomicU32::new(panics),
             broken: AtomicBool::new(panics > 0),
@@ -613,6 +715,11 @@ impl RustEngine {
 
     pub fn set_settings(&self, settings: RsSettings) -> Result<(), EngineError> {
         self.settings(EngineSettings::from(&settings))
+    }
+
+    /// The listener's [shows](EngineListener::shows) answers otherwise from now on: what was asked is asked again.
+    pub fn fonts_told(&self) -> Result<(), EngineError> {
+        self.call(None, |e, _| e.fonts_told())
     }
 
     pub fn use_habits(&self) -> Result<bool, EngineError> {
@@ -936,10 +1043,6 @@ impl RustEngine {
         self.call(Some(&time), |e, _| e.add_english_word(&text.0))
     }
 
-    pub fn forget_english_words(&self, time: Time, texts: Vec<Utf16>) -> Result<(), EngineError> {
-        self.call(Some(&time), |e, _| e.forget_english_words(&text::units(texts)))
-    }
-
     pub fn import_words(&self, time: Time, lines: Vec<String>, file: String) -> Result<RsImported, EngineError> {
         self.call(Some(&time), |e, _| e.import_words(&lines, &file).into())
     }
@@ -959,10 +1062,6 @@ impl RustEngine {
     /// `importedWords`: none for [batch] is every batch's.
     pub fn imported_words(&self, batch: Option<i32>) -> Result<Vec<RsImportWord>, EngineError> {
         self.call(None, |e, _| e.imported_words(batch).into_iter().map(Into::into).collect())
-    }
-
-    pub fn export_words(&self) -> Result<Vec<Utf16>, EngineError> {
-        self.call(None, |e, _| e.export_words().iter().map(|w| Utf16::from(w.as_str())).collect())
     }
 
     pub fn restore_english_correction(&self, time: Time, texts: Vec<Utf16>) -> Result<(), EngineError> {
@@ -1008,7 +1107,7 @@ impl RustEngine {
         if let Some(w) = &self.warm {
             let _ = w.close(Duration::ZERO);
         }
-        if let Some(b) = &self.bg {
+        for b in [&self.learn, &self.bg].into_iter().flatten() {
             let _ = b.queued.close(Duration::ZERO);
         }
         inner.door.cell.borrow_mut().take();
@@ -1019,10 +1118,11 @@ impl RustEngine {
         }
     }
 
-    /// After [close]: waits up to [timeout_ms] for this engine's writes still running (compactions, backups); false
-    /// if they outlast it.
+    /// After [close]: waits up to [timeout_ms] for this engine's writes still running (what was learned,
+    /// compactions, backups); false if they outlast it.
     pub fn await_writes(&self, timeout_ms: u64) -> bool {
-        self.bg.as_ref().is_none_or(|b| b.close(Duration::from_millis(timeout_ms)))
+        let until = Instant::now() + Duration::from_millis(timeout_ms);
+        [&self.learn, &self.bg].into_iter().flatten().all(|b| b.close(until.saturating_duration_since(Instant::now())))
     }
 
     /// The doors called so far, those called back from inside an act included, and the time spent inside the
@@ -1036,13 +1136,17 @@ impl RustEngine {
 
     /// Work queued or running on the engine's own threads, zero when idle (UAT's idle signal).
     pub fn busy(&self) -> u64 {
-        [&self.bg, &self.warm].iter().filter_map(|b| b.as_ref()).map(|b| b.busy() as u64).sum()
+        [&self.bg, &self.learn, &self.warm].iter().filter_map(|b| b.as_ref()).map(|b| b.busy() as u64).sum()
     }
 
     /// Panics caught at the doors and on the engine's threads.
     pub fn panics(&self) -> u32 {
         self.panics.load(Ordering::SeqCst)
-            + [&self.bg, &self.warm].iter().filter_map(|b| b.as_ref()).map(|b| b.panics() as u32).sum::<u32>()
+            + [&self.bg, &self.learn, &self.warm]
+                .iter()
+                .filter_map(|b| b.as_ref())
+                .map(|b| b.panics() as u32)
+                .sum::<u32>()
     }
 
     /// Whether it panicked opening: every door fails after, so the host makes another. Read on any thread.
@@ -1070,9 +1174,33 @@ impl RustEngine {
 // dropped without closeEngine (the handle collected): the engine's threads told to end once their work is done
 impl Drop for RustEngine {
     fn drop(&mut self) {
-        for b in [&self.bg, &self.warm].into_iter().flatten() {
+        for b in [&self.bg, &self.learn, &self.warm].into_iter().flatten() {
             let _ = b.queued.close(Duration::ZERO);
         }
+    }
+}
+
+/// For the shells in Rust alone: Kotlin's word page undoes with [RsLearningOp::Undo].
+impl RustEngine {
+    /// `LearningOp.RemoveWords`; the text [put_back](Self::put_back) undoes it by, None where the disk refused it.
+    pub fn remove_kept(&self, time: &Time, words: Vec<RsUserWord>) -> Result<Option<String>, EngineError> {
+        self.call(Some(time), |e, _| e.remove_kept(&convert::user_words(words)).map(|r| r.text()))
+    }
+
+    /// The core's `forget_english_kept`, its undo as [remove_kept](Self::remove_kept)'s.
+    pub fn forget_english_kept(&self, time: &Time, texts: Vec<Utf16>) -> Result<Option<String>, EngineError> {
+        self.call(Some(time), |e, _| e.forget_english_kept(&text::units(texts)).map(|r| r.text()))
+    }
+
+    /// The core's `edit_word`.
+    pub fn edit_word(&self, time: &Time, old: Vec<RsUserWord>, text: &str, pinyin: &str) -> Result<bool, EngineError> {
+        self.call(Some(time), |e, _| e.edit_word(&convert::user_words(old), text, pinyin))
+    }
+
+    /// The core's `put_back_within`; [TakenBack::Gone] for an [undo] that does not read.
+    pub fn put_back(&self, time: &Time, undo: &str, most: usize) -> Result<TakenBack, EngineError> {
+        let Some(removal) = Removal::of(undo) else { return Ok(TakenBack::Gone) };
+        self.call(Some(time), |e, _| e.put_back_within(&removal, most))
     }
 }
 
@@ -1080,6 +1208,11 @@ impl RustEngine {
     /// The core's `purge_import`, for the typist: Android offers [drop_import](Self::drop_import)'s 撤销 instead.
     pub fn purge_import(&self, time: Time, batch: i32) -> Result<bool, EngineError> {
         self.call(Some(&time), |e, _| e.purge_import(batch))
+    }
+
+    /// The core's `dropped_import`: the text [put_back](Self::put_back) takes to undo it.
+    pub fn dropped_import(&self, batch: i32) -> Result<Option<String>, EngineError> {
+        self.call(None, |e, _| e.dropped_import(batch).map(|r| r.text()))
     }
 
     /// [rare_grid](Self::rare_grid) as the core has it, for Rust over this crate (the typist).

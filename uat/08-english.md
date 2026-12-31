@@ -44,7 +44,7 @@
 - **操作**：点 t e h，点空格（变成 the）；马上点 ⌫；再点空格；然后再打一次 t e h 空格。再打开 **输入法 → 英文 → 英文词库**，找「teh」，点它选 **恢复自动改**；回测试页清空，切到英文，打 t e h 点空格；马上点 ⌫，再点三次 ⌫ 删光，打 a d n 点空格。
 - **预期**：退格后框里恢复成「teh」；最后一次打 teh 空格不再被改，框里末尾是「teh 」。英文词库的列表里有「teh」，标着不再自动改；恢复后 teh 空格又变成「the」；删光后打的 adn 照常改成「and 」，英文词库里没有「adn」。
 - **JVM**：`OtherInputMethodsUatTest.englishBackspaceRightAfterACorrectionUndoesItForGoodUntilRestored`（:lib:ime-eval:uatTest，真数据：打字和词库这一半）、`WordsPagesUatTest.anEnglishWordNoLongerCorrectedIsMarkedAndCorrectedAgainOnATap`（英文词库里 teh 标着不再自动改，点它选恢复自动改，引擎被告知、标记没了）、Rust `only_the_word_given_back_stays_uncorrected_another_typed_in_its_place_does_not`（删光后打的另一个词）；设备上不跑。
-- **iOS**：做到第二次 teh 不再改为止，再打 adn，仍改成「and 」；没有英文词库页，恢复自动改那几步不做：FlowsUatHarnessTests.testACorrectionTakenBack。
+- **iOS**：打字的几步到第二次 teh 不再改为止，再打 adn，仍改成「and 」：FlowsUatHarnessTests.testACorrectionTakenBack；英文词库里点「teh」选 **恢复自动改**：`ios/tools/sim-test.sh` 的 testEnglishWords。
 
 ### EN-06 [P1] [共用] 打标点时空格移到标点后面
 - **前提**：B0-英文。
@@ -89,6 +89,7 @@
 - **操作**：回测试页切到英文，打 q w z x 空格。
 - **预期**：框里是「qwzx 」，没被改；打 q w z 时候选里有 qwzx。
 - **JVM**：`EnglishUatTest.aWordAddedIsNotCorrected`（:lib:ime-eval:uatTest，真数据）；设备上不跑。
+- **iOS**：英文词库里加词、不是单词的不收、选几个忘掉再撤销，两个入口是同一页：`ios/tools/sim-test.sh` 的 testEnglishWords。
 
 ### EN-13 [P1] 网址、邮箱、密码框里不提示也不改
 - **前提**：B0-英文，点「邮箱」框。
@@ -236,9 +237,30 @@
 - **前提**：B0-英文，iOS；Safari 里打开一个发送后清空输入框的网页聊天（如 Telegram Web）。
 - **操作**：在聊天框打 ok，发送；再打 yes 和空格。
 - **预期**：框里是「yes 」：新词不接在 ok 后面（没有「okyes」，也没有接出来的词带的大写）。
-- **iOS**：手工照做；模拟器上 testEnglishWebSent 只断言打进了词。
+- **iOS**：`ios/tools/sim-test.sh` 的 testEnglishWebSent（网页框，脚本在打完 ok 后清空它）；真的聊天网页手工照做。
+
+### EN-63 [P0] iOS：输入框满了，改错和退格不删框里原来的字
+- **前提**：B0-英文，iOS，**单词提示** 开着；Safari 里打开一个有字数上限的网页框（`<input maxlength=12>`，再换 `<textarea maxlength=12>`），里面已有「older words 」，光标在最后；另一个框一样，没有上限。
+- **操作**：满的框里点 a d n 空格，再点 ⌫；没有上限的框里点 r e c i e v e 空格，再点 ⌫；**连按两下空格打出** 选「。」，满的框里连按两下空格；满的框换成以 😀 结尾的（`maxlength=8`，「older 😀」），点 a d n 空格，再点 ⌫；再点 t e h，按 🌐 换到拼音。
+- **预期**：满的框：打字、空格、连按空格、按 🌐 以后都还是「older words 」，点 ⌫ 只删最后一个字符（用户自己删的），以 😀 结尾的删的是整个 😀；没有上限的框：空格后「older words receive 」，⌫ 后「older words recieve」。改的时候光标不闪、不跳。
+- **iOS**：`ios/tools/sim-test.sh` 的 testEnglishFullWebField（真的网页框，input 和 textarea，满的、只剩两个字的、由脚本截断的、没有上限的）、testEnglishFieldsOfTheAppsOwn（App 自己不收多余字的框、总把光标放回末尾的框）；`unit` 的 harness 测试 testFullPage、testPageWithRoom、testPageEndingInAnEmoji、testAnAppThatHoldsTheCursor；规则本身：`lib/engine-rs/ffi-ios` 的 `editing` 测试。
 
 ### EN-60 [P0] 鸿蒙：改错了马上退格恢复原样，以后不再改；在英文词库里能恢复
 - **前提**：鸿蒙，B0-英文。
 - **操作**：点 t e h 空格，马上点 ⌫，再点空格，再打 t e h 空格；**设置 → 词库与短语 → 英文词库** 里「teh」那一行选 **恢复自动改**；回试用框清空，打 t e h 空格。
 - **预期**：先是「the 」，退格后是「teh」，再打的 teh 不改；英文词库里有「teh」，标着不再自动改；恢复后又改成「the 」。
+
+### EN-61 [P1] 从面板回来，句首字母还是大写
+- **前提**：英文键盘，开着句首自动大写，空的普通文本框。
+- **操作**：点开 **文本编辑**，返回键盘，点 h。
+- **预期**：上屏 H。
+- **JVM**：`EnglishCapsUatTest.backFromAPanelASentenceStillStartsWithACapital`；设备上不跑。
+- **鸿蒙**：harness `MethodsHarness/backFromAPanelASentenceStillStartsWithACapital`。
+
+### EN-62 [P1] 数字、电话、验证码框里打英文也提示单词
+- **前提**：开着单词提示。
+- **操作**：开着句首自动大写，点数字框，返回字母键盘，切到英文，点 h e l，点空格；电话框、验证码框、密码框各来一遍。在验证码框里再点 t e h 空格。
+- **预期**：前三种框里候选有 hello，数字框、电话框空格后是 `Hel `，验证码框是 `hel `；密码框里没有候选，字母直接上屏。验证码框里 `teh ` 不改（实体键盘按空格、标点也一样）、不大写，也不学（安卓不知道哪个框是验证码，照数字框）。
+- **JVM**：`CapabilityFlagsTest.onlyAPasswordAUrlAnEmailOrATerminalKeepsWordHintsOut`；设备上不跑。
+- **iOS**：`FieldTests.testOnlyAPasswordAUrlOrAnEmailIsCode`（电话框、密码框由系统换成它自己的键盘）；验证码框 `BoardsUatHarnessTests.testEnglishGoesInAsTypedInACodesField`，App 要每个词大写的照它的。
+- **鸿蒙**：harness `CommonHarness/englishIsOfferedInANumberFieldAndGoesInAsItIsInAPassword`。

@@ -28,6 +28,7 @@ import org.fcitx.fcitx5.android.host.ConfigHome
 import org.fcitx.fcitx5.android.host.EngineOptions
 import org.fcitx.fcitx5.android.host.HostEvent
 import org.fcitx.fcitx5.android.host.ModuleConfigs
+import org.fcitx.fcitx5.android.host.StatusEntry
 import org.fcitx.fcitx5.android.until
 import org.fcitx.fcitx5.android.utils.appContext
 import org.junit.After
@@ -67,6 +68,7 @@ class KotlinHostTest {
         home = File(appContext.filesDir, "kotlin-host").apply { deleteRecursively() }
         // AppPrefs outlives a case's sandbox, with the last one's first run done
         AppPrefs.getInstance().internal.firstRun.setValue(true)
+        AppPrefs.getInstance().keyboard.englishAutoCaps.run { setValue(defaultValue) }
         start()
     }
 
@@ -127,9 +129,8 @@ class KotlinHostTest {
     }
 
     @Test
-    fun anInputMethodWithNoPageHasNoOptionsAndALanguageWithNoMapNoPunctuation() = runBlocking {
+    fun anInputMethodWithNoPageHasNoOptions() = runBlocking {
         assertNull(fcitx.imOptions("keyboard-xx"))
-        assertEquals(emptyList<PunctuationMapEntry>(), fcitx.punctuationMap("ja_JP"))
     }
 
     // the built-in table is an app asset, not on the JVM classpath: a user's file is what is read
@@ -137,7 +138,7 @@ class KotlinHostTest {
     fun theUsersTableIsTheMapRead() = runBlocking {
         val table = listOf(PunctuationMapEntry("(", "（", ""), PunctuationMapEntry(",", "，", ""))
         fcitx.putPunctuationTable(home, table)
-        assertEquals("（", fcitx.punctuationMap(ZH_CN).first { it.key == "(" }.mapping)
+        assertEquals("（", fcitx.punctuationCached?.get("("))
     }
 
     // contract: the host's files as 0.3.2 and 0.4.0 wrote them (uat/fixtures/upgrade/*/README.md), read in place: the format
@@ -154,7 +155,7 @@ class KotlinHostTest {
             assertEquals(listOf(InputMethodCatalog.PINYIN, InputMethodNames.KEYBOARD, InputMethodCatalog.SHUANGPIN), fcitx.enabledIme().map { it.uniqueName })
             assertEquals("Medium", fcitx.imOptions(InputMethodCatalog.PINYIN)!![EngineSettings.MODEL_LEVEL])
             assertEquals("Medium", engine.settings.modelLevel.key)
-            assertEquals("、", fcitx.punctuationMap(ZH_CN).first { it.key == "," }.mapping)
+            assertEquals("、", fcitx.punctuationCached?.get(","))
             fcitx.activateIme(InputMethodCatalog.PINYIN)
             fcitx.activate(1, "org.example")
             fcitx.focus(true)
@@ -214,7 +215,7 @@ class KotlinHostTest {
             Unreadable(
                 "an edited punctuation table: the built-in one typed with (an app asset not on the JVM's classpath: none here), the file kept as it is",
                 { File(home, "data/punctuation/punc.mb.zh_CN") }, ", 、\n", R.string.user_data_unreadable,
-                shown = { assertEquals(emptyList<PunctuationMapEntry>(), punctuationMap("zh_CN")) },
+                shown = { assertEquals(emptyMap<String, String>(), pinyinsMarks()) },
             ),
         ),
         { it.why },
@@ -278,7 +279,7 @@ class KotlinHostTest {
                         override fun data() = HostConfig(File(home, "data"), writable = false, ConfigHome.Problem.EXTERNAL_AWAY)
                     }
                 },
-                check = { assertEquals(listOf(PunctuationMapEntry(",", "、", "")), punctuationMap("zh_CN")) },
+                check = { assertEquals(mapOf("," to "、"), pinyinsMarks()) },
             ),
         ),
         { it.why },
@@ -491,6 +492,29 @@ class KotlinHostTest {
         val sent = events.list().filterIsInstance<HostEvent.StatusArea>().drop(before)
         assertEquals(1, sent.size)
         assertEquals(mapOf("," to "、"), sent.single().punctuation)
+    }
+
+    @Test
+    @Uat("TM-05")
+    fun aTerminalsMarksAndEveryOtherFieldsAreEachAsLastTurnedAfterARestart() = runBlocking {
+        suspend fun enter(vararg flags: CapabilityFlag): StatusEntry {
+            fcitx.activate(1, "org.example")
+            fcitx.setCapFlags(CapabilityFlags(*flags))
+            fcitx.focus(true)
+            return fcitx.statusArea().first { it.name == "punctuation" }
+        }
+        suspend fun both() = enter(CapabilityFlag.Terminal).active to enter().active
+        assertEquals("half width in a terminal till turned", false to true, both())
+        fcitx.activateAction(enter(CapabilityFlag.Terminal).id)
+        assertEquals(true to true, both())
+        fcitx.activateAction(enter().id)
+        assertEquals(true to false, both())
+        restart()
+        assertEquals(true to false, both())
+        // an older version's file, as a restored backup has it
+        config(ModuleConfigs.PUNCTUATION).writeText("Enabled=True\n")
+        fcitx.reloadConfig()
+        assertEquals(false to true, both())
     }
 
     @Test
@@ -739,7 +763,6 @@ class KotlinHostTest {
 
     private companion object {
         const val WAIT_MILLIS = 10_000L
-        const val ZH_CN = "zh_CN"
     }
 
     @Test

@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@ohos/hypium';
+import { startThatFits } from '../main/ets/ime/CodeEdges';
 import { CodeLine, CodeRow, CodeTap, inSight } from '../main/ets/ime/CodeRow';
 
 // every letter 10 vp wide, 16 with the row grown
@@ -94,6 +95,26 @@ export default function codeRowTest() {
       expect(row.box(line, 0, 2).join()).assertEqual('8,1');
       expect([[0, 2], [3, 7], [8, 10]].map((at: number[]) => inSight(row.box(line, at[0], at[1]))).join()).assertEqual('false,true,true');
       expect(row.box(line, 8, 10).join()).assertEqual('80,32');
+    });
+
+    // @Uat("PY-420")
+    it('a_line_cut_and_drawn_in_colours_is_read_and_marked_where_its_letters_are', 0, () => {
+      const seen: string[] = [];
+      // the bar's width (9 letters fit in 96 vp, 11 grown in 184, … one of them); whether the row is as wide, or as what it shows
+      for (const r of [[112, 0], [112, 1], [240, 0], [240, 1]]) {
+        const row = new CodeRow();
+        row.grown = r[0] === 240;
+        const line = lineOf(row, 'ni hao ma ni h|ao ma');
+        const from = startThatFits(line.text, row.lineRoom(false, r[0]), line.wide);
+        const drawn = line.wide(`…${line.text.substring(from)}`);
+        row.laid(r[1] === 1 ? r[0] : drawn + 8 + row.endPadding(false));
+        // the line ends where its room does
+        const start = row.width - row.endPadding(false) - drawn;
+        const at = (edge: number): number => start + line.wide(`…${line.text.substring(from, edge)}`);
+        // ha of the second hao, its cursor drawn within
+        seen.push(`${from} ${row.edgeAt(line, at(14) + 1)} ${row.box(line, 13, 17).join() === [at(13), at(17) - at(13)].join()}`);
+      }
+      expect(seen.join()).assertEqual('12 14 true,12 14 true,10 14 true,10 14 true');
     });
   });
 }

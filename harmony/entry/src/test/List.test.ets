@@ -1,3 +1,4 @@
+import fontGapsTest from './FontGaps.test';
 import filesTest from './Files.test';
 import backupTest from './Backup.test';
 import packsTest from './Packs.test';
@@ -24,10 +25,12 @@ import wordFilesTest from './WordFiles.test';
 import wordsTest from './Words.test';
 import themeSoundsTest from './ThemeSounds.test';
 import layoutsTest from './Layouts.test';
+import searchPlacesTest from './SearchPlaces.test';
 import rareCharsTest from './RareChars.test';
 import restoreTurnTest from './RestoreTurn.test';
 import sceneBytesTest from './SceneBytes.test';
 import settingsTest from './Settings.test';
+import listUndoTest from './ListUndo.test';
 import settleTest from './Settle.test';
 import fxSettingsTest from './FxSettings.test';
 import keyPressMotionTest from './KeyPressMotion.test';
@@ -39,6 +42,7 @@ import themesTest from './Themes.test';
 import keptBackupsTest from './KeptBackups.test';
 import baseDictionariesTest from './BaseDictionaries.test';
 import keySwipesTest from './KeySwipes.test';
+import menuStageTest from './MenuStage.test';
 import hardwareSettingsTest from './HardwareSettings.test';
 import hardwareTest from './Hardware.test';
 import styleSettingsTest from './StyleSettings.test';
@@ -46,12 +50,17 @@ import voiceTest from './Voice.test';
 import readingLineTest from './ReadingLine.test';
 import privacyLinkTest from './PrivacyLink.test';
 import askedPageTest from './AskedPage.test';
+import fieldInfoTest from './FieldInfo.test';
+import openedFilesTest from './OpenedFiles.test';
 
 export default function testsuite() {
   settingsTest();
   askedPageTest();
+  fieldInfoTest();
+  openedFilesTest();
   voiceTest();
   settleTest();
+  listUndoTest();
   keptBackupsTest();
   baseDictionariesTest();
   fxSettingsTest();
@@ -61,6 +70,7 @@ export default function testsuite() {
   privacyLinkTest();
   sizeStyleTest();
   keySwipesTest();
+  menuStageTest();
   keysTest();
   keyboardPicksTest();
   symbolsTest();
@@ -71,6 +81,7 @@ export default function testsuite() {
   textWidthsTest();
   themesTest();
   rareCharsTest();
+  searchPlacesTest();
   restoreTurnTest();
   sceneBytesTest();
   feedbackTest();
@@ -92,6 +103,7 @@ export default function testsuite() {
   packSessionTest();
   touchesTest();
   filesTest();
+  fontGapsTest();
   backupTest();
   hardwareSettingsTest();
   hardwareTest();

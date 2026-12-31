@@ -60,9 +60,14 @@ export class CodeRow {
     return this.grown && !beside ? PAST_END : CODE_PADDING;
   }
 
+  /** vp between the paddings of a row [width] wide. */
+  lineRoom(beside: boolean, width: number): number {
+    return width - CODE_PADDING - this.endPadding(beside);
+  }
+
   /** vp cut off the start of a line [all] wide, past the row's width. */
   cutOff(all: number, beside: boolean): number {
-    return Math.max(0, all - (this.width - CODE_PADDING - this.endPadding(beside)));
+    return Math.max(0, all - this.lineRoom(beside, this.width));
   }
 
   edgeAt(line: CodeLine, x: number): number {

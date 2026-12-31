@@ -18,7 +18,8 @@ final class TypingUITests: XCTestCase {
     /// [setUp]: 开始使用 folded, whatever the app kept.
     func start(_ args: [String], setUp: Bool = true) {
         app = XCUIApplication()
-        app.launchArguments = args + (setUp ? ["-setup_tried", "YES"] : [])
+        // the first page, not the guide of a new install over it, but for the guide's own tests
+        app.launchArguments = args + (args.contains("-guide") ? [] : ["-guide", "NO"]) + (setUp ? ["-setup_tried", "YES"] : [])
         app.launch()
     }
 
@@ -134,8 +135,23 @@ final class TypingUITests: XCTestCase {
 
     var preedit: String { app.staticTexts["preedit"].label }
 
+    #if !targetEnvironment(simulator)
+    // made anew by each run: the last one's answers are of the same names
+    private static let phoneSteps: String = {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("steps")
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.path
+    }()
+    #endif
+
     func step(_ name: String) {
-        guard let dir = env["SHOTS_DIR"], !dir.isEmpty else { return }
+        guard var dir = env["SHOTS_DIR"], !dir.isEmpty else { return }
+        #if !targetEnvironment(simulator)
+        // the Mac reads the step in the log, and puts its answer here with devicectl
+        dir = Self.phoneSteps
+        print("DEVICE step \(name)")
+        #endif
         let ready = URL(fileURLWithPath: dir).appendingPathComponent("\(name).ready")
         let done = URL(fileURLWithPath: dir).appendingPathComponent("\(name).done")
         FileManager.default.createFile(atPath: ready.path, contents: nil)
@@ -143,6 +159,16 @@ final class TypingUITests: XCTestCase {
         while !FileManager.default.fileExists(atPath: done.path) && Date() < until {
             Thread.sleep(forTimeInterval: 0.2)
         }
+    }
+
+    /// What the Mac answered to a step with; nil on a simulator, whose steps are answered with nothing.
+    func answer(_ name: String) -> String? {
+        #if targetEnvironment(simulator)
+        return nil
+        #else
+        step(name)
+        return try? String(contentsOfFile: "\(Self.phoneSteps)/\(name).done", encoding: .utf8)
+        #endif
     }
 
     /// [step]'s screenshot and footprint taken while [action] runs (a key held down).
@@ -205,23 +231,25 @@ final class TypingUITests: XCTestCase {
         (env["ENGINE_FILES"] ?? "").contains("\(file).data")
     }
 
-    /// 莫 then 猴 picked apart, then 莫猴 again: a word in no dictionary committed twice is learned (the user's own).
-    /// Learning, the second time 莫猴 is offered whole ([learning]); not learning, it is picked apart again.
-    private func makeMohou(learning: Bool) {
+    /// 莫 then [last] picked apart, then both again: a word in no dictionary committed twice is learned (the user's own).
+    /// One deleted once is not learned again: a test after another's deletion takes another [last].
+    /// Learning, the second time the word is offered whole ([learning]); not learning, it is picked apart again.
+    private func makeMohou(learning: Bool, last: String = "猴") {
+        let word = "莫" + last
         for time in 0..<2 {
             type("mohou")
             if time == 1 && learning {
-                XCTAssertTrue(candidate("莫猴").waitForExistence(timeout: 5), "the first commit learned")
-                candidate("莫猴").tap()
+                XCTAssertTrue(candidate(word).waitForExistence(timeout: 5), "the first commit learned")
+                candidate(word).tap()
                 continue
             }
             XCTAssertTrue(candidate("莫").waitForExistence(timeout: 5))
-            if time == 1 { XCTAssertFalse(candidate("莫猴").exists, "nothing learned") }
+            if time == 1 { XCTAssertFalse(candidate(word).exists, "nothing learned") }
             candidate("莫").tap()
-            XCTAssertTrue(candidate("猴").waitForExistence(timeout: 5))
-            candidate("猴").tap()
+            XCTAssertTrue(candidate(last).waitForExistence(timeout: 5))
+            candidate(last).tap()
         }
-        XCTAssertTrue(fieldText().contains("莫猴莫猴"), fieldText())
+        XCTAssertTrue(fieldText().contains(word + word), fieldText())
     }
 
     /// The row or link [id] tapped, scrolled to first (the keyboard may be over it).
@@ -235,16 +263,24 @@ final class TypingUITests: XCTestCase {
     /// The page scrolled till [e] is there and on screen: a List makes rows below the screen only once scrolled to.
     func reveal(_ e: XCUIElement, up: Bool = false) {
         // not swipeUp: it starts on the keyboard, where there is one, and scrolls nothing
-        for _ in 0..<12 where !(e.waitForExistence(timeout: 1) && e.isHittable) {
-            // one scrolled past is there above the screen
-            let up = e.exists ? e.frame.midY < app.frame.height * 0.15 : up
+        // XCTest calls a row under the navigation bar hittable, and a tap on it there is the bar's
+        let bar = app.navigationBars.firstMatch
+        // and one as high as half the screen (Dynamic Type) with its middle, where a tap goes, under the keyboard: that
+        // begins its bar's height above the first key
+        let key = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key-'")).firstMatch
+        func clear() -> Bool {
+            !(bar.exists && e.frame.midY < bar.frame.maxY) && !(key.exists && e.frame.midY > key.frame.minY - 50)
+        }
+        for _ in 0..<12 where !(e.waitForExistence(timeout: 1) && e.isHittable && clear()) {
+            // one scrolled past is there above the screen, or under the bar
+            let up = e.exists ? e.frame.midY < max(app.frame.height * 0.15, bar.exists ? bar.frame.maxY : 0) : up
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.3 : 0.5))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.6 : 0.2)))
         }
     }
 
-    /// The word page, once its listing is read (读取中… until then); 莫猴's row on it.
-    private func openWords() -> XCUIElement {
+    /// The word page, once its listing is read (读取中… until then); [word]'s row on it.
+    private func openWords(_ word: String = "莫猴") -> XCUIElement {
         if !app.buttons["learnedWords"].exists { open("settings-words") }
         open("learnedWords")
         XCTAssertTrue(app.navigationBars["自动学到的词"].waitForExistence(timeout: 10))
@@ -253,11 +289,11 @@ final class TypingUITests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: reading)
         // the page asks for 20 s: a keyboard in the background may get no CPU to let go of the store
         waitForExpectations(timeout: 40)
-        return app.descendants(matching: .any)["word-莫猴"]
+        return app.descendants(matching: .any)["word-\(word)"]
     }
 
     /// Learned in the keyboard, kept across its restart, listed on the app's word page, deleted there, and the
-    /// keyboard's next showing has it no more.
+    /// keyboard's next showing has it no more. On a device it needs a store it was not deleted in before: 全部清空 first.
     func test4Learning() {
         launch()
         makeMohou(learning: true)
@@ -303,6 +339,8 @@ final class TypingUITests: XCTestCase {
     /// 6 s): the keyboard lets go at once and types from memory meanwhile, a prediction tapped then is typed (not
     /// lost to a reopen under it), and once the app lets go a reset has the store again: what is learned is kept.
     func test7StoreWanted() {
+        // what an earlier test copied would be offered in the bar's place
+        UIPasteboard.general.items = []
         launch(["-holdStoreMs", "6000"])
         type("nihao")
         app.buttons["key-space"].tap()
@@ -328,8 +366,8 @@ final class TypingUITests: XCTestCase {
         Thread.sleep(forTimeInterval: max(0, 7 - Date().timeIntervalSince(held)))
         // the cursor moved (a reset): the store had again, the app done with it
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
-        makeMohou(learning: true)
-        let word = openWords()
+        makeMohou(learning: true, last: "候")
+        let word = openWords("莫候")
         XCTAssertTrue(word.waitForExistence(timeout: 10), "learned into the store:\n\(app.debugDescription)")
         word.swipeLeft()
         let delete = app.buttons["删除"].firstMatch
@@ -364,11 +402,14 @@ final class TypingUITests: XCTestCase {
     private func importTheme(_ file: String, saying: String = "主题格式") throws {
         let dir = try XCTUnwrap(ProcessInfo.processInfo.environment["THEMES_DIR"])
         start(["-importTheme", "\(dir)/\(file).theme"])
-        XCTAssertTrue(app.alerts.buttons["导入"].waitForExistence(timeout: 60), app.debugDescription)
-        let said = app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", saying)).firstMatch
-        XCTAssertTrue(said.exists, app.alerts.debugDescription)
+        XCTAssertTrue(app.buttons["themeImport"].waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["themePicture"].firstMatch.exists, app.debugDescription)
+        let said = app.staticTexts["themeSaid"]
+        reveal(said)
+        XCTAssertTrue(said.label.contains(saying), said.label)
+        XCTAssertFalse(app.switches["themeLayouts"].exists, "a theme with no layouts asks of none")
         step("30-theme-\(file)-ask")
-        app.alerts.buttons["导入"].tap()
+        app.buttons["themeImport"].tap()
         openThemes()
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'theme-user:'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
@@ -391,8 +432,8 @@ final class TypingUITests: XCTestCase {
         openThemes()
         let card = app.buttons["theme-user:\(importedTheme ?? "")"]
         XCTAssertTrue(card.waitForExistence(timeout: 10))
-        card.press(forDuration: 1.2)
-        app.buttons["删除主题"].tap()
+        app.buttons["theme-more-user:\(importedTheme ?? "")"].tap()
+        app.buttons["删除"].tap()
         app.buttons["confirmDeleteTheme"].firstMatch.tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 10))
     }
@@ -441,10 +482,10 @@ final class TypingUITests: XCTestCase {
     func testTwoThemes() throws {
         let dir = try XCTUnwrap(ProcessInfo.processInfo.environment["THEMES_DIR"])
         start(["-importTheme", "\(dir)/picture.theme,\(dir)/heavy.theme"])
-        XCTAssertTrue(app.alerts["导入主题 夜湖？"].waitForExistence(timeout: 60), app.debugDescription)
-        app.alerts.buttons["取消"].tap()
-        XCTAssertTrue(app.alerts["导入主题 heavy？"].waitForExistence(timeout: 60), app.debugDescription)
-        app.alerts.buttons["取消"].tap()
+        XCTAssertTrue(app.staticTexts["导入主题 夜湖？"].waitForExistence(timeout: 60), app.debugDescription)
+        app.buttons["取消"].tap()
+        XCTAssertTrue(app.staticTexts["导入主题 heavy？"].waitForExistence(timeout: 60), app.debugDescription)
+        app.buttons["取消"].tap()
         openThemes()
         XCTAssertTrue(app.buttons["theme-pixel"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'theme-user:'")).firstMatch.exists)
@@ -542,7 +583,7 @@ final class TypingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["key-n"].waitForExistence(timeout: 5))
     }
 
-    private func waitFor(_ e: XCUIElement, _ format: String, _ note: String = "") {
+    func waitFor(_ e: XCUIElement, _ format: String, _ note: String = "") {
         let there = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: e)
         XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 5), .completed, "\(note) \(format): \(e.exists ? e.label : "not there")")
     }
@@ -667,6 +708,26 @@ final class TypingUITests: XCTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
         waitFor(app.buttons["menu-outside"], "exists == false", "gone with the list, the cursor moved")
         XCTAssertTrue(app.buttons["key-n"].isHittable)
+    }
+
+    /// ⌄ under a real finger: one that slips across or a little down opens the list, one down the bar's height hides.
+    func testExpandUnderAFinger() {
+        launch()
+        type("shi")
+        let expand = app.buttons["expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        func drag(_ dx: CGFloat, _ dy: CGFloat) {
+            let from = expand.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: .default, thenHoldForDuration: 0.05)
+        }
+        for (dx, dy) in [(15, 1), (15, -1), (0, 15)] as [(CGFloat, CGFloat)] {
+            drag(dx, dy)
+            XCTAssertTrue(app.cells["expanded-0"].waitForExistence(timeout: 5), "\(dx), \(dy)")
+            expand.tap()
+            XCTAssertTrue(app.buttons["key-n"].waitForExistence(timeout: 5))
+        }
+        drag(3, 60)
+        waitFor(app.buttons["key-n"], "exists == false")
     }
 
     /// ⌄: the whole list after the bar's, scrolled and paged; ⌄ where it was; a pick of it typed and the keys back.
@@ -986,8 +1047,12 @@ final class TypingUITests: XCTestCase {
         open("about")
         XCTAssertTrue(app.staticTexts["about-version"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.staticTexts["about-version"].label.hasPrefix("版本 0."), app.staticTexts["about-version"].label)
-        for id in ["about-help", "privacyPolicy", "about-feedback"] { XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.exists, id) }
+        for id in ["about-help", "privacyPolicy"] { XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.exists, id) }
         step("licenses-0-about")
+        let feedback = app.descendants(matching: .any)["about-feedback"].firstMatch
+        reveal(feedback)
+        XCTAssertTrue(feedback.exists)
+        reveal(app.descendants(matching: .any)["licenses"].firstMatch, up: true)
         open("licenses")
         XCTAssertTrue(app.staticTexts["拼音词典和语言模型：libime"].waitForExistence(timeout: 5))
         step("licenses-1-light")
@@ -1071,7 +1136,7 @@ final class TypingUITests: XCTestCase {
     /// whose return key is told before the view is in its window.
     func testLandscape() {
         defer { XCUIDevice.shared.orientation = .portrait }
-        launch(["-testTheme", "picture", "-allowLandscape", "YES", "-letGoMs", "6000"])
+        launch(["-testTheme", "picture", "-letGoMs", "6000"])
         waitLook("picture portrait")
         XCUIDevice.shared.orientation = .landscapeLeft
         waitLook("picture landscape")
@@ -1108,7 +1173,7 @@ final class TypingUITests: XCTestCase {
 
     private func showings(_ name: String, turned: Bool = false) {
         step("29-\(name)-start-restart-keyboard")
-        launch(level: "HIGH", ["-showings", "15"] + (turned ? ["-allowLandscape", "YES"] : []))
+        launch(level: "HIGH", ["-showings", "15"])
         cameBack("29-\(name)")
         type("nihao")
         app.buttons["key-space"].tap()
@@ -1230,35 +1295,76 @@ final class TypingUITests: XCTestCase {
         for _ in 0..<3 where !field.waitForExistence(timeout: 2) { app.swipeDown() }
     }
 
-    /// What [slip], Space and ⌫ make of a web field with [limit], each step's text. A slip no other test takes back: that
-    /// teaches the engine to leave it.
-    private func webTyped(_ slip: String, _ limit: String) -> [String] {
-        launch(["-webField", "page <input \(limit) value=olderwords12>"], methods: "keyboard-us,engine-pinyin")
-        let web = app.webViews.textFields.firstMatch
+    func encoded(_ html: String) -> String { html.addingPercentEncoding(withAllowedCharacters: .alphanumerics)! }
+
+    /// What [slip], then each of [keys] (Space and ⌫) make of the web field [html], each step's text. A slip no other test
+    /// takes back: that teaches the engine to leave it. [shown]: tapped twice, which makes the page tell the keyboard its
+    /// older text; come to from another field with the keyboard up it may not.
+    private func webTyped(_ slip: String, _ html: String, shown: Bool = true, keys: [String] = ["key-space", "key-backspace"]) -> [String] {
+        app?.terminate()
+        launch(["-webField", encoded("page \(html)")], methods: "keyboard-us,engine-pinyin")
+        let web = (html.hasPrefix("<textarea") ? app.webViews.textViews : app.webViews.textFields).firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 10))
-        web.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-        XCTAssertTrue(app.buttons["key-t"].waitForExistence(timeout: 5))
-        sleep(1)
+        for x in shown ? [0.1, 0.97] : [0.97] {
+            web.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+            XCTAssertTrue(app.buttons["key-t"].waitForExistence(timeout: 5))
+            sleep(1)
+        }
         type(slip)
-        return ["", "key-space", "key-backspace"].map { key in
+        return ([""] + keys).map { key in
             if !key.isEmpty { app.buttons[key].tap() }
             usleep(700_000)
             return "\(web.value ?? "")"
         }
     }
 
-    /// A web field corrects as any other; a full one (`<input maxlength>`) refuses the word and tells the keyboard nothing:
-    /// what is left of the older text then.
+    /// A web field corrects as any other. A full one (`<input maxlength>`, `<textarea maxlength>`) refuses the word and
+    /// tells the keyboard nothing: its older text stays, but for the one character ⌫ is pressed for.
+    // @Uat("EN-63")
     func testEnglishFullWebField() {
-        XCTAssertEqual(webTyped("recieve", ""), ["olderwords12Recieve", "olderwords12Receive ", "olderwords12Recieve"],
-                       "a web field does not show its older text: a capital as in an empty one")
-        app.terminate()
-        let full = webTyped("adn", "maxlength=12")
+        // another test's 句首自动大写 off is gone at the next launch
+        start(["-fieldCaps", "never"])
+        XCTAssertEqual(webTyped("recieve", "<input value=''>", keys: []), ["Recieve"], "an empty one starts a sentence")
+        XCTAssertEqual(webTyped("recieve", "<input value='older words '>"),
+                       ["older words recieve", "older words receive ", "older words recieve"])
+        XCTAssertEqual(webTyped("beleive", "<textarea rows=1>older words </textarea>"),
+                       ["older words beleive", "older words believe ", "older words beleive"])
+        for shown in [true, false] {
+            XCTAssertEqual(webTyped("adn", "<input maxlength=12 value='older words '>", shown: shown),
+                           ["older words ", "older words ", "older words"], "\(shown)")
+            XCTAssertEqual(webTyped("adn", "<textarea rows=1 maxlength=12>older words </textarea>", shown: shown),
+                           ["older words ", "older words ", "older words"], "\(shown)")
+        }
+        // an emoji last: the page's cursor goes over it in one step
+        XCTAssertEqual(webTyped("adn", "<input maxlength=8 value='older 😀'>"), ["older 😀", "older 😀", "older "])
+        // cut by the page's own script instead
+        XCTAssertEqual(webTyped("adn", "<input value='older words ' oninput='this.value=this.value.slice(0,12)'>"),
+                       ["older words ", "older words ", "older words"])
         step("42-web-full")
-        XCTAssertEqual(full[0], "olderwords12")
-        XCTAssertNotEqual(full[1], "olderwords12", "corrected")
-        XCTAssertTrue(full.allSatisfy { $0.hasPrefix("olderwor") }, "\(full)")
-        print("full web field: \(full)")
+        // room for a part of it
+        XCTAssertEqual(webTyped("adn", "<input maxlength=14 value='older words '>"),
+                       ["older words ad", "older words ad", "older words a"])
+    }
+
+    /// An app's own field that refuses what is too long, and one whose app keeps the cursor at the end, which answers no
+    /// look: what is typed there stays as typed.
+    // @Uat("EN-63")
+    func testEnglishFieldsOfTheAppsOwn() {
+        launch(["-ownFields", "YES"], methods: "keyboard-us,engine-pinyin")
+        for (id, texts) in [("fullField", ["older words ", "older words ", "older words"]),
+                            ("pinnedField", ["older adn", "older adn ", "older adn"])] {
+            let f = app.textFields[id]
+            reach(f)
+            f.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+            sleep(1)
+            type("adn")
+            let seen = ["", "key-space", "key-backspace"].map { key in
+                if !key.isEmpty { app.buttons[key].tap() }
+                usleep(900_000)
+                return "\(f.value ?? "")"
+            }
+            XCTAssertEqual(seen, texts, id)
+        }
     }
 
     /// A web page's number field, the keyboard coming up for it: the number board first, the letters a key away. (Tapped
@@ -1282,29 +1388,71 @@ final class TypingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["key-n"].waitForExistence(timeout: 5))
     }
 
-    /// A chat page whose script clears its field after a word, telling the keyboard nothing: the next word as typed,
-    /// not joined to the last. What the page did is printed (on the simulator its scripts have not run so far).
-    func testEnglishWebSent() throws {
-        let clear = "if(!window.n&&this.value.toLowerCase()=='ok'){window.n=1;setTimeout(()=>{this.value=''},1000)}"
-        launch(["-webField", "chat <input id=f size=8 oninput=\"\(clear)\">"], methods: "keyboard-us,engine-pinyin")
+    /// 换行 on a page that sends on Enter, the keyboard's Return saying nothing of it: a line in its box of lines, nothing
+    /// in its one-line field, and not sent. (The page is a form: its scripts have not run on the simulator so far.)
+    // @Uat("KB-512")
+    func testNewLineOnAPageThatSends() {
+        func typed(_ html: String, lines: Bool) -> String {
+            launch(["-webField", "page <form>\(html)</form>"], methods: "keyboard-us,engine-pinyin", options: "key_swipes=@1\\nfull/q.down\tnew_line")
+            let field = (lines ? app.webViews.textViews : app.webViews.textFields).firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            field.tap()
+            XCTAssertTrue(app.buttons["key-q"].waitForExistence(timeout: 5), app.debugDescription)
+            type("x")
+            let q = app.buttons["key-q"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            q.press(forDuration: 0.05, thenDragTo: q.withOffset(CGVector(dx: 0, dy: 50)), withVelocity: .default, thenHoldForDuration: 0.1)
+            type("a")
+            usleep(700_000)
+            return "\(field.value ?? "")".lowercased()
+        }
+        XCTAssertEqual(typed("<textarea rows=2 cols=8></textarea>", lines: true), "x\na")
+        XCTAssertEqual(typed("<input size=8>", lines: false), "xa")
+        // the key itself does send: the page goes
+        app.buttons["key-enter"].tap()
+        let line = app.webViews.textFields.firstMatch
+        let sent = NSPredicate { _, _ in !line.exists || "\(line.value ?? "")".lowercased() != "xa" }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: sent, object: nil)], timeout: 5), .completed)
+    }
+
+    /// Return held in an app's chat whose Return sends: a line, and only a tap sends.
+    // @Uat("KB-370", "KB-512")
+    func testHeldReturnInAChat() {
+        launch(["-chatField", "YES"], methods: "keyboard-us,engine-pinyin", options: "key_swipes=@1\\nfull/q.down\tnew_line")
+        let chat = app.textViews["chatView"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 10))
+        chat.tap()
+        XCTAssertTrue(app.buttons["key-x"].waitForExistence(timeout: 5), app.debugDescription)
+        type("x")
+        app.buttons["key-enter"].press(forDuration: 1)
+        type("a")
+        let q = app.buttons["key-q"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        q.press(forDuration: 0.05, thenDragTo: q.withOffset(CGVector(dx: 0, dy: 50)), withVelocity: .default, thenHoldForDuration: 0.1)
+        type("b")
+        usleep(700_000)
+        XCTAssertEqual("\(chat.value ?? "")".lowercased(), "x\na\nb")
+        app.buttons["key-enter"].tap()
+        let sent = NSPredicate { _, _ in "\(chat.value ?? "")".isEmpty }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: sent, object: nil)], timeout: 5), .completed)
+    }
+
+    /// A chat page whose script clears its field after a word: the next word as typed, not joined to the last.
+    // @Uat("EN-40")
+    func testEnglishWebSent() {
+        let clear = "if(!window.n&&this.value=='ok'){window.n=1;setTimeout(()=>{this.value=''},1000)}"
+        launch(["-webField", encoded("chat <input id=f size=8 oninput=\"\(clear)\">")], methods: "keyboard-us,engine-pinyin",
+               options: "english_auto_caps=false")
         let web = app.webViews.textFields.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 10))
         web.tap()
         XCTAssertTrue(app.buttons["key-y"].waitForExistence(timeout: 5))
         type("ok")
+        XCTAssertEqual(web.value as? String, "ok")
         sleep(2)
-        let sent = "\(web.value ?? "")"
+        XCTAssertEqual("\(web.value ?? "")", "", "the page's script clears it")
         type("yes")
         app.buttons["key-space"].tap()
         usleep(700_000)
-        let next = "\(web.value ?? "")"
-        print("web sent: [\(sent)] then [\(next)]")
-        XCTAssertTrue(next.lowercased().contains("ye"), next)
-        // without the page's script there is no send to test: a pass would say nothing
-        guard sent.isEmpty else {
-            throw XCTSkip("the page's script did not clear the field: [\(sent)]; the send is checked by hand in uat 08-english")
-        }
-        XCTAssertEqual(next, "yes ", "the word sent is not taken for the start of the next")
+        XCTAssertEqual(web.value as? String, "yes ", "the word sent is not taken for the start of the next")
     }
 
     /// The app's page: one added, put first, its keyboard; then the picker of 🌐 held.
@@ -1390,6 +1538,28 @@ final class TypingUITests: XCTestCase {
         step("level-all-methods-HIGH-restart-keyboard")
     }
 
+    /// A second list opened with the first's page still there: the page says so, and closing it asks about that one.
+    // @Uat("WD-49")
+    func testWordFilesWaiting() {
+        launch()
+        let yes = app.alerts["拼音词库"].buttons["确定"], waiting = app.staticTexts["wordsWaiting"]
+        step("40-open-words")
+        XCTAssertTrue(yes.waitForExistence(timeout: 15), app.debugDescription)
+        yes.tap()
+        let into = app.alerts.buttons["并入用户词库"]
+        XCTAssertTrue(into.waitForExistence(timeout: 15), app.debugDescription)
+        into.tap()
+        XCTAssertTrue(app.buttons["drop-40-open-words.txt"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(waiting.exists)
+        step("41-open-words")
+        XCTAssertTrue(waiting.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(yes.exists)
+        step("42-waiting")
+        app.buttons["关闭"].tap()
+        XCTAssertTrue(yes.waitForExistence(timeout: 10), app.debugDescription)
+        app.alerts["拼音词库"].buttons["取消"].tap()
+    }
+
     /// The pack deleted with the keyboard up: the gate at once; imported again with the keyboard still up (sim-test.sh
     /// opens the file with the app, as 用其他应用打开 does), the keys in the same process, its engine opened once.
     func testDelete() {
@@ -1414,6 +1584,9 @@ final class TypingUITests: XCTestCase {
         } else {
             // the picker would hide the keyboard (and iOS may end its process): opened from outside instead
             step("17-open-pack")
+            let yes = app.alerts["资源包"].buttons["确定"]
+            XCTAssertTrue(yes.waitForExistence(timeout: 10), "not asked about: \(app.debugDescription)")
+            yes.tap()
             expectation(for: NSPredicate(format: "label BEGINSWITH '已导入'"), evaluatedWith: app.staticTexts["packStatus"])
             waitForExpectations(timeout: 180)
         }

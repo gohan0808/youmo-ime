@@ -51,6 +51,8 @@ final class FieldTests: XCTestCase {
         f.isSecureTextEntry = false
         f.textContentType = .newPassword
         XCTAssertTrue(FieldTraits(f).typedAsIs)
+        f.textContentType = .oneTimeCode
+        XCTAssertTrue(FieldTraits(f).typedAsIs)
     }
 
     func testTheNumberBoardFirstWhereDigitsAreMostlyTyped() {
@@ -65,6 +67,7 @@ final class FieldTests: XCTestCase {
         XCTAssertFalse(FieldTraits(f).numbersFirst)
     }
 
+    // @Uat("EN-62")
     func testOnlyAPasswordAUrlOrAnEmailIsCode() {
         let f = UITextField()
         f.autocorrectionType = .no
@@ -73,10 +76,16 @@ final class FieldTests: XCTestCase {
         for c in [UITextContentType.username, .oneTimeCode] {
             f.textContentType = c
             XCTAssertFalse(FieldTraits(f).code, c.rawValue)
+            XCTAssertEqual(FieldTraits(f).corrects, c != .oneTimeCode, c.rawValue)
         }
         for c in [UITextContentType.password, .newPassword] {
             f.textContentType = c
             XCTAssertTrue(FieldTraits(f).code, c.rawValue)
+        }
+        for k in [UIKeyboardType.numberPad, .decimalPad, .asciiCapableNumberPad, .numbersAndPunctuation] {
+            let f = UITextField()
+            f.keyboardType = k
+            XCTAssertFalse(FieldTraits(f).code, "\(k.rawValue): English's words are offered in a number's")
         }
         for k in [UIKeyboardType.URL, .emailAddress, .webSearch] {
             let f = UITextField()
@@ -127,7 +136,9 @@ final class FieldTests: XCTestCase {
         let turn = ProxyTurn(patience: 0.5)
         var did: [Int] = []
         turn.next(within: 0.02) { did.append(1) }
+        XCTAssertFalse(turn.telling, "the keyboard's own wait")
         turn.willChange()
+        XCTAssertTrue(turn.telling)
         let past = expectation(description: "past the short wait")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { past.fulfill() }
         wait(for: [past], timeout: 2)
@@ -155,5 +166,20 @@ final class FieldTests: XCTestCase {
         }
         wait(for: [done], timeout: 2)
         XCTAssertEqual(order, ["looked", "key"])
+    }
+
+    // @Uat("ST-29")
+    func testTheInspectorNamesWhatAFieldSays() {
+        let f = UITextField()
+        f.keyboardType = .URL
+        f.returnKeyType = .search
+        f.isSecureTextEntry = true
+        f.text = "typed"
+        let lines = FieldTraits.lines(f)
+        func value(_ n: String) -> String? { lines.first { $0.name == n }?.value }
+        XCTAssertEqual(value("keyboardType"), "URL (3)")
+        XCTAssertEqual(value("returnKeyType"), "search (6)")
+        XCTAssertEqual(value("isSecureTextEntry"), "true")
+        XCTAssertFalse(lines.contains { $0.value.contains("typed") })
     }
 }

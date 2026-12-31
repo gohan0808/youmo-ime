@@ -113,6 +113,8 @@ pub fn field_end() {
 #[derive(uniffi::Enum)]
 pub enum FieldReady {
     Go,
+    /// Asked again after a look ([field_look]).
+    Look,
     Reset,
     Not,
     /// [Ready::Unseen]: [before] to the engine's `unseen_field`, then on as [FieldReady::Go].
@@ -133,12 +135,63 @@ pub fn field_ready(
     wanted: bool,
 ) -> FieldReady {
     let (seen, key, picked) = (seen.context(), key.as_deref(), picked.as_deref());
-    match calm(Ready::Reset, |f| f.ask(&seen, &im, key, picked, composing, wanted)) {
-        Ready::Go => FieldReady::Go,
-        Ready::Reset => FieldReady::Reset,
-        Ready::Not => FieldReady::Not,
-        Ready::Unseen(before) => FieldReady::Unseen { before },
+    calm(Ready::Reset, |f| f.ask(&seen, &im, key, picked, composing, wanted)).into()
+}
+
+impl From<Ready> for FieldReady {
+    fn from(ready: Ready) -> Self {
+        match ready {
+            Ready::Go => FieldReady::Go,
+            Ready::Look => FieldReady::Look,
+            Ready::Reset => FieldReady::Reset,
+            Ready::Not => FieldReady::Not,
+            Ready::Unseen(before) => FieldReady::Unseen { before },
+        }
     }
+}
+
+/// [Editing::look]: the move to make, then each text the app tells goes to [field_looked].
+#[uniffi::export]
+pub fn field_look(seen: Around) -> Vec<FieldEdit> {
+    edits(calm(Vec::new(), |f| f.look(&seen.context())))
+}
+
+/// [Editing::looked]: the edits that end the look; nil to wait on. [told]: nil where the app told nothing for
+/// [field_look_ms].
+#[uniffi::export]
+pub fn field_looked(told: Option<Around>) -> Option<Vec<FieldEdit>> {
+    let told = told.map(|t| t.context());
+    calm(Some(Vec::new()), |f| f.looked(told.as_ref())).map(edits)
+}
+
+/// [Editing::look_ms]
+#[uniffi::export]
+pub fn field_look_ms() -> i64 {
+    calm(0, |f| f.look_ms())
+}
+
+/// [Editing::sure]: [units] before the cursor, or English's word (nil).
+#[uniffi::export]
+pub fn field_sure(units: Option<u32>, seen: Around) -> FieldReady {
+    calm(Ready::Reset, |f| f.sure(units.map(|n| n as usize), &seen.context())).into()
+}
+
+/// [Editing::rewrites]
+#[uniffi::export]
+pub fn field_rewrites(typed: String, seen: Around) -> bool {
+    calm(false, |f| f.rewrites(&typed, &seen.context()))
+}
+
+/// [Editing::found].
+#[uniffi::export]
+pub fn field_found() -> bool {
+    calm(false, |f| f.found())
+}
+
+/// [Editing::glided].
+#[uniffi::export]
+pub fn field_glided() {
+    calm((), Editing::glided);
 }
 
 /// The engine was reset: a word being typed stays in the field as it is.
@@ -153,6 +206,12 @@ pub fn field_blind() -> bool {
     calm(false, |f| f.blind())
 }
 
+/// The last [presses] Backspaces were one run, which the app may take longer to tell of.
+#[uniffi::export]
+pub fn field_ran(presses: u32) {
+    calm((), |f| f.ran(presses));
+}
+
 #[uniffi::export]
 pub fn field_told(seen: Around, news: FieldNews) -> FieldTold {
     let news = match news {
@@ -160,7 +219,14 @@ pub fn field_told(seen: Around, news: FieldNews) -> FieldTold {
         FieldNews::Selection => News::Selection,
         FieldNews::Again => News::Again,
     };
-    match calm(Told::Moved, |f| f.told(&seen.context(), news)) {
+    let (told, others) = calm((Told::Moved, true), |f| {
+        let others = f.others(news);
+        (f.told(&seen.context(), news), others)
+    });
+    if others || told == Told::Moved {
+        crate::clears::left();
+    }
+    match told {
         Told::Own => FieldTold::Own,
         Told::Later(ms) => FieldTold::Later { ms: ms as u32 },
         Told::Moved => FieldTold::Moved,
@@ -205,10 +271,11 @@ pub fn field_paste(text: String, seen: Around) -> Vec<FieldEdit> {
     edits(calm(Vec::new(), |f| f.paste(&text, &seen.context())))
 }
 
-/// [text] past the engine in place of [replacing] before the cursor (a letter keyboard's run on one key).
+/// [text] past the engine in place of [replacing] before the cursor (a letter keyboard's run on one key, 连按两下空格's
+/// first space); nil: asked again after a look.
 #[uniffi::export]
-pub fn field_replace(text: String, replacing: String, seen: Around) -> Vec<FieldEdit> {
-    edits(calm(Vec::new(), |f| f.replace(&text, &replacing, &seen.context())))
+pub fn field_replace(text: String, replacing: String, seen: Around) -> Option<Vec<FieldEdit>> {
+    calm(Some(Vec::new()), |f| f.replace(&text, &replacing, &seen.context())).map(edits)
 }
 
 /// Return's [text], the key handed back by the engine.

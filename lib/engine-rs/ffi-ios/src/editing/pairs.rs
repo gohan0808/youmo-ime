@@ -1,6 +1,6 @@
 //! 括号成对输入 through the proxy: the pair goes in and the cursor back into it, a closer typed before its own steps over
 //! it, ⌫ in an empty pair takes both.
-use super::tests::{at, field, said};
+use super::tests::{at, field, looks, said};
 use super::*;
 
 /// A field started at [before]|[after], paired, and its clock.
@@ -55,6 +55,27 @@ fn backspace_in_an_empty_pair_takes_its_closer_too() {
     t.set(1200);
     e.told(&at("（我", "", "）"), News::Text);
     assert_eq!(said(e.backspace(&at("（我", "", "）"))), "<");
+}
+
+#[test]
+fn a_run_on_one_key_takes_its_brackets_closer_too() {
+    let (mut e, t) = paired("", "");
+    e.type_text("（", &at("", "", ""));
+    t.set(1100);
+    e.told(&at("（", "", "）"), News::Text);
+    looks(&mut e, &at("（", "", "）"));
+    assert_eq!(said(e.replace("～", "（", &at("（", "", "）"))), "@1 < < +～");
+    // a pair typed whole
+    let (mut e, t) = paired("", "");
+    e.type_text("（）", &at("", "", ""));
+    t.set(1100);
+    e.told(&at("（", "", "）"), News::Text);
+    looks(&mut e, &at("（", "", "）"));
+    assert_eq!(said(e.replace("～", "（）", &at("（", "", "）"))), "@1 < < +～");
+    // a closer of the user's own stays
+    let (mut e, _) = paired("（", "）");
+    looks(&mut e, &at("（", "", "）"));
+    assert_eq!(said(e.replace("～", "（", &at("（", "", "）"))), "< +～");
 }
 
 #[test]
